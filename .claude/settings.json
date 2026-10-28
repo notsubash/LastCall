@@ -1,0 +1,28 @@
+{
+  "enabledPlugins": {
+    "superpowers@claude-plugins-official": true,
+    "skill-creator@claude-plugins-official": true,
+    "feature-dev@claude-plugins-official": true,
+    "context7@claude-plugins-official": true,
+    "security-guidance@claude-plugins-official": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Read(./.env.production)",
+      "Read(./.env.development)",
+      "Read(./certs/**)",
+      "Read(./**/*.pem)",
+      "Read(./**/*.key)"
+    ],
+    "ask": [
+      "Bash(node plans/lastcall-hold-test.mjs*)",
+      "Bash(*lastcall-hold-test.mjs*)",
+      "Bash(*BUFFER_API_KEY=*)",
+      "Bash(curl *api.buffer.com*)",
+      "Bash(curl *auth.buffer.com*)",
+      "Bash(git push*)"
+    ]
+  }
+}

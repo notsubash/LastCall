@@ -1,0 +1,240 @@
+[
+ {
+  "kind": "shopify",
+  "src": "allbirds.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://allbirds.com/products/womens-allbirds-flip-flop-dusty-pink",
+   "https://allbirds.com/products/womens-tree-dasher-relay-blizzard-hazy-cobalt"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "gymshark.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://gymshark.com/products/gymshark-everyday-racer-back-tank-with-shelf-sleeveless-tops-pink-aw26-b8a7p-kdm7",
+   "https://gymshark.com/products/gymshark-vengeance-t-shirt-ss-tops-grey-aw26"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "colourpop.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://colourpop.com/products/colour-me-merry-advent-calendar-2026",
+   "https://colourpop.com/products/colourpop-and-disney-a-very-mickey-christmas-full-collection"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "deathwishcoffee.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://deathwishcoffee.com/products/boos-cruise-silicone-cup"
+  ],
+  "expect": [
+   "in"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "bombas.com",
+  "productsJson": 429,
+  "n": 0,
+  "urls": [],
+  "expect": []
+ },
+ {
+  "kind": "shopify",
+  "src": "ruggable.com",
+  "productsJson": 404,
+  "n": 0,
+  "urls": [],
+  "expect": []
+ },
+ {
+  "kind": "shopify",
+  "src": "brooklinen.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://brooklinen.com/products/colorblock-patchwork-quilt"
+  ],
+  "expect": [
+   "in"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "tentree.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://tentree.com/products/slogan-peak-hat-deep-olive-i-like-your-dog",
+   "https://tentree.com/products/bluffs-cropped-crew-ashwood"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "kyliecosmetics.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://kyliecosmetics.com/products/rose-bloom-supple-kiss-lip-glaze-deluxe-sample",
+   "https://kyliecosmetics.com/products/wisp-lash-kylie-jenner-mascara-mini-sample-1ml"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "fashionnova.com",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://fashionnova.com/products/uptown-faux-leather-cargo-jacket-fncolorname-brown",
+   "https://fashionnova.com/products/handling-business-ruched-satin-blouse-fncolorname-chocolate"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "shopify",
+  "src": "skims.com",
+  "productsJson": 404,
+  "n": 0,
+  "urls": [],
+  "expect": []
+ },
+ {
+  "kind": "shopify",
+  "src": "manitobah.ca",
+  "productsJson": 200,
+  "n": 30,
+  "urls": [
+   "https://manitobah.ca/products/equinox-tall",
+   "https://manitobah.ca/products/house-of-sutai-snowy-owl-mukluk"
+  ],
+  "expect": [
+   "in",
+   "out"
+  ]
+ },
+ {
+  "kind": "greenhouse",
+  "src": "airbnb",
+  "api": 200,
+  "urls": [
+   "https://careers.airbnb.com/positions/7789554?gh_jid=7789554"
+  ]
+ },
+ {
+  "kind": "greenhouse",
+  "src": "discord",
+  "api": 200,
+  "urls": [
+   "https://job-boards.greenhouse.io/discord/jobs/8806482002"
+  ]
+ },
+ {
+  "kind": "greenhouse",
+  "src": "figma",
+  "api": 200,
+  "urls": [
+   "https://boards.greenhouse.io/figma/jobs/5426468004?gh_jid=5426468004"
+  ]
+ },
+ {
+  "kind": "greenhouse",
+  "src": "gitlab",
+  "api": 200,
+  "urls": [
+   "https://job-boards.greenhouse.io/gitlab/jobs/8638232002"
+  ]
+ },
+ {
+  "kind": "greenhouse",
+  "src": "duolingo",
+  "api": 200,
+  "urls": [
+   "https://careers.duolingo.com/jobs/8851677002?gh_jid=8851677002"
+  ]
+ },
+ {
+  "kind": "lever",
+  "src": "spotify",
+  "api": 200,
+  "urls": [
+   "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b"
+  ]
+ },
+ {
+  "kind": "lever",
+  "src": "palantir",
+  "api": 200,
+  "urls": [
+   "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd"
+  ]
+ },
+ {
+  "kind": "lever",
+  "src": "plaid",
+  "api": 404,
+  "urls": []
+ },
+ {
+  "kind": "lever",
+  "src": "lever",
+  "api": 200,
+  "urls": []
+ },
+ {
+  "kind": "ashby",
+  "src": "notion",
+  "api": 200,
+  "urls": [
+   "https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a"
+  ]
+ },
+ {
+  "kind": "ashby",
+  "src": "ramp",
+  "api": 200,
+  "urls": [
+   "https://jobs.ashbyhq.com/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245"
+  ]
+ },
+ {
+  "kind": "ashby",
+  "src": "linear",
+  "api": 200,
+  "urls": [
+   "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff"
+  ]
+ }
+]

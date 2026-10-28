@@ -1,0 +1,917 @@
+[
+ {
+  "kind": "shopify",
+  "url": "https://allbirds.com/products/womens-allbirds-flip-flop-dusty-pink",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.allbirds.com/products/womens-allbirds-flip-flop-dusty-pink",
+  "types": [
+   "ProductGroup",
+   "Brand",
+   "Offer",
+   "Product"
+  ],
+  "avail": [
+   "InStock",
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 7
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://allbirds.com/products/womens-tree-dasher-relay-blizzard-hazy-cobalt",
+  "expect": "out",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.allbirds.com/products/womens-tree-dasher-relay-blizzard-hazy-cobalt",
+  "types": [
+   "ProductGroup",
+   "Brand",
+   "Offer",
+   "Product",
+   "AggregateRating"
+  ],
+  "avail": [
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 2,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": false,
+   "variants": 13
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://gymshark.com/products/gymshark-everyday-racer-back-tank-with-shelf-sleeveless-tops-pink-aw26-b8a7p-kdm7",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://us.checkout.gymshark.com/products/gymshark-everyday-racer-back-tank-with-shelf-sleeveless-tops-pink-aw26-b8a7p-kdm7",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 7
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://gymshark.com/products/gymshark-vengeance-t-shirt-ss-tops-grey-aw26",
+  "expect": "out",
+  "status": 200,
+  "redirected": true,
+  "final": "https://us.checkout.gymshark.com/products/gymshark-vengeance-t-shirt-ss-tops-grey-aw26",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": {
+   "status": 200,
+   "available": false,
+   "variants": 7
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://colourpop.com/products/colour-me-merry-advent-calendar-2026",
+  "expect": "in",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "Product",
+   "Offer",
+   "Organization",
+   "Brand",
+   "AggregateRating"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://colourpop.com/products/colourpop-and-disney-a-very-mickey-christmas-full-collection",
+  "expect": "out",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "Product",
+   "Offer",
+   "Organization",
+   "Brand",
+   "AggregateRating"
+  ],
+  "avail": [
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": false,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://deathwishcoffee.com/products/boos-cruise-silicone-cup",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.deathwishcoffee.com/products/boos-cruise-silicone-cup",
+  "types": [
+   "Organization",
+   "Product",
+   "Brand",
+   "BreadcrumbList",
+   "ListItem",
+   "Offer"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 2,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://brooklinen.com/products/colorblock-patchwork-quilt",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.brooklinen.com/products/colorblock-patchwork-quilt",
+  "types": [
+   "BreadcrumbList",
+   "ListItem"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [
+   "product:availability=oos"
+  ],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 2
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://tentree.com/products/slogan-peak-hat-deep-olive-i-like-your-dog",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.tentree.com/products/slogan-peak-hat-deep-olive-i-like-your-dog",
+  "types": [
+   "Product",
+   "Brand",
+   "Offer",
+   "Organization",
+   "AggregateRating"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://tentree.com/products/bluffs-cropped-crew-ashwood",
+  "expect": "out",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.tentree.com/products/bluffs-cropped-crew-ashwood",
+  "types": [
+   "ProductGroup",
+   "Brand",
+   "Offer",
+   "Organization",
+   "AggregateRating"
+  ],
+  "avail": [
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": {
+   "status": 200,
+   "available": false,
+   "variants": 5
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://kyliecosmetics.com/products/rose-bloom-supple-kiss-lip-glaze-deluxe-sample",
+  "expect": "in",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "ProductGroup",
+   "Brand",
+   "Product",
+   "Offer"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [
+   "product:availability=instock",
+   "product:price:amount=5.00"
+  ],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": true,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://kyliecosmetics.com/products/wisp-lash-kylie-jenner-mascara-mini-sample-1ml",
+  "expect": "out",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "ProductGroup",
+   "Brand",
+   "Product",
+   "Offer"
+  ],
+  "avail": [
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [
+   "product:availability=oos",
+   "product:price:amount=5.00"
+  ],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 200,
+   "available": false,
+   "variants": 1
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://fashionnova.com/products/uptown-faux-leather-cargo-jacket-fncolorname-brown",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.fashionnova.com/products/uptown-faux-leather-cargo-jacket?color=brown",
+  "types": [
+   "Organization",
+   "PostalAddress",
+   "ContactPoint",
+   "ProductGroup",
+   "WebPage",
+   "Brand",
+   "PeopleAudience",
+   "Product"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 404
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://fashionnova.com/products/handling-business-ruched-satin-blouse-fncolorname-chocolate",
+  "expect": "out",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.fashionnova.com/products/handling-business-ruched-satin-blouse?color=chocolate",
+  "types": [
+   "Organization",
+   "PostalAddress",
+   "ContactPoint",
+   "ProductGroup",
+   "WebPage",
+   "Brand",
+   "PeopleAudience",
+   "Product"
+  ],
+  "avail": [
+   "OutOfStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 404
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://manitobah.ca/products/equinox-tall",
+  "expect": "in",
+  "status": 200,
+  "redirected": true,
+  "final": "https://www.manitobah.ca/products/equinox-tall",
+  "types": [
+   "BreadcrumbList",
+   "ListItem"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 2,
+  "ldErrors": 1,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": true,
+  "shopifyJs": {
+   "status": 0
+  }
+ },
+ {
+  "kind": "shopify",
+  "url": "https://manitobah.ca/products/house-of-sutai-snowy-owl-mukluk",
+  "expect": "out",
+  "status": 0,
+  "err": "TypeError",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": false,
+  "shopifyJs": {
+   "status": 0
+  }
+ },
+ {
+  "kind": "greenhouse",
+  "url": "https://careers.airbnb.com/positions/7789554?gh_jid=7789554",
+  "status": 200,
+  "redirected": true,
+  "final": "https://careers.airbnb.com/positions/7789554/?gh_jid=7789554",
+  "types": [
+   "WebPage",
+   "ReadAction",
+   "BreadcrumbList",
+   "ListItem",
+   "WebSite",
+   "SearchAction",
+   "EntryPoint",
+   "PropertyValueSpecification"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "greenhouse",
+  "url": "https://job-boards.greenhouse.io/discord/jobs/8806482002",
+  "status": 200,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "greenhouse",
+  "url": "https://boards.greenhouse.io/figma/jobs/5426468004?gh_jid=5426468004",
+  "status": 200,
+  "redirected": true,
+  "final": "https://job-boards.greenhouse.io/figma/jobs/5426468004?gh_jid=5426468004",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "greenhouse",
+  "url": "https://job-boards.greenhouse.io/gitlab/jobs/8638232002",
+  "status": 200,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "greenhouse",
+  "url": "https://careers.duolingo.com/jobs/8851677002?gh_jid=8851677002",
+  "status": 200,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "lever",
+  "url": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "JobPosting",
+   "Organization",
+   "Place",
+   "PostalAddress"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "lever",
+  "url": "https://jobs.lever.co/palantir/6ed76ce8-4156-4b60-b120-403538bd66cd",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "JobPosting",
+   "Organization",
+   "Place",
+   "PostalAddress"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "ashby",
+  "url": "https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "JobPosting",
+   "PropertyValue",
+   "Organization",
+   "Place",
+   "PostalAddress",
+   "Country"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "ashby",
+  "url": "https://jobs.ashbyhq.com/ramp/34413f8d-26bf-4bbc-8ade-eb309a0e2245",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "JobPosting",
+   "PropertyValue",
+   "Organization",
+   "Place",
+   "PostalAddress",
+   "MonetaryAmount",
+   "QuantitativeValue",
+   "Country"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "ashby",
+  "url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "JobPosting",
+   "PropertyValue",
+   "Organization",
+   "Place",
+   "PostalAddress",
+   "Country"
+  ],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "eventbrite",
+  "url": "https://www.eventbrite.com/e/lean-global-connection-2026-tickets-1992427899482",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "WebPage",
+   "SpeakableSpecification",
+   "BusinessEvent",
+   "VirtualLocation",
+   "Organization",
+   "AggregateOffer",
+   "BreadcrumbList",
+   "ListItem"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [
+   "EventScheduled"
+  ],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": true,
+  "shopifyJs": null
+ },
+ {
+  "kind": "eventbrite",
+  "url": "https://www.eventbrite.com/e/2026-online-ocd-conference-a-global-event-tickets-1992091635708",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "WebPage",
+   "SpeakableSpecification",
+   "BusinessEvent",
+   "VirtualLocation",
+   "Organization",
+   "AggregateOffer",
+   "FAQPage",
+   "Question"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [
+   "EventScheduled"
+  ],
+  "validThrough": [],
+  "ldBlocks": 4,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": true,
+  "shopifyJs": null
+ },
+ {
+  "kind": "eventbrite",
+  "url": "https://www.eventbrite.com/e/2026-clemson-university-income-tax-course-online-event-first-offering-tickets-1992070032091",
+  "status": 200,
+  "redirected": false,
+  "types": [
+   "WebPage",
+   "SpeakableSpecification",
+   "EducationEvent",
+   "VirtualLocation",
+   "Organization",
+   "AggregateOffer",
+   "BreadcrumbList",
+   "ListItem"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [
+   "EventScheduled"
+  ],
+  "validThrough": [],
+  "ldBlocks": 3,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": true,
+  "shopifyJs": null
+ },
+ {
+  "kind": "shopify-404",
+  "url": "https://allbirds.com/products/this-product-does-not-exist-xyz",
+  "status": 404,
+  "redirected": true,
+  "final": "https://www.allbirds.com/products/this-product-does-not-exist-xyz",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": {
+   "status": 404
+  }
+ },
+ {
+  "kind": "greenhouse-closed",
+  "url": "https://job-boards.greenhouse.io/discord/jobs/1234567890",
+  "status": 200,
+  "redirected": true,
+  "final": "https://job-boards.greenhouse.io/discord?error=true",
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "lever-closed",
+  "url": "https://jobs.lever.co/spotify/00000000-0000-0000-0000-000000000000",
+  "status": 404,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "amazon",
+  "url": "https://www.amazon.com/dp/B0BSHF7WHW",
+  "status": 200,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": false,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "etsy",
+  "url": "https://www.etsy.com/listing/1234567890/test",
+  "status": 403,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "gumroad",
+  "url": "https://gumroad.com/l/test",
+  "status": 200,
+  "redirected": true,
+  "final": "https://5131951093505.gumroad.com/l/Test",
+  "types": [
+   "Product",
+   "Offer"
+  ],
+  "avail": [
+   "InStock"
+  ],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 1,
+  "ldErrors": 0,
+  "og": [
+   "product:price:amount=0.0"
+  ],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "kickstarter",
+  "url": "https://www.kickstarter.com/projects/elanlee/exploding-kittens",
+  "status": 403,
+  "redirected": false,
+  "types": [],
+  "avail": [],
+  "eventStatus": [],
+  "validThrough": [],
+  "ldBlocks": 0,
+  "ldErrors": 0,
+  "og": [],
+  "micro": [],
+  "challenge": true,
+  "soldText": false,
+  "shopifyJs": null
+ },
+ {
+  "kind": "yt-public",
+  "url": "dQw4w9WgXcQ",
+  "status": 200,
+  "body": "{\"title\":\"Rick Astley - Never Gonna Give You Up (Official Vi"
+ },
+ {
+  "kind": "yt-missing",
+  "url": "aaaaaaaaaaa",
+  "status": 400,
+  "body": "Bad Request"
+ },
+ {
+  "kind": "yt-missing2",
+  "url": "zz00zz00zz0",
+  "status": 404,
+  "body": "Not Found"
+ }
+]

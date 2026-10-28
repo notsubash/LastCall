@@ -1,0 +1,35 @@
+# Secrets: never commit (the client secret, tokens, encryption keys)
+.env
+.env.*
+!.env.example
+certs/
+*.pem
+*.key
+*.crt
+
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+.wrangler/
+.vercel/
+
+# Local data
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+data/
+harness/cache/
+
+# Claude Code: personal overrides stay local
+.claude/settings.local.json
+
+# OS and editor
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+*.log

@@ -1,0 +1,52 @@
+# Claude Code tooling for Lastcall
+
+What's set up in this repo, what to enable later, and when to use each piece.
+
+## Project configuration (`.claude/`)
+
+| Item | Type | Use it when |
+|---|---|---|
+| `start-phase` | Skill | Beginning a phase: checks the gate and entry criteria, then writes the TDD plan |
+| `buffer-api` | Skill | Writing or reviewing any Buffer GraphQL or OAuth code |
+| `new-checker` | Skill | Adding or debugging a link checker, or a harness corpus entry |
+| `build-in-public` | Skill | Drafting #BufferCommit posts |
+| `safety-reviewer` | Agent | Before merging anything touching Buffer writes, tokens, verdicts, fetching or deletion |
+| `phase-gate-auditor` | Agent | Before declaring a phase done (writes `docs/gates/G<N>.md`) |
+| `settings.json` | Permissions | Blocks reading `.env` and keys. Asks before real-Buffer-API scripts, `curl` to Buffer, and `git push` |
+
+## Plugins
+
+| Plugin | Status | Why |
+|---|---|---|
+| `superpowers` | Enabled | brainstorming, writing-plans, TDD, subagent-driven development, verification-before-completion, systematic debugging |
+| `feature-dev` | Enabled | code-explorer, code-architect and code-reviewer agents |
+| `skill-creator` | Enabled | Refining the project skills above |
+| `context7` | **Enabled now** | Up-to-date library docs (Hono, Vitest, SQLite drivers, the email SDK) without guessing APIs. Remote MCP; nothing to install |
+| `security-guidance` | **Enabled now** | Pattern warnings on edits plus diff review. Token handling and OAuth are the riskiest code here. If its Stop-hook review slows you down, disable it in `.claude/settings.local.json` |
+| `typescript-lsp` | Enable in phase 0 after ADR-0002 | Type-aware navigation and diagnostics. Needs `typescript-language-server` installed globally |
+| `railway` **or** `cloudflare` | Enable in phase 0 for the chosen host | Deploys, logs and environment configuration |
+| `resend` | Enable in phase 3 if Resend is chosen (D6) | Email API, deliverability guidance |
+| `playwright` | Enable in phase 4 | Driving the judge path end to end, screenshots at 360px, accessibility checks. Runs through `npx` |
+| `pr-review-toolkit`, `commit-commands` | Optional | Useful once the repo is on GitHub with PRs |
+
+## Skills already available at user level, and when they matter
+
+- `impeccable`: the phase 5 design pass (critique, audit, polish, states, accessibility). Also the demo shop's fictional brand.
+- `dataviz`: charts on the operator page (phase 5).
+- `writing-agent-tests`: when writing tests for the verdict engine, token owner and hold engine. These must catch real bugs, not mirror the implementation.
+- `code-review` / `security-review`: before G4 and G5 on the whole branch.
+- `superpowers:verification-before-completion`: before claiming any criterion passes.
+
+## Workflow, start to finish
+
+```
+start-phase N ─► (writing-plans) docs/implementation/<date>-phase-N.md
+  ─► execute: subagent-driven-development, or executing-plans (TDD per task)
+  ─► buffer-api / new-checker skills while coding
+  ─► safety-reviewer on risky diffs
+  ─► phase-gate-auditor ─► docs/gates/G<N>.md ─► update CLAUDE.md "Current phase"
+```
+
+## MCP servers
+
+None configured in the project (`.mcp.json`), on purpose: everything needed comes from plugins. Gmail, Google Calendar and Drive connectors exist on the account but aren't authorized. They could help later with checking email rendering, or scheduling office hours, but aren't required.
