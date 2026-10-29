@@ -96,6 +96,8 @@ Lastcall requests: `id status dueAt text channelId channelService shareMode sche
 - `PostsFiltersInput.tags: TagComparator` exists alongside `tagIds`.
 - `needsApproval: Boolean!` on create; on edit there's `approvalChange`. Approval-required channels may refuse `saveToDraft: false` (Q12).
 - The maximum `first` per page isn't documented; the examples use 20 (Q9).
+- **`Account` has `email`** (`String!`), plus `id name timezone organizations …`. Sign-in reads `account { id email organizations { id name } }` in 1 request (reference, checked 2026-10-28).
+- **`Organization` has no nested `channels`** (fields: `id channelCount limits members name ownerEmail shouldEnforce2FASetup`). Channels come from `channels(input: {organizationId})`, aliased into the same document as that organization's first `posts` query (Q10).
 
 ## Templates
 

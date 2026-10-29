@@ -1,10 +1,10 @@
-# Phase 6: Freeze and ship
+# Phase 6: Code freeze and ship
 
 **Dates:** Nov 11–13, then judging operations Nov 16 – Dec 7 (and beyond) · **Gate:** G6, submit by **Nov 13 midday PT** (hard deadline 11:59pm PT) · **Spec:** §1, §13.5, §15 "Final done" and "Submission done", §17
 **Outcome:** a stable, deployed product with a 2-minute video recorded on the real build, a 300-word summary and a clean submission. The app stays up, within budget and usable by judges through December.
 
 ## Entry criteria
-- **Feature freeze at the start of Nov 11.** After that, only bug fixes with a failing test first. No new features, no dependency upgrades.
+- **Code freeze at the start of Nov 11.** After that, only bug fixes with a failing test first. No new features, no dependency upgrades.
 - Expect noise from Buffer's legacy REST brownout on Nov 11. Lastcall is GraphQL-only, so check that before debugging Buffer-side errors.
 
 ## Work
@@ -44,7 +44,7 @@ Use the spec §17 skeleton: origin, problem, what it does, how it's built on the
 
 ### W6.5 Submission package
 - The client ID (**never the secret**). Check the secret isn't in the repo, the video or the summary.
-- The public URL. The video URL (public). The summary. Team details. Build-in-public links (all 7 posts).
+- The public URL. The video URL (public). The summary. Team details.
 
 ### W6.6 Judging operations (Nov 13 → Dec 7, and beyond)
 - Hosting paid, or confirmed free, through **Dec 31, 2026**. The domain is paid.
@@ -64,8 +64,4 @@ Use the spec §17 skeleton: origin, problem, what it does, how it's built on the
 | P6-04 | The summary is ≤ 300 words and covers origin, problem and what's next | Word count | ✅ |
 | P6-05 | The submission contains the client ID and no secret. A repo-wide grep for the secret returns nothing | Grep output | ✅ |
 | P6-06 | Hosting and domain confirmed through Dec 31, 2026. The uptime monitor is active | Billing screenshot or note | ✅ |
-| P6-07 | Build-in-public links collected (target: 7) | List in this file | |
 | P6-08 | Submitted before Nov 13 midday PT | Confirmation | ✅ |
-
-## Build in public
-📣 Post 7: the launch, with the video.

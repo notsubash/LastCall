@@ -53,7 +53,7 @@ Scheduled posts point at things that change between scheduling and publishing: a
 
 **Not a fit:** posts with no links; links to marketplaces that block automated checks (Amazon, Etsy, Kickstarter). They show as "Can't check", never as broken.
 
-**You (the builder)** don't sell anything or schedule through Buffer, so you won't use Lastcall daily. The judge demo is self-contained. For real users and build-in-public, recruit two or three small Shopify shops in week 1.
+**You (the builder)** don't sell anything or schedule through Buffer, so you won't use Lastcall daily. The judge demo is self-contained. Optionally, recruit one or two small Shopify shops as notify-only real users.
 
 **What Buffer's user base looks like.** Buffer reports about 80,000 paying customers and around 236,000 monthly active users, and markets to small businesses, creators and agencies. There's no public breakdown by segment. Buffer's case studies include many e-commerce brands (Blume, the candle company, Letterbox Gifts, Turn Studio, Daily Harvest), plus publishers and event organisers. Not every Buffer user benefits: Lastcall matters to the ones whose posts link to things that sell out, close or expire.
 
@@ -228,7 +228,7 @@ All evidence for one link from its latest checks, plus the previous verdict and 
 4. **Structured data says available** (tier 2) and no tier 1 evidence → **Fresh**.
 5. **Tier 2 conflicts with itself** (two blocks, one in stock and one out, not explained by variants) → **Can't check**.
 6. **HTTP gone or moved** (tier 3), **confirmed by a second check at least 10 minutes later** → **Stale** (reason "page gone" or "page moved"). After the first sighting only: **Checking** (no action).
-7. **HTTP 200 with no tier 1 or 2 evidence** → **Fresh (page loads)**. Shown as "Page loads; stock not readable". Never held on tier 4 alone.
+7. **HTTP 200 with no tier 1 or 2 evidence** → **Fresh (page loads)**. Shown as "Page loads; stock not readable". Never held on tier 4 alone. *Amended 2026-10-28 (ADR-0004, D2):* a 200 that is a bot wall or an empty shell is not "page loads". Each major platform gets the strongest **legitimate** signal it offers (official API, public feed, oEmbed, JSON-LD), as decided by the link-coverage review ([docs/research/link-coverage.md](../docs/research/link-coverage.md)). Only hosts the review finds have **no** legitimate signal go on the walled-host list, which yields **Can't check** ("this site doesn't allow automated checks").
 8. **Anything else** (timeout, 5xx, 403, challenge page, DNS failure, oversized page) → **Can't check**. Two consecutive Can't checks on a post due within 2 hours send one heads-up email.
 
 Event informational statuses (postponed, rescheduled, moved online) produce **Fresh, with a notice**. They never auto-hold.
@@ -239,7 +239,10 @@ Event informational statuses (postponed, rescheduled, moved online) produce **Fr
 - A verdict must be **Stale on the latest check** at the time of acting. If a post is due within 20 minutes, act on the first Stale from tier 1 or 2. Tier 3 still needs its confirmation.
 
 ### 8.4 Restore rule
-A held post is restored when **every** link on it is Fresh from tier 1 or 2 on **two consecutive checks at least 5 minutes apart**, or the user restores it by hand. Tier 3 "page loads" alone doesn't restore a post held as sold out, because a page can load while still sold out.
+A held post is restored when **every** link on it is Fresh on **two consecutive checks at least 5 minutes apart**, from a tier **at least as strong as the tier that caused the hold**, or when the user restores it by hand (amended 2026-10-28, [ADR-0006](../docs/decisions/0006-restore-strength-matches-hold.md)):
+- Held for sold out, job closed, event cancelled or sold out, or video removed (tier 1 or 2) → needs Fresh from tier 1 or 2. Tier 3 "page loads" never restores these, because a page can load while still sold out.
+- Held for page gone or page moved (tier 3) → Fresh from any tier 1–3, including "page loads".
+- Held as frozen → only Unfreeze or a manual restore.
 
 ### 8.5 Edge cases that need tests
 - A ProductGroup with mixed variants.
@@ -277,8 +280,8 @@ A held post is restored when **every** link on it is Fresh from tier 1 or 2 on *
 
 | Need | Operation | Notes |
 |---|---|---|
-| Organizations | `account { organizations { id name } }` | |
-| Channels | `channels(input: {organizationId})`: `id name service timezone isDisconnected postingSchedule` | `postingSchedule` is read-only for apps |
+| Account and organizations | `account { id email organizations { id name } }` | `Account.email` exists (reference, checked 2026-10-28), so emails go to the Buffer account address without asking |
+| Channels | `channels(input: {organizationId})`: `id name service timezone isDisconnected postingSchedule` | `postingSchedule` is read-only for apps. `Organization` has **no nested `channels` field**, but `channels` can be aliased into the same document as the first `posts` sync for that organization |
 | Upcoming posts | `posts(first, after, input: {organizationId, filter: {status: [scheduled], dueAt: {start, end}, channelIds?, tagIds?}, sort})` | Status filter takes a list; scheduled posts are status `scheduled` in filters (internally `buffer`) |
 | One post | `post(input: {id})` | Used before restore (FR-F7) |
 | Post fields | `id status dueAt text channelId channelService shareMode schedulingType tags {id name} metadata assets` | Request only what's needed |
@@ -587,7 +590,6 @@ An operator page (only you) with:
 - [ ] 300-word summary.
 - [ ] Client ID only, never the secret.
 - [ ] Hosting paid or confirmed free through December.
-- [ ] Build-in-public links collected.
 
 ---
 
@@ -642,40 +644,31 @@ An operator page (only you) with:
 - **How it's built on the API:** filtered post reads, `editPost` drafts and `dueAt`, tags, batched aliased mutations, the budget governor, token safety.
 - **What comes next:** commerce webhooks, user rules, campaign date slips (the Slipdate companion), Slack, teams.
 
-### Build-in-public cadence
-Post every 2–3 days, naming #BufferCommit. Topics:
-1. The problem, with Joe's quote and the 42%.
-2. The probe results ("we fetched real stores").
-3. The first real held post.
-4. The token-race design.
-5. The rate-budget design.
-6. The demo-shop toggle GIF.
-7. The launch.
+### Build in public
+Not pursued (decided 2026-10-28). The repo stays private, and the Build-in-Public award isn't a target.
 
 ---
 
 ## 18. Milestones (phases, not technical tasks)
 
+Re-planned 2026-10-28 as a **tracer bullet**: phase 1 proves the whole chain on one post before phases 2 and 3 widen it. Details are in [docs/roadmap.md](../docs/roadmap.md).
+
 | Phase | Dates | Outcome |
 |---|---|---|
-| 0. Prove the risky bits | Oct 28–29 | Day-1 checks done; decision gate passed; app client registered; OAuth skeleton deployed on HTTPS |
-| 1. See the queue | Oct 30–Nov 1 | Sync, link extraction, timeline with real posts; probe from host IP |
-| 2. Know the truth | Nov 1–4 | Checkers (tiers 1–4), verdict engine, accuracy harness green |
-| 3. Act safely | Nov 4–6 | Notify, hold, restore, manual actions, emails, token safety tests green |
-| 4. Judge-ready | Nov 6–7 | Demo shop, sample-post path, rehearsal on a fresh account. **MVP gate** |
+| 0. Prove the risky bits | Oct 28–29 | Day-1 checks done; decision gate passed; stack locked; app client registered; OAuth skeleton deployed on HTTPS |
+| 1. One post, end to end | Oct 30–Nov 2 | Token owner, ledger, sync, link extraction, Shopify feed checker, timeline. One real post held and restored from the app |
+| 2. Know the truth | Nov 3–5 | Polite fetcher, every MVP checker, full verdict engine, accuracy harness green |
+| 3. Act safely at scale | Nov 5–6 | Batched holds, auto-hold, restore eligibility, slots, emails, the full token-safety suite, disconnect |
+| 4. Judge-ready | Nov 7 | Demo shop, sample-post path, rehearsal on a fresh account. **MVP gate** |
 | 5. Final | Nov 8–10 | Job and Woo checkers, Freeze, coverage, design pass; stretch only after the Nov 9 gate |
 | 6. Freeze and ship | Nov 11–13 | Feature freeze Nov 11; checklist; video; summary; submit by midday PT Nov 13 |
 
 ---
 
-## 19. Technical notes (brief; decide in phase planning)
+## 19. Technical notes
 
 - **Shape of the system:** a web app (OAuth, timeline, settings), a scheduler (syncs, checks, pre-flight), a checker pool (outbound fetches), a token owner per grant, a small database, and transactional email.
-- **Hosting candidates:**
-  - Cloudflare Workers + D1 + Durable Objects (per-grant token owner) + Cron Triggers.
-  - Or a small always-on Node service (Fly.io, Render, Railway) + Postgres.
-
-  Decide after the day-2 IP-blocking probe (L11).
+- **Decided 2026-10-28 ([ADR-0002](../docs/decisions/0002-stack-and-hosting.md)):** TypeScript on Node 22, Hono (server-rendered JSX, htmx, SSE), SQLite through better-sqlite3, Vitest, Resend, one always-on Railway service. The app and the demo shop are two subdomains of `subash-pandey.com`. The L11 probe becomes a coverage measurement from the deployed host, not a gate.
 - **Starting point for OAuth:** the official `app-client-starter-app` sample.
 - **Required from day 1:** HTTPS on localhost with a self-signed certificate (redirect URIs must be HTTPS).
 

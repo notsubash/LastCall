@@ -9,7 +9,7 @@ Lastcall has to take a scheduled post out of the publishing queue and later put 
 - **Hold:** one `editPost` with `{id, text: <read immediately before>, saveToDraft: true, tagIds: before ∪ {held tag}}`.
 - **Restore:** one `editPost` with `{id, text: <read immediately before>, saveToDraft: false, mode: customScheduled, dueAt, tagIds: before}`.
 - Never send `assets` or `metadata`.
-- Implement it behind a `HoldMechanism` interface. **Parking** (`mode: customScheduled, dueAt: +1 year`) is the tested fallback. Delete-and-recreate is a last resort only (FR-F8), because of the duplicate-detection bug.
+- The edit input is built by one pure function, `holdEdit(post, mechanism)` / `restoreEdit(post, hold, dueAt)`. That function is the "one interface" FR-F2 asks for. **Parking** (`mode: customScheduled, dueAt: +1 year`) is the tested fallback, kept as a `mechanism: 'park'` branch in that function, not as a second adapter class. Don't build a pluggable mechanism layer unless draft holds actually break. Delete-and-recreate is a last resort only (FR-F8), because of the duplicate-detection bug.
 
 ## Evidence
 - Run 1: every edit without `text` fails with `InvalidInputError: Post must have either text or media`, even though the reference says omitted fields are kept.

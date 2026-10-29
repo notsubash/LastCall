@@ -1,42 +1,41 @@
 # ADR-0002: Stack and hosting
 
-**Status:** **Proposed.** Decide by 2026-10-29 noon, after the host probe (phase 0, W0.3) · **Spec:** §19, §10.2 TS-1, §11 Cost, L11
+**Status:** **Accepted**, 2026-10-28 · **Spec:** §19, §10.2 TS-1, §11 Cost, L11
 
 ## Context
-The system needs a web app (OAuth, timeline), a scheduler (hourly syncs, 5-minute pre-flight, 15-minute checks), outbound fetching with per-domain politeness shared app-wide, exactly one token owner per grant, a small database and transactional email. It has to run cheaply and reliably through December, built by one person in about 2 weeks.
+The system needs a web app (OAuth, timeline), a scheduler (hourly syncs, 5-minute pre-flight, 15-minute checks), outbound fetching with per-domain politeness shared app-wide, exactly one token owner per grant, a small database and transactional email. It must run cheaply through December, be built by one person in about 2 weeks, and doesn't need to outlive the contest.
 
-The biggest unknown is **L11**: whether shops and job boards block the host's egress IPs, and Lastcall's identifying User-Agent, more often than a home connection.
-
-## Options
-
-| | A. Node service (Fly.io or Railway) + SQLite on a volume | B. Cloudflare Workers + D1 + Durable Objects + Cron |
-|---|---|---|
-| Token owner (TS-1) | In-process single-flight + DB lease (the lease covers rolling-deploy overlap) | A Durable Object per grant: a natural single owner |
-| Per-domain politeness | In-memory bucket (single instance) + `domain_state` table | A coordinator Durable Object (per domain or sharded) |
-| Scheduler | In-process (cron library); always on | Cron Triggers + Durable Object alarms |
-| Fetch limits | None beyond our own | Subrequests per invocation and CPU time are capped (tighter on free; the paid plan is about $5/month). 2 MB HTML parsing needs streaming (HTMLRewriter) |
-| Egress | Data-centre IPs (Fly or Railway ranges) | Cloudflare edge. Requests to Cloudflare-fronted sites (many Shopify stores) carry a `CF-Worker` header: effect unknown |
-| Local development and tests | Plain Node; easy fault injection | Wrangler and the Workers test pool; Durable Object tests are more involved |
-| Cost through December | About $5/month (Railway Hobby, or a small Fly machine + 1 GB volume) | Free, or $5/month paid Workers |
-| Risk for a solo 2-week build | Lower: one process, familiar model | Higher: platform limits and Durable Object coordination |
-
-## Recommendation: option A, unless the probe shows Cloudflare egress is materially better for tier-1 feeds
-
-- **Language:** TypeScript, ESM, strict. **Runtime:** Node 24 LTS (22 minimum, matching Buffer's starter app).
-- **HTTP framework: Hono.** It runs on both Node and Workers, so moving to B later costs a rewrite of adapters, not the app. Pages are server-rendered with a little client JavaScript; there's no SPA.
-- **Database:** SQLite (WAL mode) on a persistent volume. It keeps SQL portable to D1. Migrations live as plain SQL files.
-- **Tests:** Vitest. Real-response fixtures. A mock Buffer server and a mock token server with rotation semantics. An end-to-end script against the real API, run by hand only.
-- **Email:** Resend (free tier: 3,000 per month and 100 per day; plenty for the contest) or Postmark. Requires the domain's SPF and DKIM.
-- **Single instance**, with the DB lease kept anyway, so a deploy overlap can't double-refresh.
-- **OAuth:** port the flow from `bufferapp/buffer-sample-apps/samples/app-client-starter-app`. Its environment names: `BUFFER_CLIENT_ID`, `BUFFER_CLIENT_SECRET`, `SESSION_SECRET`, `REDIRECT_URI`, `PORT`. Store tokens server-side (not in a sealed cookie as the sample does), because background jobs need them.
-
-## Decision rule (applied to the probe results)
-1. If tier-1 feeds (Shopify `.js`, ATS APIs, oEmbed) from host A with Lastcall's UA succeed within one sample of home → choose **A**.
-2. If A is materially worse and B is not → choose **B**, and redo the module mapping for Durable Objects.
-3. If both are worse → choose A, and accept more Can't check results (blocked never means Stale). Document the coverage hit in the summary.
+The original plan waited for a host probe (L11) before choosing. That probe can't change the answer: a block means Can't check on any host, and Workers' Durable Object coordination and per-invocation fetch limits add risk without fixing blocking. Waiting would also block all scaffolding until Oct 29 noon.
 
 ## Decision
-_To fill in: chosen option, probe table, date._
+
+| Concern | Choice |
+|---|---|
+| Language | TypeScript, ESM, `strict` |
+| Runtime | **Node 22 LTS** (installed locally; Railway supports it) |
+| Server | **Hono** on `@hono/node-server`. HTTPS on localhost through Node's `https` server with a self-signed certificate in `certs/` |
+| UI | **Server-rendered Hono JSX**, **htmx** for fragment swaps, one **Server-Sent Events** stream per signed-in user for live badge changes. Hand-written CSS with design tokens. htmx is vendored and served from `/static` (strict CSP, no CDN). No frontend build |
+| Database | **SQLite** in WAL mode through **better-sqlite3** (synchronous, so transactions are simple). Plain SQL migrations in `migrations/`. No ORM |
+| Tests | **Vitest**. Fake clock, a mock Buffer server replaying recorded responses, a mock token server with real rotation semantics, a local fixture HTTP server for checkers |
+| Email | **Resend** (free tier: 3,000 a month, 100 a day). Sending domain `APP_HOST` (SPF and DKIM records sit under it, not on it, so they don't clash with its CNAME) |
+| Hosting | **One Railway service** (Hobby, about $5 a month) with a 1 GB volume for SQLite. Always on. A single instance, with the DB lease kept anyway so a deploy overlap can't double-refresh |
+| Domains | Two subdomains of the user's own `subash-pandey.com` (Vercel DNS) as CNAMEs to Railway: **`APP_HOST`** for the app and **`SHOP_HOST`** for the demo shop. The user picks the names. No domain purchase |
+| Demo shop | The **same Hono app**, routed by `Host` header. A toggle emits an in-process event (FR-I4). The fetcher still reaches it over public HTTPS like any other site |
+| Time maths | **Luxon** for IANA timezone and DST conversion in the slot calculator. UTC everywhere else |
+| OAuth | Ported from `bufferapp/buffer-sample-apps` `app-client-starter-app` (PKCE S256), but tokens are stored server-side, encrypted, because background jobs need them |
+
+Why not a React SPA built with Vite: Hono serves pages either way. The UI is a timeline, a drawer and settings, with little client state. Server-rendered pages are less code and accessible by default. If one widget ever needs rich client logic, a Vite-built island can be mounted into a Hono page without changing the server.
+
+## Host probe (L11), now a measurement, not a gate
+After the first deploy, run `plans/probe/probe.mjs` with Lastcall's User-Agent from Railway, and from home for comparison. Record per source (Shopify `.js`, ATS APIs, oEmbed, JSON-LD pages, marketplaces) answered / blocked / changed in `plans/probe/results-<host>-<ua>.json`, and summarise it below. Regressions become expected Can't check results, and the coverage report and summary say so.
+
+| Source | Home, browser UA | Home, Lastcall UA | Railway, Lastcall UA |
+|---|---|---|---|
+| _to fill after the first deploy_ | | | |
 
 ## Consequences
-_To fill in: plugins to enable (`railway` or `cloudflare`, plus `typescript-lsp`), the `CLAUDE.md` Commands section, and changes to architecture.md._
+- `CLAUDE.md` Commands section filled in from `package.json`.
+- Plugins: enable `railway` and `typescript-lsp` (see [tooling.md](../tooling.md)).
+- Railway volumes attach to one instance. A redeploy may briefly overlap or stop the old instance first. The DB lease (ADR-0003) and the WAL reconciler (startup) make both safe.
+- The scheduler runs in-process. Work is derived from database state on every tick (due syncs, due checks, unreconciled writes), so a restart loses nothing.
+- Cloudflare Workers is not revisited for the contest.

@@ -1,6 +1,6 @@
 # Traceability: spec → phase → acceptance criteria
 
-Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREMENTS.md) maps to at least one acceptance criterion in [phases/](phases/). The `phase-gate-auditor` agent uses this table. When a requirement or criterion is added, update this file in the same commit.
+Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREMENTS.md) maps to at least one acceptance criterion in [phases/](phases/). The `phase-gate-auditor` agent uses this table. Update it at G4 and G6 (lean gates), not on every commit. Last re-mapped 2026-10-28 for the tracer-bullet order.
 
 ## Functional requirements (§6)
 
@@ -16,24 +16,24 @@ Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREM
 | FR-B3 | Sync cadence within budget | M | 1 | P1-02, P1-09 |
 | FR-B4 | Change detection | M | 1 | P1-03 |
 | FR-C1 | Extract from text and metadata | M | 1 | P1-04 |
-| FR-C2 | Normalise, shorteners, tracking parameters, keep variant | M | 1 | P1-05 |
+| FR-C2 | Normalise, shorteners, tracking parameters, keep variant | M | 1, 2 | P1-05, P2-15 |
 | FR-C3 | Post verdict = worst link | M | 1–2 | P1-04, P2-03 |
 | FR-C4 | Media reachability and signed-URL expiry | F | 5 | P5-06 |
-| FR-C5 | Route each link to a checker | M | 1–2 | P2-13 |
-| FR-D1 | Evidence shape; checkers never decide | M | 2 | P2-01 |
+| FR-C5 | Route each link to a checker | M | 1–2 | P1-16, P2-13 |
+| FR-D1 | Evidence shape; checkers never decide | M | 1–2 | P1-16, P2-01 |
 | FR-D2 | Polite fetching | M | 2 | P2-05 |
 | FR-D3 | Never evade blocking; blocked → none | M | 2 | P2-05 |
 | FR-D4 | Pre-flight every 5 minutes within 20 minutes of `dueAt` | M | 2 | P2-08 |
-| FR-E1 | §8 rules exactly | M | 2 | P2-03, P2-04, P2-12 |
+| FR-E1 | §8 rules exactly (rules 1, 2, 8 in phase 1) | M | 1–2 | P1-16, P2-03, P2-04, P2-12 |
 | FR-E2 | Store verdict with evidence | M | 2 | P2-10 |
 | FR-F1 | Notify (default) | M | 3 | P3-15, P3-08 |
-| FR-F2 | Hold (batched, re-read, tag, record first) | M | 3 | P3-01, P3-06, P3-11 |
-| FR-F3 | Restore (original time or next slot, never immediately) | M | 3 | P3-02, P3-03 |
-| FR-F4 | Manual hold, restore, ignore | M | 3 | P3-16 |
+| FR-F2 | Hold (batched, re-read, tag, record first) | M | 1 (one post), 3 | P1-14, P1-15, P3-01, P3-06, P3-11 |
+| FR-F3 | Restore (original time or next slot, never immediately) | M | 1 (original time), 3 | P1-14, P1-15, P3-02, P3-03 |
+| FR-F4 | Manual hold, restore, ignore | M | 1 (buttons), 3 | P1-14, P3-16 |
 | FR-F5 | Auto-hold rules per reason, default off | M/F | 3, 5 | P3-13, P5-04 |
 | FR-F6 | Freeze and unfreeze | F | 5 | P5-03 |
-| FR-F7 | Respect manual changes | M | 3 | P3-05 |
-| FR-F8 | Never delete user posts | M | 3 | P3-17 |
+| FR-F7 | Respect manual changes | M | 1, 3 | P1-15, P3-05 |
+| FR-F8 | Never delete user posts | M | 1, 3 | P1-10, P3-17 |
 | FR-G1 | Email per change | M | 3 | P3-08 |
 | FR-G2 | Email content and action links | M | 3 | P3-08, P3-16 |
 | FR-G3 | Daily digest | F | 5 | P5-07 |
@@ -43,11 +43,13 @@ Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREM
 | FR-H3 | Summary bar | M | 1–2 | P1-08, P2-10 |
 | FR-H4 | Coverage report | F | 5 | P5-05 |
 | FR-H5 | Phone width, keyboard, text badges | M | 1, 5 | P1-08, P5-10, P5-11 |
-| FR-I1 | Demo shop pages and toggles | M | 2, 4 | P2-11, P4-01 |
+| FR-I1 | Demo shop pages and toggles | M | 1 (one product), 2, 4 | P1-14, P2-11, P4-01 |
 | FR-I2 | Sample post 6 months ahead; delete samples | M | 4 | P4-03, P4-06 |
 | FR-I3 | Judge path ≤ 10 requests, < 2 minutes | M | 4, 6 | P4-03, P6-02 |
 | FR-I4 | Toggle triggers an immediate check | M | 4 | P4-02 |
 | FR-J1 | Activity log, 30 days, visible | M | 1, 3 | P1-12, P3-07 |
+| §8.4 / ADR-0006 | Restore strength matches hold tier | M | 2 | P2-04 |
+| D2 | Platform coverage; walled hosts → Can't check | M/F | 1–2, 5 | P1-16, P2-13 (scope from the link-coverage review) |
 
 ## Token safety (§10)
 
@@ -69,9 +71,9 @@ Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREM
 |---|---|---|
 | 1 | Never publish; never a past or < 10-minute restore | P1-10, P3-02 |
 | 2 | Never act on Can't check | P3-15 |
-| 3 | Never change text, assets or metadata | P3-04 |
-| 4 | Never restore a post the user changed | P3-05 |
-| 5 | Log every write before sending; reconcile after | P3-07 |
+| 3 | Never change text, assets or metadata | P1-14, P1-15, P3-04 |
+| 4 | Never restore a post the user changed | P1-15, P3-05 |
+| 5 | Log every write before sending; reconcile after | P1-15, P3-07 |
 
 ## Non-functional (§11)
 
@@ -100,6 +102,7 @@ Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREM
 | §13.2 real end-to-end run; §10.3 manual token test | P3-12, P3-14 |
 | §14 day-1 checks, L11 host probe, ADR-0002 | P0-01, P0-02, P0-05, P0-06 |
 | L16 email deliverability (DNS) | P0-07 |
+| §14 #8 OAuth token behaves like the personal key | P0-05, P1-14 |
 | §14 questions to Buffer | P0-08 |
 | §4 empty, error and loading states on the judge path | P4-05 |
 | §15 MVP checklist as a whole | P4-07 |
@@ -121,4 +124,4 @@ Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREM
 | Coverage report, design pass, phone width | G5 | P5-05, P5-09, P5-11 |
 | §13.5 checklist complete | G5/G6 | P6-01 |
 | Operator page shows budget and refreshes | G5 | P5-08 |
-| Video, summary, client ID only, hosting, BIP links | G6 | P6-03 to P6-07 |
+| Video, summary, client ID only, hosting | G6 | P6-03 to P6-06, P6-08 |

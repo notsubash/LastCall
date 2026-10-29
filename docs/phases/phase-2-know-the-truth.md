@@ -1,18 +1,18 @@
 # Phase 2: Know the truth
 
-**Dates:** Nov 1–4 · **Gate:** G2, Nov 4 · **Spec:** §6 D, E; §7; §8; §13.3, §13.4; §16.1
-**Outcome:** every link gets a deterministic verdict backed by evidence the user can inspect. The accuracy harness proves Stale precision is 100% on 100+ real URLs, which unlocks auto-hold.
+**Dates:** Nov 3–5 · **Gate:** G2, Nov 5 noon (audited) · **Spec:** §6 D, E; §7; §8; §13.3, §13.4; §16.1
+**Outcome:** the phase 1 tracer is widened. Every link gets a deterministic verdict backed by evidence the user can inspect. The accuracy harness proves Stale precision is 100% on 100+ real URLs, which unlocks auto-hold.
 
 ## Entry criteria
-- G1 passed: real posts are synced with normalised links.
+- G1 passed: real posts are synced with normalised links, and the tracer hold/restore worked on a real post (P1-14).
 - Implementation plan written for this phase.
 
 ## Requirements in scope
-FR-C5 (routing), FR-D1 to FR-D4, FR-E1, FR-E2, FR-H2, FR-H3 (next check time), FR-I1 (static pages only, no public toggles), the §7 value mapping, §8.1–8.5, §13.4 harness, §11 fetch etiquette and cost cap.
+FR-C2 (shortener resolution, moved from phase 1), FR-C5 (full routing), FR-D1 to FR-D4, FR-E1, FR-E2, FR-H2, FR-H3 (next check time), FR-I1 (static pages only, no public toggles), the §7 value mapping, §8.1–8.5, §13.4 harness, §11 fetch etiquette and cost cap.
 
 ## Work
 
-### W2.1 Polite fetcher (FR-D2, FR-D3)
+### W2.1 Polite fetcher (FR-D2, FR-D3). Extends phase 1's fetcher v0 behind the same interface
 - User-Agent: `Lastcall/<version> (+https://<domain>/about-checker)`.
 - Per-domain token bucket: 1 request per 5 seconds, shared by every user (an app-wide coordinator).
 - Fetch limits: 10-second timeout; stream and stop at 2 MB; no cookies; no auth.
@@ -25,7 +25,7 @@ FR-C5 (routing), FR-D1 to FR-D4, FR-E1, FR-E2, FR-H2, FR-H3 (next check time), F
 ### W2.2 Checkers. Each returns `Evidence[]`, never a verdict
 | Checker | Tier | Input | Output |
 |---|---|---|---|
-| `shopify-feed` | 1 | `/products/<handle>.js` on the same origin (locale prefix kept: `/en-gb/products/…`) | `available` (any variant) or that variant's `available` when `?variant=`; 404 → `none` (fall through, not `gone`) |
+| `shopify-feed` | 1 | Built in phase 1. Add: locale prefix kept (`/en-gb/products/…`) | `available` (any variant) or that variant's `available` when `?variant=`; 404 → `none` (fall through, not `gone`) |
 | `youtube-oembed` | 1 | `https://www.youtube.com/oembed?url=<url>&format=json` | 200 `available`; 404 or 400 `gone`; 401 or 403 → per the day-1 result (§14 #10). Until settled: `none` with detail "private or embedding disabled" |
 | `jsonld` | 2 | Page HTML, every `application/ld+json` block, walking `@graph`, arrays, `ProductGroup.hasVariant`, `offers` (Offer or AggregateOffer) | Per §7 mapping. Variant-aware when the URL names a variant (match by `sku` or `@id` or URL `variant=`) |
 | `http` | 3 | Final status and redirect chain | 404 or 410 → `gone`. A product or job URL redirected to a listing or home page (path depth drops, `/collections`, `/`, Greenhouse `?error=true`) → `moved`. 200 → `available` with detail "page loads" |
@@ -39,14 +39,14 @@ Contract and value mapping are in the `new-checker` skill. The mapping is **exac
 - Jobs: `validThrough < now` → unavailable (`job closed`).
 - Any value not listed → `none` with the raw value in `detail` (never guess).
 
-### W2.3 Verdict engine (FR-E1, FR-E2). Pure function
+### W2.3 Verdict engine (FR-E1, FR-E2). Pure function, replacing phase 1's verdict v0 with the same signature
 `decide(linkEvidence: Evidence[], previous: VerdictRecord | null, now: Date) → VerdictRecord`
 - Rules 1–8 in order, first match wins, exactly as spec §8.2.
 - Returns `{verdict, reason, tierUsed, conflicts[], noticeKind?, needsConfirmation?, evidenceIds[]}`.
 - Rule 6: the first tier-3 `gone` or `moved` sighting → `Checking` with `needsConfirmation` set. A second sighting ≥ 10 minutes later → `Stale`.
 - Rule 8 heads-up: two consecutive Can't checks on a post due within 2 hours → one heads-up flag per post (the email is sent in phase 3).
 - `postVerdict(linkVerdicts)` → the worst link: Stale > Can't check > Checking > Fresh.
-- **Restore eligibility (§8.4)** is a separate pure function: `restoreEligible(history, holdReason, now)`. It needs every link Fresh from tier 1 or 2 on two consecutive checks ≥ 5 minutes apart. Tier 3 "page loads" never restores a hold whose reason was "sold out".
+- **Restore eligibility (§8.4, [ADR-0006](../decisions/0006-restore-strength-matches-hold.md))** is a separate pure function: `restoreEligible(history, hold, now)`. It needs every non-ignored link Fresh on two consecutive checks ≥ 5 minutes apart, from a tier at least as strong as the hold's causing tier. Tier 3 "page loads" never restores a tier-1/2 hold (sold out, job closed, …). It does restore a tier-3 hold (page gone or moved). Frozen holds never restore automatically.
 - Event date passed (`startDate < now`) → Fresh with the notice "event date passed" (notify, never hold).
 - Every verdict is stored with its evidence rows (FR-E2).
 
@@ -55,8 +55,8 @@ Contract and value mapping are in the `new-checker` skill. The mapping is **exac
 - Pre-flight: posts due within 20 minutes are re-checked every 5 minutes, whatever the cadence.
 - Checks cost **zero** Buffer requests. A test asserts the ledger is unchanged.
 
-### W2.5 Static demo shop (FR-I1 shapes)
-A separate host or subdomain (`shop.<domain>`). Its state comes from config (public toggles arrive in phase 4). Pages:
+### W2.5 Static demo shop (FR-I1 shapes). Extends phase 1's single product
+On `SHOP_HOST`, served by the same app. Its state comes from config (public toggles arrive in phase 4). Pages:
 - Product in stock or sold out.
 - Product with variants: one variant sold out, others in stock.
 - Deleted product (404).
@@ -88,7 +88,7 @@ Timeline badges become real verdicts. The evidence drawer per post shows each li
 | P2-01 | `Evidence` has exactly the FR-D1 fields. Checker modules can't import or return verdict types (enforced by type or lint boundary) | Type check plus a boundary test | |
 | P2-02 | Value-mapping table test covers every enum in §7 in all three URL forms, plus an unknown value → `none` | Unit tests | |
 | P2-03 | The verdict table covers rules 1–8, informational events, event date passed, and **all 12 §8.5 edge cases** by name (list below) | Unit tests | ✅ |
-| P2-04 | Restore eligibility: two Fresh checks 4 minutes apart → not eligible; 5+ minutes → eligible; a tier-3-only Fresh on a sold-out hold → not eligible | Unit tests with a fake clock | |
+| P2-04 | Restore eligibility (ADR-0006): two Fresh checks 4 minutes apart → not eligible; 5+ minutes → eligible; tier-3-only Fresh on a sold-out hold → not eligible; two 200s ≥ 5 minutes apart on a page-gone hold → eligible; a frozen hold → never eligible | Unit tests with a fake clock | |
 | P2-05 | Fetch etiquette: UA string matches; 1 per domain per 5 seconds (fake clock, 3 URLs on one domain → spaced ≥ 5s); 10-second timeout; 2 MB cap aborts the read; `Retry-After` honoured; cache hit within 5 minutes; no cookies sent; challenge page → `none` / "blocked" | Unit tests with a mock server | ✅ |
 | P2-06 | Checker contract tests on saved real responses from `plans/probe/`: Shopify `.js` in and out, variant, custom-storefront 404 → fall through, ProductGroup mixed, Lever closed 404, Greenhouse `?error=true`, Eventbrite, Gumroad, Etsy 403, Amazon 200 without data, YouTube 200/400/404 | Contract tests | |
 | P2-07 | Harness on ≥ 100 URLs: **Stale precision = 100%**. The report is committed. Recall and Can't-check share are reported (no threshold) | Harness report | ✅ |
@@ -99,6 +99,7 @@ Timeline badges become real verdicts. The evidence drawer per post shows each li
 | P2-12 | Tier-3 confirmation: the first 404 → Checking; a second 404 after 9 minutes → still Checking; after 10+ minutes → Stale "page gone" | Unit test | |
 | P2-13 | Checker routing (FR-C5): table tests map Shopify product paths (with locale prefixes), YouTube `watch`/`youtu.be`/`shorts`, Greenhouse/Lever/Ashby URL shapes and any other HTML URL to the right checker chain. Marketplace hosts follow decision D2 | Unit tests | |
 | P2-14 | Cost cap: the 2,001st check for a user in a day is skipped, with one operator warning | Unit test with a fake clock | |
+| P2-15 | Shortener resolution (FR-C2): bit.ly → Shopify product resolved through the polite fetcher, chain stored as evidence, cached 24 hours; a 6-hop loop → error and Can't check | Unit tests plus recorded redirect fixtures | |
 
 ### §8.5 edge cases (each a named test)
 1. ProductGroup with mixed variants → Fresh.
@@ -115,10 +116,7 @@ Timeline badges become real verdicts. The evidence drawer per post shows each li
 12. DST between hold and restore → tested in phase 3 (slot calculator); here, verdict timestamps stay UTC.
 
 ## Out of scope
-Buffer writes, emails, public demo toggles, job-board and Woo checkers (phase 5).
+Batched Buffer writes, auto-hold, emails, public demo toggles, job-board and Woo checkers (phase 5).
 
 ## Risks watched
 L2 (false positives: the harness gate), L3 (coverage), L11 (watch the blocked share by host from the production host), L17.
-
-## Build in public
-📣 Post 4 (Nov 4): the token-race design (written this week from the phase 1 work).

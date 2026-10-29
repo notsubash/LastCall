@@ -9,9 +9,8 @@ What's set up in this repo, what to enable later, and when to use each piece.
 | `start-phase` | Skill | Beginning a phase: checks the gate and entry criteria, then writes the TDD plan |
 | `buffer-api` | Skill | Writing or reviewing any Buffer GraphQL or OAuth code |
 | `new-checker` | Skill | Adding or debugging a link checker, or a harness corpus entry |
-| `build-in-public` | Skill | Drafting #BufferCommit posts |
 | `safety-reviewer` | Agent | Before merging anything touching Buffer writes, tokens, verdicts, fetching or deletion |
-| `phase-gate-auditor` | Agent | Before declaring a phase done (writes `docs/gates/G<N>.md`) |
+| `phase-gate-auditor` | Agent | At the audited gates G2, G4, G5, G6 (writes `docs/gates/G<N>.md`) |
 | `settings.json` | Permissions | Blocks reading `.env` and keys. Asks before real-Buffer-API scripts, `curl` to Buffer, and `git push` |
 
 ## Plugins
@@ -23,9 +22,10 @@ What's set up in this repo, what to enable later, and when to use each piece.
 | `skill-creator` | Enabled | Refining the project skills above |
 | `context7` | **Enabled now** | Up-to-date library docs (Hono, Vitest, SQLite drivers, the email SDK) without guessing APIs. Remote MCP; nothing to install |
 | `security-guidance` | **Enabled now** | Pattern warnings on edits plus diff review. Token handling and OAuth are the riskiest code here. If its Stop-hook review slows you down, disable it in `.claude/settings.local.json` |
-| `typescript-lsp` | Enable in phase 0 after ADR-0002 | Type-aware navigation and diagnostics. Needs `typescript-language-server` installed globally |
-| `railway` **or** `cloudflare` | Enable in phase 0 for the chosen host | Deploys, logs and environment configuration |
-| `resend` | Enable in phase 3 if Resend is chosen (D6) | Email API, deliverability guidance |
+| `typescript-lsp` | Enable at phase 0 T1 (ADR-0002 accepted) | Type-aware navigation and diagnostics. Needs `typescript-language-server` installed globally |
+| `railway` | Enable at phase 0 T10 | Deploys, logs, variables, `railway ssh` for the DB check and the host probe |
+| `resend` | Enable in phase 3 (D6 decided: Resend) | Email API, deliverability guidance |
+| `mattpocock-skills` | Enabled | grilling, domain-modeling (GLOSSARY.md), codebase-design (deep modules), research, tdd, writing-for-agents |
 | `playwright` | Enable in phase 4 | Driving the judge path end to end, screenshots at 360px, accessibility checks. Runs through `npx` |
 | `pr-review-toolkit`, `commit-commands` | Optional | Useful once the repo is on GitHub with PRs |
 
@@ -44,7 +44,8 @@ start-phase N ─► (writing-plans) docs/implementation/<date>-phase-N.md
   ─► execute: subagent-driven-development, or executing-plans (TDD per task)
   ─► buffer-api / new-checker skills while coding
   ─► safety-reviewer on risky diffs
-  ─► phase-gate-auditor ─► docs/gates/G<N>.md ─► update CLAUDE.md "Current phase"
+  ─► G0/G1/G3: self-check notes in the phase file · G2/G4/G5/G6: phase-gate-auditor ─► docs/gates/G<N>.md
+  ─► update CLAUDE.md "Current phase"
 ```
 
 ## MCP servers

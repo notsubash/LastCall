@@ -20,4 +20,7 @@ A false Stale that holds a good post is the most damaging failure (L2). The prob
 ## Consequences
 - Every verdict can be explained in the evidence drawer and in emails.
 - Coverage is lower on sites with no readable data. Those links show "Page loads; stock not readable" or Can't check, never a guess (L3).
-- Open decision D2: whether known-blocking marketplaces (Amazon, Etsy, Kickstarter) are forced to Can't check by a host list, since Amazon answers 200 with no data, which rule 7 would call "Fresh (page loads)". Spec §3 says they show as Can't check.
+
+## Amendments
+- **2026-10-28, decision D2 (revised the same day):** coverage comes first. Every heavily linked platform gets the strongest legitimate signal it offers (official API with a free key, public JSON, oEmbed, JSON-LD), as listed in the link-coverage review ([docs/research/link-coverage.md](../research/link-coverage.md)). Only hosts with no legitimate signal go on a config **walled-host list**, which yields **Can't check** ("this site doesn't allow automated checks") before rule 7, so a bot wall's 200 never becomes "Fresh (page loads)". Spec §8.2 rule 7 is amended to match.
+- **2026-10-28:** restore strength is refined in [ADR-0006](0006-restore-strength-matches-hold.md).

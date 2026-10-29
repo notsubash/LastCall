@@ -1,7 +1,7 @@
-# Phase 3: Act safely
+# Phase 3: Act safely at scale
 
-**Dates:** Nov 4–6 · **Gate:** G3, Nov 6 · **Spec:** §6 A4, A5, F, G1, G2, J1; §8.3, §8.4; §10 (TS-5, TS-8, TS-9, §10.3); §11 invariants and reliability; §13.2 end to end
-**Outcome:** Lastcall notifies, holds and restores real Buffer posts without ever losing content, publishing, or overriding the user. Every safety invariant and token-safety rule is pinned by a test, and the real-API end-to-end script passes.
+**Dates:** Nov 5–6 · **Gate:** G3, Nov 6 (self-checked; G4 audits it) · **Spec:** §6 A4, A5, F, G1, G2, J1; §8.3, §8.4; §10 (TS-5, TS-8, TS-9, §10.3); §11 invariants and reliability; §13.2 end to end
+**Outcome:** the single-post manual hold and restore from phase 1 becomes batched, automatic (where the user allows it) and fully reported. Lastcall notifies, holds and restores real Buffer posts without ever losing content, publishing, or overriding the user. Every safety invariant and token-safety rule is pinned by a test, and the real-API end-to-end script passes.
 
 ## Entry criteria
 - G2 passed: verdicts are trustworthy, and harness Stale precision is 100%.
@@ -13,13 +13,13 @@ FR-A4 (email), FR-A5, FR-F1 to FR-F5, FR-F7, FR-F8, FR-G1, FR-G2, FR-J1 (complet
 
 ## Work
 
-### W3.1 Hold log and write-ahead log
-- `holds`: `{userId, postId, organizationId, channelId, originalDueAt (UTC), originalShareMode, tagIdsBefore[], reason, evidenceId, heldAt, mechanism: 'draft'|'park', state: 'holding'|'held'|'restoring'|'restored'|'released'}`.
+### W3.1 Hold log and write-ahead log (tables and the startup reconciler exist from phase 1; add the per-sync reconciler run)
+- `holds`: `{userId, postId, organizationId, channelId, originalDueAt (UTC), originalShareMode, tagIdsBefore[], reason, causingTier, evidenceId, heldAt, mechanism: 'draft'|'park', tagless, state}`. States and transitions are in [architecture.md](../architecture.md#hold-lifecycle).
 - `buffer_writes` (WAL): `{id, userId, postId, kind: hold|restore|createTag|createPost|deletePost, requestBody (no tokens), sentAt, result, reconciledAt}`.
 - Order: write the WAL row and hold row → send → record the result per alias → reconcile.
 - **Reconciler:** on startup and every sync, any WAL row with `sentAt` but no `reconciledAt` is resolved by reading the post and comparing it with the intended state.
 
-### W3.2 Hold engine (FR-F2) behind a `HoldMechanism` interface ([ADR-0001](../decisions/0001-hold-is-draft.md))
+### W3.2 Hold engine (FR-F2): widen phase 1's single-post hold to batches ([ADR-0001](../decisions/0001-hold-is-draft.md))
 - `hold(posts[], reason)`:
   1. Group by organization, then into chunks of ≤ 30.
   2. **One batched read** (aliased `post(input:{id})`) of current `text`, `status`, `dueAt`, `tags`, `updatedAt`.
@@ -32,8 +32,8 @@ FR-A4 (email), FR-A5, FR-F1 to FR-F5, FR-F7, FR-F8, FR-G1, FR-G2, FR-J1 (complet
 - Idempotent: a post already in `holds` with state `held` → no request.
 - Partial failure: a failed alias → re-read that post → retry once if it's still scheduled and unchanged → else report "couldn't hold" with the message.
 
-### W3.3 Restore engine (FR-F3, FR-F7)
-- Triggered by `restoreEligible()` (phase 2), by a manual restore, or by unfreeze (phase 5).
+### W3.3 Restore engine (FR-F3, FR-F7): widen phase 1's restore to batches and add the slot fallback
+- Triggered by `restoreEligible()` (phase 2, ADR-0006), by a manual restore, or by unfreeze (phase 5).
 - Re-read the post. If it's no longer a draft, or no longer carries the `held:` tag (when it had one), or it was deleted → **do nothing**. Log "changed by you in Buffer" and set the hold state to `released`.
 - Time: `originalDueAt` if it's ≥ 10 minutes from now; otherwise `nextFreeSlot(channel, now + 10min)`.
 - Send `editPost {id, text: <just read>, saveToDraft: false, mode: customScheduled, dueAt, tagIds: tagIdsBefore}`.
@@ -49,6 +49,7 @@ FR-A4 (email), FR-A5, FR-F1 to FR-F5, FR-F7, FR-F8, FR-G1, FR-G2, FR-J1 (complet
 - Stale + an auto-hold rule for the reason → hold. Otherwise → notify (FR-F1: mark Stale, change nothing in Buffer).
 - Can't check → never act. Rule 8 heads-up only.
 - Act only if the **latest** check is Stale. Within 20 minutes of `dueAt`, the first tier-1 or tier-2 Stale is enough. Tier 3 still needs confirmation.
+- **Demo-host-scoped rule (D3):** an auto-hold rule can be scoped to `SHOP_HOST` only. The sample-post flow (phase 4) creates it pre-ticked. The user's global rules stay off.
 - Auto-hold rules are stored per reason and **default off**. They can only be enabled while the latest harness report shows 100% Stale precision (a flag read from the report).
 - Manual hold, restore and "ignore this link" from the timeline. An ignored link is excluded from the post verdict and recorded in the log.
 
@@ -84,7 +85,7 @@ Steps, on the throwaway Bluesky channel:
 5. Toggle back. Assert restores at the exact original times, tags restored, content identical.
 6. Delete everything.
 
-Run the script daily from Nov 5. Compare with Buffer's usage counter.
+Run the script daily from Nov 6. Compare with Buffer's usage counter.
 
 ## Acceptance criteria
 
@@ -113,6 +114,3 @@ Freeze (phase 5), digest (phase 5), Slack (stretch), public demo toggles (phase 
 
 ## Risks watched
 L1, L2, L5, L6, L8, L12, L14, L16, L19, L21, L22.
-
-## Build in public
-📣 Post 3 (Nov 6): the first real held post, with Buffer's Drafts view and the tag.

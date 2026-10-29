@@ -37,6 +37,7 @@ type Evidence = {
 - Anything else → `none`, with the raw value in `detail`.
 
 ## Steps (TDD)
+0. **Look the platform up** in `docs/research/link-coverage.md`: its chosen signal, tier, phase and known traps. A platform that isn't there gets a row added before any code (with a source for every claim). An official API that needs a key reads it from config (env var), never from the repo.
 1. **Collect real responses first:** in-stock or open, sold-out or closed, deleted, blocked, and one odd case. Save them under `test/fixtures/checkers/<source>/` (strip personal data). The `plans/probe/` results are a starting point.
 2. Write failing **contract tests**: fixture → expected `Evidence`.
 3. Implement the parser, then the adapter.

@@ -1,6 +1,6 @@
 # Phase 5: Final
 
-**Dates:** Nov 8–10 · **Gates:** G5a stretch gate (Nov 9), G5 feature freeze (Nov 11) · **Spec:** §5 Final, §6 C4, F6, G3, H4; §7 job and Woo rows; §11 accessibility and operability; Delight award
+**Dates:** Nov 8–10 · **Gates:** G5a stretch gate (Nov 9), G5 code freeze (Nov 11) · **Spec:** §5 Final, §6 C4, F6, G3, H4; §7 job and Woo rows; §11 accessibility and operability; Delight award
 **Outcome:** coverage beyond shops (jobs, WooCommerce), one-click Freeze, per-rule settings, a coverage report, an operator page, and a design pass worthy of the Delight award.
 
 ## Entry criteria
@@ -81,6 +81,3 @@ Use the `dataviz` skill for any charts.
 
 ## Stretch (only after G5a, Nov 9, with every MVP and Final criterion passing)
 Failed-post alerts (`status: [error]` → `error {message supportUrl}`), draft reminders, Slack webhook (FR-G4), price-change notify. Each gets its own short spec appended here before work starts.
-
-## Build in public
-📣 Post 5 (Nov 8): the rate-budget design. 📣 Post 6 (Nov 10): the toggle GIF.

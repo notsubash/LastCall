@@ -12,20 +12,21 @@ The caller gives you a diff range (default: `git diff main...HEAD`, plus uncommi
 ## Read first
 - `CLAUDE.md` (non-negotiables 1–10)
 - `plans/LASTCALL-REQUIREMENTS.md` §8 (verdict rules), §10 (token safety), §11 (invariants)
-- `docs/decisions/0001` to `0005`
+- `docs/decisions/0001` to `0006`
 
 ## Check each, citing file:line evidence
 
 **Publishing and content (invariants 1, 3)**
 - Any path that can send `shareNow` or `shareNext`, or a `dueAt` earlier than now + 10 minutes?
 - Does every `editPost` resend `text` read in the same job, immediately before? Any `assets` or `metadata` in an edit?
-- Is the transport guard (shareNow/shareNext, deletePost restricted to sample IDs) intact and covered by a test?
+- Are the gateway guards (shareNow/shareNext, mutation `dueAt` ≥ now + 10 minutes, deletePost restricted to sample IDs) intact and covered by a test?
 
 **Acting on evidence (invariant 2, §8)**
 - Can Can't check, Checking or tier-4 evidence lead to a hold?
 - Does a checker return or compute a verdict?
 - Do the verdict rules match §8.2 order exactly? Does the tier-3 path need its 10-minute confirmation?
-- Does restore follow §8.4 (two tier-1/2 Fresh checks ≥ 5 minutes apart; tier 3 never restores a sold-out hold)?
+- Does restore follow §8.4 and ADR-0006 (two Fresh checks ≥ 5 minutes apart from a tier at least as strong as the hold's causing tier; tier 3 never restores a tier-1/2 hold; frozen holds only restore by Unfreeze or by hand)?
+- Is a walled-host or bot-wall 200 ever treated as "Fresh (page loads)"?
 
 **User changes (invariant 4, FR-F7)**
 - Does restore re-read, and stop if the post is not a draft, lost its held tag, or was deleted?
@@ -40,7 +41,7 @@ The caller gives you a diff range (default: `git diff main...HEAD`, plus uncommi
 - Is a refresh ever retried with the old token after a timeout?
 - `invalid_grant` → needs_reconnect, with no loop?
 - Are tokens encrypted at rest, and absent from logs (Authorization headers, `access_token`, `refresh_token` redacted)?
-- Is any secret, token or `.env` content in the diff?
+- Is any secret, token, third-party API key or `.env` content in the diff?
 
 **Budget (§9.4)**
 - Any direct `fetch` to `api.buffer.com` bypassing the transport and ledger?
@@ -53,6 +54,7 @@ The caller gives you a diff range (default: `git diff main...HEAD`, plus uncommi
 
 **Tenancy (L20)**
 - Any query that doesn't filter by `userId`? Any cache key shared across users that holds user data?
+- Can two Buffer write jobs for the same user run at once (the per-user write lock)?
 
 **Tests**
 - Does every changed safety path have a test that would fail if the rule broke? Name the missing tests.

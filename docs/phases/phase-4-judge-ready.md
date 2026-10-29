@@ -1,6 +1,6 @@
 # Phase 4: Judge-ready (MVP gate)
 
-**Dates:** Nov 6–7 · **Gate:** G4 (MVP), Nov 7 · **Spec:** §4, §6 I, §15 "MVP done", L13, §17 video outline
+**Dates:** Nov 7 (Nov 8 is the spill-over buffer) · **Gate:** G4 (MVP), Nov 7 (audited) · **Spec:** §4, §6 I, §15 "MVP done", L13, §17 video outline
 **Outcome:** a judge with a fresh Buffer account and one channel can connect, create a sample post, watch it go Stale then Held as they toggle the demo product, watch it return, and clean up. It takes under 2 minutes and 10 or fewer Buffer requests, on the public production URL.
 
 ## Entry criteria
@@ -11,9 +11,9 @@
 ## Requirements in scope
 FR-I1 (public toggles), FR-I2, FR-I3, FR-I4, the first-scan summary (§4 step 2), empty, loading and error states for the judge path, production deployment, and spec §15 "MVP done".
 
-## Decision needed before building: D3 (how the judge sees "Held")
-Auto-hold is off by default (FR-F5), but the judge path and the video show an automatic hold.
-**Recommended:** the sample-post screen has a pre-ticked option, "Hold automatically if this sample goes stale". It creates an auto-hold rule **scoped to the demo-shop host only**, and the user's global rules stay off. The timeline explains this. The alternative is a manual hold from the Stale notice: one extra click, and no extra requests. Record the choice in [open-questions.md](../open-questions.md) (D3).
+## Decided: D3 (how the judge sees "Held") and D11 (how the judge restores)
+- **D3:** the sample-post screen has a pre-ticked option, "Hold automatically if this sample goes stale". It creates an auto-hold rule **scoped to `SHOP_HOST` only**, and the user's global rules stay off. The timeline explains this.
+- **D11:** the judge restores with **"Restore now"** (a manual restore, allowed by §8.4). §8.4's two-checks-5-minutes-apart rule stays unchanged for every host, the demo shop included.
 
 ## Work
 
@@ -51,22 +51,17 @@ Use the second free Buffer account. Run the whole path while timing it and readi
 
 | # | Step | Buffer HTTP requests | Notes |
 |---|---|---|---|
-| 1 | Sign in: organizations | 1 | `account { organizations { id name } }` |
-| 2 | Channels | 1 (0 if Q10 allows nesting) | `channels(input: {organizationId})` |
-| 3 | First sync | 1 | `upcoming` alias only (no held tags exist yet) |
-| 4 | Create sample post + create `held: sold out` tag | 1 | Two aliased mutations |
-| 5 | Toggle sold out → hold: batched re-read | 1 | |
-| 6 | Hold: `editPost` | 1 | |
-| 7 | Toggle back → restore: re-read | 1 | After two Fresh checks ≥ 5 minutes apart (§8.4)* |
-| 8 | Restore: `editPost` | 1 | |
-| 9 | Delete sample | 1 | |
-| | **Total** | **9 (8 with Q10)** | 1 spare for an app-open sync |
+| 1 | Sign in: account and organizations | 1 | `account { id email organizations { id name } }` |
+| 2 | Channels + first sync | 1 | `channels` and `upcoming` aliased in one document (no held tags exist yet). `Organization` has no nested channels (Q10), but aliasing gives the same saving |
+| 3 | Create sample post + create `held: sold out` tag | 1 | Two aliased mutations |
+| 4 | Toggle sold out → hold: batched re-read | 1 | |
+| 5 | Hold: `editPost` | 1 | |
+| 6 | Toggle back → "Restore now" (D11): re-read | 1 | Manual restore |
+| 7 | Restore: `editPost` | 1 | |
+| 8 | Delete sample | 1 | |
+| | **Total** | **8** | 2 spare for app-open syncs |
 
-\* **§8.4 conflict for the judge path:** restore needs two Fresh checks ≥ 5 minutes apart, which breaks "under 2 minutes". Options:
-- (a) On demo-shop hosts only, allow two consecutive Fresh checks ≥ 10 seconds apart.
-- (b) Have the judge press "Restore now" (a manual restore is allowed by §8.4).
-
-**Recommended: (b)** for the judge script and video, keeping §8.4 intact for real hosts. If you choose (a), record it as an ADR and a spec amendment. Track this as D11 in open questions.
+Rows 1 and 2 above replace the earlier three-step sign-in (organizations, channels, sync), saving one request.
 
 ## Acceptance criteria
 
@@ -83,6 +78,3 @@ Use the second free Buffer account. Run the whole path while timing it and readi
 
 ## Risks watched
 L9, L13, L18, and L16 (the judge's email must arrive: test with Gmail and Outlook).
-
-## Build in public
-Record the toggle GIF here for 📣 post 6.

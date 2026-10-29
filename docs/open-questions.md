@@ -5,8 +5,12 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 ## Facts to record
 | Fact | Value |
 |---|---|
-| App client ID (public) | _phase 0, W0.1_ |
-| Production domain | _phase 0, W0.2_ |
+| App client ID (public) | _phase 0, W0.1 (you)_ |
+| `APP_HOST` (app) | _you pick: a subdomain of `subash-pandey.com`, e.g. `lastcall.subash-pandey.com`_ |
+| `SHOP_HOST` (demo shop) | _you pick, e.g. `lastcall-shop.subash-pandey.com`_ |
+| DNS | `subash-pandey.com` uses Vercel DNS (`ns1/ns2.vercel-dns.com`), checked 2026-10-28. CNAMEs to Railway are free and don't touch the portfolio |
+| `Account` fields | `id email backupEmail avatar createdAt organizations timezone name preferences connectedApps`. **`email` exists**, so emails need no extra prompt (reference, 2026-10-28) |
+| `Organization` fields | `id channelCount limits members name ownerEmail shouldEnforce2FASetup`. **No nested `channels`** (reference, 2026-10-28) |
 | Throwaway channels | Bluesky ✅ (run 1), Mastodon _todo_ |
 | Second Buffer account (judge or other user) | _todo_ |
 
@@ -21,39 +25,42 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | Q5 | `editPost` rejects edits without `text`, though the reference says omitted fields are kept. Is that intended? Must `assets` or `metadata` be resent? | Invariant 3, L21, L22 | Med | Open (run 5: assets survive text-only edits) |
 | Q6 | Will tags (experimental) change before or during judging (through December)? | L12 | Med | Open |
 | Q7 | Can judges' usage be excluded from, or reset in, the app client's shared limits during judging? | L13 | High | Open. Ask again before Nov 13 |
-| Q8 | **New.** `createTag` requires organization admin. Does *attaching* an existing tag (`tagIds` on `editPost`) also require admin? What do non-admin team members see? | P3-11 tagless fallback; agency persona | High | Open |
-| Q9 | **New.** What's the maximum `first` for `posts`? | Sync cost (P1-02) | Med | Test in W0.5 |
-| Q10 | **New.** Can channels be fetched in the same query as organizations (nested), to save a request on sign-in? | Judge path budget (9 vs 8 requests) | Low | Test in W0.5 |
-| Q11 | **New.** Do `RateLimit` and `RateLimit-Policy` headers report the **app client's** shared pool (vs the user's)? | Budget governor accuracy | Med | Observe in W0.5 |
-| Q12 | **New.** On channels requiring approval, `needsApproval` conflicts with `saveToDraft: false`. How should an app restore a held post there? | Restore failures on approval channels | Med | Open |
+| Q8 | `createTag` requires organization admin. Does *attaching* an existing tag (`tagIds` on `editPost`) also require admin? | Tagless fallback; agency persona | High | Open |
+| Q9 | What's the maximum `first` for `posts`? | Sync cost (P1-02) | Med | Not in the reference. Test in W0.4 |
+| Q10 | Can channels come in the same request as organizations? | Judge path budget | Low | **Answered 2026-10-28:** no nested field, but `channels` can be aliased with the first `posts` query per organization. Judge path = 8 requests |
+| Q11 | Do `RateLimit` and `RateLimit-Policy` headers report the **app client's** shared pool? | Governor accuracy | Med | Observe in W0.4 |
+| Q12 | On channels requiring approval, `needsApproval` conflicts with `saveToDraft: false`. How should an app restore a held post there? | Restore failures on approval channels | Med | Open |
 
-## Decisions pending (yours)
+## Decisions
 
-| # | Decision | Recommendation | Deadline | Status |
-|---|---|---|---|---|
-| D1 | Stack and hosting | ADR-0002 option A (Node + Hono + SQLite on Fly or Railway), unless the probe favours Workers | Oct 29 noon | Open |
-| D2 | Marketplaces (Amazon answers 200 with no data) → "Fresh (page loads)" per §8 rule 7, or Can't check per §3? | A host list (`amazon.*`, `etsy.com`, `kickstarter.com`, …) forces **Can't check** with the reason "marketplace blocks checks". Amend §8 rule 7 | Phase 2 start (Nov 1) | Open |
-| D3 | How the judge sees "Held" when auto-hold is off by default | A pre-ticked sample-post option creates an auto-hold rule **scoped to the demo-shop host** | Phase 4 start (Nov 6) | Open |
-| D4 | The checker User-Agent must identify Lastcall (FR-D2); the probe used a Chrome UA | Re-probe with the Lastcall UA (W0.3). Accept the coverage it gives; never spoof | Oct 29 | Open |
-| D5 | Product name and domain (Lastcall, Sellby, Keepfresh, Stalecheck) | Whichever has a clean `.com` or `.app` and no trademark clash | Oct 28–29 | Open |
-| D6 | Email provider | Resend (free tier is enough; has a Claude plugin) or Postmark | Oct 29 | Open |
-| D7 | Repo visibility | Public from G1, for build-in-public credibility. Secrets are never in the repo either way | Oct 31 | Open |
-| D8 | Phase-0 sequencing (spec §18 vs §19 conflict) | Probe on Oct 29 morning, decide by noon (adopted in the roadmap) | — | Adopted |
-| D9 | Token owner timing | Core in phase 1, fault injection in phase 3 (adopted in the roadmap) | — | Adopted |
-| D10 | Static demo shop timing | Static in phase 2 as a fixture, public toggles in phase 4 (adopted) | — | Adopted |
-| D11 | The judge path vs §8.4 (restore needs 2 Fresh checks ≥ 5 minutes apart, but the path must take < 2 minutes) | The judge uses "Restore now" (a manual restore is allowed by §8.4). Keep §8.4 unchanged | Phase 4 start | Open |
-| D12 | Where the nightly accuracy harness runs | A cron job on the production host (no extra service) writing reports to storage; GitHub Actions if the repo is public | Phase 2 | Open |
+| # | Decision | Result | Status |
+|---|---|---|---|
+| D1 | Stack and hosting | Node 22 + Hono (JSX, htmx, SSE) + SQLite + Vitest + Resend on one Railway service (ADR-0002) | **Decided** Oct 28 |
+| D2 | Marketplaces and other major platforms | Maximise coverage: each platform gets its strongest legitimate signal (official API, feed, oEmbed, JSON-LD). Only hosts with none go on the walled-host list → Can't check. Which platforms, at which tier and in which phase: the link-coverage review | **Reopened** Oct 28: decide from [the review](research/link-coverage.md) |
+| D3 | How the judge sees "Held" | Pre-ticked "hold automatically if this sample goes stale", scoped to `SHOP_HOST` | **Decided** Oct 28 |
+| D4 | Checker User-Agent | Always the Lastcall UA. Accept the coverage it gives; never spoof. Measure from Railway after the first deploy | **Decided** Oct 28 |
+| D5 | Name and domain | Lastcall. Two subdomains of `subash-pandey.com`, no purchase. Exact names: yours (see Facts) | **Decided**, names pending |
+| D6 | Email provider | Resend, sending domain `APP_HOST` | **Decided** Oct 28 |
+| D7 | Repo visibility | **Private.** No build in public | **Decided** Oct 28 |
+| D8 | Phase-0 sequencing | Superseded by D1 (no probe gate) | Closed |
+| D9 | Token owner timing | Core in phase 1, fault injection in phase 3 | Adopted |
+| D10 | Demo shop timing | One product in phase 1 (tracer), all static states in phase 2, public toggles in phase 4 | Adopted |
+| D11 | Judge path vs §8.4 | The judge uses "Restore now". §8.4 unchanged | **Decided** Oct 28 |
+| D12 | Where the nightly harness runs | The in-process scheduler on Railway, writing `harness/reports/` to the volume. A run on demand from the laptop commits reports for gates | Adopted |
+| D13 | Build order | Tracer bullet first (roadmap) | **Decided** Oct 28 |
+| D14 | Gate process | Lean gates: audited at G2, G4, G5, G6 | **Decided** Oct 28 |
+| D15 | Restore strength | Restore evidence ≥ the hold's causing tier (ADR-0006) | **Decided** Oct 28 |
 
 ## Cheap experiments still to run
 
 | # | Experiment | Cost | Phase | Result |
 |---|---|---|---|---|
-| E1 | Bluesky link card or thread `metadata` survives a text-only hold and restore | ~6 req | 0 (W0.5) | |
-| E2 | Queue-slot post (`QUEUE_TEST=1`): same time and `shareMode` after hold and restore? | ~8 req | 0 (W0.5) | |
-| E3 | Hold and restore with the OAuth app token | ≤ 8 req | 0 (W0.7) | |
+| E1 | Bluesky link card or thread `metadata` survives a text-only hold and restore | ~6 req | 0 (W0.4) | |
+| E2 | Queue-slot post (`QUEUE_TEST=1`): same time and `shareMode` after hold and restore? | ~8 req | 0 (W0.4) | |
+| E3 | Hold and restore with the OAuth app token | ≤ 8 req | 0 (W0.6) | |
 | E4 | `posts(first: 100/250)` page size | 2 req | 0 | |
-| E5 | Organizations + channels in one query | 1 req | 0 | |
+| E5 | `channels` aliased with `posts` in one document | 1 req | 0 | |
 | E6 | YouTube oEmbed for a private and a deleted video on your channel (401 vs 403 vs 404) | 0 Buffer req | 0–2 | |
-| E7 | Probe from host egress, browser UA vs Lastcall UA | 0 Buffer req | 0 (W0.3) | |
+| E7 | Probe from Railway, browser UA vs Lastcall UA | 0 Buffer req | 0 (W0.7) | |
 | E8 | Free plan allows 3 channels | 0 | 0 | |
-| E9 | Squarespace and Wix product pages: JSON-LD availability present? (spec §16.1 context) | 0 | 2 | |
+| E9 | Squarespace and Wix product pages: JSON-LD availability present? | 0 | 2 | |
