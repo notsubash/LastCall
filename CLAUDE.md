@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 0 (Prove the risky bits).** Stack locked ([ADR-0002](docs/decisions/0002-stack-and-hosting.md)). Next: [phase 0 plan](docs/implementation/2026-10-28-phase-0-oauth-skeleton.md). Update this line when a phase gate passes.
+**Current phase: 0 (Prove the risky bits), on branch `phase-0-prove`.** Stack locked ([ADR-0002](docs/decisions/0002-stack-and-hosting.md)). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
@@ -43,7 +43,15 @@ These come from spec §10 and §11. Each one has a test. Never weaken one to mak
 ## Working rules
 
 - **Build order is a tracer bullet:** phase 1 drives one real post through sync → check → verdict → hold → restore before phases 2–3 widen each stage. Keep the chain working end to end after every task.
-- **Starting a phase:** use the `start-phase` skill. It reads the phase spec, checks entry criteria and writes the TDD implementation plan.
+- **Starting a phase:** use the `start-phase` skill. It reads the phase spec, checks entry criteria, writes the TDD implementation plan and **always creates the phase branch** `phase-<N>-<slug>` from an up-to-date `main`. No phase work happens on `main`.
+- **Lean code:** write only what a `P<N>-<nn>` criterion needs. No file, column, config key, dependency or abstraction "for later": the phase that needs it adds it.
+- **Ending a phase (before the gate):** a bloat review, then a code review.
+  - `git diff --stat main...HEAD`: every added file maps to the plan's file map.
+  - `npx knip` (a one-off run, not a dependency): remove unused files, exports and dependencies.
+  - Remove debug and capture code.
+  - Run the `code-review` skill on the branch.
+  - Fix or explicitly accept each finding.
+  - Then the gate, then merge to `main`.
 - **TDD always** (`superpowers:test-driven-development`, or `mattpocock-skills:tdd`). The verdict engine, URL normalisation, slot calculation, edit building and budget governor are pure functions with table-driven tests.
 - **Buffer API code:** use the `buffer-api` skill. **Checkers:** use the `new-checker` skill.
 - **Before merging anything** that touches Buffer writes, tokens, verdicts or fetching, run the `safety-reviewer` agent on the diff.

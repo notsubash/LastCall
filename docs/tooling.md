@@ -40,10 +40,11 @@ What's set up in this repo, what to enable later, and when to use each piece.
 ## Workflow, start to finish
 
 ```
-start-phase N ─► (writing-plans) docs/implementation/<date>-phase-N.md
+start-phase N ─► branch phase-N-<slug> ─► (writing-plans) docs/implementation/<date>-phase-N.md
   ─► execute: subagent-driven-development, or executing-plans (TDD per task)
   ─► buffer-api / new-checker skills while coding
   ─► safety-reviewer on risky diffs
+  ─► phase close: bloat review (diff --stat vs file map, npx knip) ─► code-review skill on the branch
   ─► G0/G1/G3: self-check notes in the phase file · G2/G4/G5/G6: phase-gate-auditor ─► docs/gates/G<N>.md
   ─► update CLAUDE.md "Current phase"
 ```

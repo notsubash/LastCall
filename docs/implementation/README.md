@@ -6,4 +6,4 @@ Naming: `YYYY-MM-DD-phase-<N>-<slug>.md`. Each plan's header names its phase spe
 
 | Plan | Phase | Status |
 |---|---|---|
-| [2026-10-28-phase-0-oauth-skeleton.md](2026-10-28-phase-0-oauth-skeleton.md) | 0 | Written Oct 28, execute Oct 29 |
+| [2026-10-29-phase-0-prove.md](2026-10-29-phase-0-prove.md) | 0 | Written Oct 29 (replaces the Oct 28 draft), executing on `phase-0-prove` |

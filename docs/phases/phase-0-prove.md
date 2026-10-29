@@ -10,7 +10,7 @@
 - Planning grill: stack, build order, gates, restore rule, D2/D3/D6/D11 and domains decided ([roadmap](../roadmap.md#decisions-locked-on-oct-28-planning-grill)). **ADR-0002 accepted.**
 - Docs fact check: `Account.email` exists; `Organization` has no nested `channels` (Q10 answered).
 - Link-coverage review of major platforms ([docs/research/link-coverage.md](../research/link-coverage.md)).
-- Phase 0 implementation plan: [2026-10-28-phase-0-oauth-skeleton.md](../implementation/2026-10-28-phase-0-oauth-skeleton.md). No code was written on Oct 28 (planning only).
+- No code was written on Oct 28 (planning only). The implementation plan was rewritten leaner on Oct 29: [2026-10-29-phase-0-prove.md](../implementation/2026-10-29-phase-0-prove.md).
 
 ## Entry criteria
 
@@ -21,6 +21,7 @@
 ## Work
 
 ### W0.1 Register the app client (you: Buffer → Settings → API → App Clients)
+
 - **Private (confidential)** client. Name "Lastcall" (no Buffer branding). A logo that doesn't look like Buffer. Privacy policy URL: `https://<APP_HOST>/privacy` (the scaffold serves a stub).
 - Permissions: `account:read`, `posts:read`, `posts:write`. `offline_access` is requested in the authorize URL's `scope`.
 - Redirect URIs, each exact to the character:
@@ -29,15 +30,18 @@
 - Record the **client ID** in [open-questions.md](../open-questions.md) under Facts (it's public). Put the **secret** only in local `.env` (gitignored) and Railway's variables.
 
 ### W0.2 Subdomains and email (you, with the steps below)
+
 - Pick `APP_HOST` (the app) and `SHOP_HOST` (the demo shop), both single-level subdomains of `subash-pandey.com`, for example `lastcall.subash-pandey.com` and `lastcall-shop.subash-pandey.com`.
 - In Railway: add both as custom domains on the one service. Railway shows a CNAME target for each.
 - In Vercel → Domains → `subash-pandey.com` → DNS: add the two `CNAME` records. Your portfolio on the apex is unaffected.
 - In Resend: add the domain `APP_HOST`. Copy its records (an MX and TXT on `send.<APP_HOST>`, a DKIM TXT on `resend._domainkey.<APP_HOST>`) into Vercel DNS. Add `_dmarc.<APP_HOST>` TXT `v=DMARC1; p=none;`.
 
 ### W0.3 Scaffold (Oct 29, first thing)
+
 TypeScript, Hono, better-sqlite3, Vitest, a `certs` script for localhost HTTPS, `/health`, `/privacy` and `/about-checker` stubs, the env schema, and the first pure modules under test (token sealing, PKCE, authorize URL). Then fill in the Commands section of `CLAUDE.md`. Tasks are in the implementation plan.
 
 ### W0.4 Cheap remaining Buffer tests (personal key, ≤ 20 requests, throwaway channel)
+
 | Test | Question it answers | Spec ref |
 |---|---|---|
 | Bluesky post with a link card (`metadata`) → text-only hold and restore → read back `metadata` | Does `metadata` survive? | L22, §14 |
@@ -50,6 +54,7 @@ TypeScript, Hono, better-sqlite3, Vitest, a `certs` script for localhost HTTPS, 
 Record the results in spec §14 under "Results so far" (run 6), and in [docs/reference/buffer-api.md](../reference/buffer-api.md).
 
 ### W0.5 OAuth skeleton on deployed HTTPS
+
 - Authorize redirect: `response_type=code`, `scope=account:read posts:read posts:write offline_access`, a random `state` (tied to the browser via a short-lived HttpOnly cookie), PKCE S256 (`code_verifier` 43–128 characters).
 - Callback: verify `state`, then exchange the code (form-encoded, with `client_secret` and `code_verifier`).
 - Store the token pair encrypted (AES-GCM, key from `TOKEN_ENC_KEY`), with `version = 1` and `expiresAt = now + expires_in − 60s`. Signing in again replaces the user's grant (one live grant per user).
@@ -57,12 +62,15 @@ Record the results in spec §14 under "Results so far" (run 6), and in [docs/ref
 - Deploy to Railway on `APP_HOST` with the production redirect URI.
 
 ### W0.6 OAuth repeat of the hold test (≤ 8 requests)
+
 Using the **OAuth access token** from W0.5, on the throwaway channel: create a far-future post, hold it, read it back, restore it, read it back, delete it. This confirms an app token behaves like the personal key (spec §14 #8).
 
 ### W0.7 Host probe (measurement, not a gate)
+
 After the first deploy, run the probe with the Lastcall User-Agent from Railway and from home. Fill in the table in ADR-0002. Costs no Buffer requests.
 
 ### W0.8 Questions to Buffer (Thursday office hours, Oct 29)
+
 Ask the open questions in [open-questions.md](../open-questions.md), highest priority first: Q1 (refresh grace window), Q8 (tags need admin), Q12 (approval channels), Q7 (judge usage).
 
 ## Acceptance criteria
@@ -79,6 +87,7 @@ Ask the open questions in [open-questions.md](../open-questions.md), highest pri
 | P0-08 | Questions asked. Answers, or "asked, waiting", are logged with dates | open-questions.md | |
 
 ## Self-check notes (G0)
+
 _Add one dated line of evidence per mandatory criterion here._
 
 ## Out of scope
