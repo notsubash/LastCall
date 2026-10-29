@@ -25,5 +25,6 @@
     "context7@claude-plugins-official": true,
     "security-guidance@claude-plugins-official": true,
     "mattpocock-skills@claude-plugins-official": true
-  }
+  },
+  "includeCoAuthoredBy": false
 }
