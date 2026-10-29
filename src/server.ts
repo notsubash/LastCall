@@ -1,14 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
-import Database from 'better-sqlite3';
 import { loadConfig } from './config';
+import { openDb } from './db/db';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
 
-// Stand-in until Task 4's openDb: an empty in-memory database, so nothing is written to disk yet.
-const db = new Database(':memory:');
+const db = openDb(config.databasePath);
 
 const app = createApp({ config, db, fetch, now: () => new Date() });
 
