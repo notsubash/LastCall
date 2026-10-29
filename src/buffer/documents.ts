@@ -15,3 +15,22 @@ export function channelsDocument(orgIds: string[]): string {
     .join('\n');
   return `query Channels(${params}) {\n${fields}\n}`;
 }
+
+/** Post fields read back after a write or a re-read. */
+const POST_FIELDS = 'id status dueAt text shareMode';
+
+/**
+ * Error fragments per union (docs reference, checked 2026-10-29). PostActionPayload's members all implement the
+ * MutationError interface and include InvalidInputError. DeletePostPayload is DeletePostSuccess | VoidMutationError,
+ * so it takes no InvalidInputError fragment.
+ */
+const POST_ACTION_RESULT = `__typename ... on PostActionSuccess { post { ${POST_FIELDS} } } ... on MutationError { message } ... on InvalidInputError { message }`;
+
+export const CREATE_POST = `mutation CreatePost($input: CreatePostInput!) { createPost(input: $input) { ${POST_ACTION_RESULT} } }`;
+
+export const READ_POST = `query ReadPost($id: PostId!) { post(input: { id: $id }) { ${POST_FIELDS} } }`;
+
+export const EDIT_POST = `mutation EditPost($input: EditPostInput!) { editPost(input: $input) { ${POST_ACTION_RESULT} } }`;
+
+export const DELETE_POST =
+  'mutation DeletePost($id: PostId!) { deletePost(input: { id: $id }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } } }';
