@@ -7,6 +7,8 @@
 - G0 passed: OAuth works on deployed HTTPS, and the token row is encrypted and versioned.
 - The `CLAUDE.md` Commands section is filled in.
 - The implementation plan for this phase is written ([docs/implementation/](../implementation/), via the `start-phase` skill).
+- The plan covers every item under "Carried into phase 1" in [phase 0](phase-0-prove.md#carried-into-phase-1-from-the-phase-0-reviews).
+- Phase 0's schema is the starting point. `001-init.sql` has `users`, `grants` (no lease or refresh-counter columns yet) and `buffer_requests` (raw `ratelimit`/`ratelimit_policy` headers). Phase 1 adds migration `002` and builds on `src/buffer/gateway.ts`, which already has the ledger, the `shareNow`/`shareNext` guard, the 10 s timeout, 401 → `SignInAgainError` and token-free errors.
 
 ## Requirements in scope
 FR-A2, FR-A3 (TS-1 to TS-4, TS-6, TS-7), FR-A4 (status and stopping actions; the email comes in phase 3), FR-B1 to FR-B4, FR-C1, FR-C2 (without shortener resolution), FR-C3, FR-C5 (routing for Shopify and the walled-host list), FR-D1 (Evidence type), FR-F2 and FR-F3 **for one post, manually**, FR-F4 (hold and restore buttons only), FR-F7, FR-H1 (basic), FR-H3 (partial), FR-H5 (phone width), FR-J1 (skeleton), FR-I1 (one demo product only), §9.4 ledger and governor.

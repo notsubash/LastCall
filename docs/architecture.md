@@ -64,7 +64,7 @@ test/
   fixtures/checkers/<src>/   saved real responses (from plans/probe and new captures)
   support/                   mockBuffer, mockTokenServer (real rotation semantics), fakeClock, fixtureHttpServer, memoryMailer
 harness/                     corpus.json, run.ts, reports/
-scripts/                     certs.sh, e2e-real.ts (real API: asks first, prints its request count)
+scripts/                     certs.sh, oauth-hold-test.ts, e2e-real.ts (real API: asks first, prints its request count)
 ```
 
 ## Deep modules (small interface, most of the behaviour)
@@ -83,6 +83,8 @@ Tests go through these interfaces. Swap the adapter at the seam (mock Buffer, mo
 ## Data model
 
 Every table except the shared ones (`links`, `evidence`, `verdicts`, `domain_state`, `demo_items`) has `user_id`.
+
+This is the **target** model. Migrations add tables and columns only in the phase that needs them. `001-init.sql` (phase 0) has `users`, `grants` (without the lease and refresh-counter columns) and `buffer_requests`, which stores the raw `ratelimit` and `ratelimit_policy` header strings until the governor parses them. Ledger status `0` means a network failure or timeout: sent, outcome unknown.
 
 | Table | Key fields | Notes |
 |---|---|---|

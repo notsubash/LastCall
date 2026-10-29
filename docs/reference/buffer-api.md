@@ -142,7 +142,12 @@ mutation Sample($post: CreatePostInput!, $org: OrganizationId!) {
 }
 ```
 
-Verify the exact `InvalidInputError` fragment validity against the explorer (https://developers.buffer.com/explorer.html) before first use. If it isn't a member of a given union, drop that fragment.
+**Union members (checked against the reference, 2026-10-29):**
+- `createPost` / `editPost`: `PostActionSuccess | NotFound | Unauthorized | Unexpected | RestProxy | LimitReached | InvalidInputError`.
+- `deletePost`: `DeletePostSuccess | VoidMutationError`. It has no `InvalidInputError`, so leave that fragment out.
+- `MutationError` is an interface that the error types implement, so `... on MutationError { message }` is valid on every mutation.
+
+**Post metadata (Bluesky):** `Post.metadata: PostMetadata` is a union. The Bluesky member is `BlueskyPostMetadata { annotations linkAttachment thread threadCount type }`. `linkAttachment: LinkAttachment` is a single nullable object with `url expandedUrl title text thumbnail thumbnails`. A post without a card reads `{__typename: "BlueskyPostMetadata", linkAttachment: null}`, not `metadata: null`.
 
 ## What the API can't do
 No webhooks (poll). Post notes are read-only (the reason goes in the tag). No metrics for app clients. No media upload. Posting schedule is read-only. No queue shuffle. Tags, content items and `movePostInQueue` are experimental (spec §9.3, §9.5).

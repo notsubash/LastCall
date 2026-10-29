@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 0 (Prove the risky bits), on branch `phase-0-prove`.** Stack locked ([ADR-0002](docs/decisions/0002-stack-and-hosting.md)). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
+**Current phase: 0 (Prove the risky bits), on branch `phase-0-prove`.** The code is written and reviewed. G0 still waits on the manual steps: the real sign-in, the OAuth hold run, the cheap API tests and the Railway deploy (status in the [phase file](docs/phases/phase-0-prove.md#self-check-notes-g0)). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
@@ -62,8 +62,20 @@ These come from spec §10 and §11. Each one has a test. Never weaken one to mak
 - **Spec changes:** if implementation reveals that the spec is wrong, update the spec section and add an ADR. Don't silently diverge.
 - **Branding:** never put "Buffer" in the app name, logo or look. "Built on the Buffer API" is fine.
 - **Repo is private.** No build-in-public work.
-- **Commits:** conventional commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`), small and frequent. Branch per phase (`phase-1-tracer`, …). Commit only when asked.
+- **Commits:** conventional commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`). **One commit per plan task**, and each one passes `npm test` and `typecheck` on its own. Review fixes go in as `git commit --fixup=<task commit>` and are autosquashed before the PR is merged. Branch per phase (`phase-1-tracer`, …). Commit only when asked.
+- **PRs:** describe the change itself (what, why, safety, testing). Don't use internal plan vocabulary (phase, task, gate, criterion IDs) in the PR title or body.
 
 ## Commands
 
-_No code yet. Phase 0 task T14 fills this in from `package.json`. Cache only what `package.json` can't tell you: which scripts hit the real Buffer API (they ask first and print their request count) and how to run them._
+Node 22.x. Run from the repo root (Windows: Git Bash).
+
+| Command | What it does | Buffer requests |
+|---|---|---|
+| `npm test` / `npm run typecheck` | Vitest suite (fakes only) / `tsc --noEmit` | 0 |
+| `npm run certs` | Self-signed `certs/localhost.{crt,key}` for `https://localhost:3443` (once) | 0 |
+| `npm run dev` | Watch mode with `.env`. HTTPS when `APP_BASE_URL` starts with `https://localhost` | 1 per sign-in; `/` costs 2 per load (cached per grant for 5 min) |
+| `npm start` | `tsx src/server.ts`. No build step. Railway uses this (plain HTTP, Railway terminates TLS) | as `dev` |
+| `npx tsx --env-file=.env scripts/oauth-hold-test.ts` | **Real API, OAuth token.** Create → hold → restore → delete on `CHANNEL_ID`, using the single local grant. Prints the ledger count | **7** (ask first) |
+| `node --env-file=.env plans/lastcall-hold-test.mjs` + one flag | **Real API, personal key.** `METADATA_TEST=1` (9; 5 if no link card), `PAGE_SIZE_TEST=1` (3), `ALIAS_CHANNELS_TEST=1` (2), `QUEUE_TEST=1`, `MEDIA_ONLY=1`. One flag per run | per flag (ask first) |
+
+Real-API commands are behind `ask` rules in `.claude/settings.json`. State the cost before running and report the ledger count afterwards.

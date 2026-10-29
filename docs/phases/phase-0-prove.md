@@ -90,6 +90,34 @@ Ask the open questions in [open-questions.md](../open-questions.md), highest pri
 
 _Add one dated line of evidence per mandatory criterion here._
 
+**Status 2026-10-29: code complete, manual steps open.** Branch `phase-0-prove`: 94 tests, typecheck clean, one commit per task. The `safety-reviewer` and a whole-branch review ran, and every Important finding is fixed.
+- **P0-03:** OPEN.
+  - Done: tracked files contain no `.env`, `certs/` or DB files, and `.gitignore` covers them.
+  - Still to do: the client ID isn't recorded in open-questions.md yet. The `git log -p --all | grep -c <first 8 chars of the secret>` → 0 check needs you, since agents can't read `.env`.
+- **P0-04:** PARTIAL.
+  - Unit evidence is in: state, PKCE and sealing tests, wrong state → 400 with 0 rows, the sealed row has `version = 1` and `expires_at = now + expires_in − 60 s` (`src/db/accounts.test.ts`, `src/web/app.test.tsx`).
+  - Open: the deployed sign-in, the consent-screen check and the DB inspection (plan Tasks 7 and 10).
+- **P0-05:** OPEN. `scripts/oauth-hold-test.ts` is written and fake-tested (7 requests). The real run is plan Task 8 and needs your go-ahead.
+- **Non-mandatory:**
+  - P0-02 (probe), P0-06 (W0.4 runs; the flags are ready in `plans/lastcall-hold-test.mjs`), P0-07 (subdomains, Resend) and P0-08 (office-hours questions) are open.
+  - The `/privacy` and `/about-checker` contact line needs a real public address before the deploy.
+
+## Carried into phase 1 (from the phase 0 reviews)
+- **Ledger:**
+  - Sign-in ledger rows have `user_id` NULL. Add `buffer_requests.grant_id` and backfill on attach (governor work).
+  - A ledger status of `0` means "sent, outcome unknown". For writes, the reconciler must treat it as uncertain and re-read, never as failed.
+- **Grants:**
+  - Delete orphan pending grants (`user_id IS NULL`, older than 10 min) from the scheduler.
+  - A 401 shows "Sign in again" but doesn't yet mark the grant `needs_reconnect` (FR-A4).
+- **Static check:** `api.buffer.com` appears only in `src/buffer/gateway.ts`, and `auth.buffer.com/token` only in `src/auth/oauth.ts` and the token owner.
+- **Publish guard:** narrow it to `mode` fields if real post text containing "shareNow" ever trips it.
+- **Responses:** validate Buffer response shapes, which the code currently trusts.
+- **Pages:**
+  - The `/` page cache (per grant, 5 min) is a stopgap. Sync data replaces it.
+  - `<!doctype html>` on pages.
+  - More than 30 organizations fails the aliased channels query: chunk it in sync.
+- **Deploy (Task 10):** start sign-in only on the host in `REDIRECT_URI`. Otherwise the state cookie lands on the wrong host.
+
 ## Out of scope
 
 Sync, checkers, the timeline, and any UI beyond the signed-in account, organization and channel list.
