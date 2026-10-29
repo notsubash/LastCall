@@ -50,6 +50,7 @@ export async function exchangeCode(
       redirect_uri: config.redirectUri,
       code_verifier: verifier,
     }).toString(),
+    signal: AbortSignal.timeout(10_000),
   });
 
   const body = (await res.json().catch(() => undefined)) as Record<string, unknown> | undefined;

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { SCOPES } from '../../src/auth/oauth';
 
 const TOKEN_URL = 'https://auth.buffer.com/token';
-const SCOPES = 'account:read posts:read posts:write offline_access';
 
 /** Every token this server issues starts with one of these, so tests can scan output for leaks. */
 export const MOCK_ACCESS_PREFIX = 'mock-access-';

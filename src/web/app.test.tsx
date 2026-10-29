@@ -10,7 +10,7 @@ import { createApp, type AppDeps } from './app';
 
 describe('GET /health', () => {
   it('returns 200 and { ok: true }', async () => {
-    const app = createApp({} as AppDeps);
+    const app = createApp({ config } as AppDeps);
 
     const res = await app.request('/health');
 
@@ -20,6 +20,7 @@ describe('GET /health', () => {
 });
 
 const accountFixture = readFileSync(new URL('../../test/fixtures/buffer/account.json', import.meta.url), 'utf8');
+const channelsFixture = readFileSync(new URL('../../test/fixtures/buffer/channels.json', import.meta.url), 'utf8');
 
 const config: Config = {
   clientId: 'client-test-id',
@@ -58,9 +59,14 @@ const setCookieFor = (res: Response, name: string) => res.headers.getSetCookie()
 const count = (db: Database, table: string) =>
   (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
 
-describe('OAuth sign-in', () => {
+describe('OAuth sign-in and pages', () => {
   let db: Database;
   let accountStatus: number;
+  let channelsStatus: number;
+  let accountBody: string;
+  let channelsBody: string;
+  let bufferCalls: number;
+  let clock: Date;
   let tokenServer: ReturnType<typeof createMockTokenServer>;
   let app: ReturnType<typeof createApp>;
   let issuedCodes: string[];
@@ -69,6 +75,11 @@ describe('OAuth sign-in', () => {
   beforeEach(() => {
     db = openDb(':memory:');
     accountStatus = 200;
+    channelsStatus = 200;
+    accountBody = accountFixture;
+    channelsBody = channelsFixture;
+    bufferCalls = 0;
+    clock = now;
     issuedCodes = [];
     consoleLines = [];
     for (const method of ['log', 'warn', 'error', 'info', 'debug'] as const) {
@@ -76,26 +87,36 @@ describe('OAuth sign-in', () => {
         consoleLines.push(args.map((a) => (a instanceof Error ? `${a.name}: ${a.message} ${a.stack}` : String(a))).join(' '));
       });
     }
-    const bufferFake = (async (input: string | URL | Request) => {
+    const bufferFake = (async (input: string | URL | Request, init?: RequestInit) => {
       if (String(input) !== 'https://api.buffer.com') throw new Error(`unexpected ${String(input)}`);
-      return accountStatus === 200
-        ? new Response(accountFixture, { status: 200, headers: { 'content-type': 'application/json' } })
-        : new Response('{"errors":[{"message":"boom"}]}', { status: accountStatus });
+      bufferCalls += 1;
+      const { query } = JSON.parse(String(init?.body)) as { query: string };
+      const [status, body] = query.startsWith('query Account')
+        ? [accountStatus, accountBody]
+        : query.startsWith('query Channels')
+          ? [channelsStatus, channelsBody]
+          : [400, '{"errors":[{"message":"unknown document"}]}'];
+      return status === 200
+        ? new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })
+        : new Response('{"errors":[{"message":"boom"}]}', { status });
     }) as typeof fetch;
     tokenServer = createMockTokenServer(bufferFake);
-    app = createApp({ config, db, fetch: tokenServer.fetch, now: () => now });
+    app = createApp({ config, db, fetch: tokenServer.fetch, now: () => clock });
   });
 
   afterEach(() => {
-    // No secrets in output, on every path.
-    for (const line of consoleLines) {
-      expect(line).not.toContain(config.clientSecret);
-      expect(line).not.toContain(MOCK_ACCESS_PREFIX);
-      expect(line).not.toContain(MOCK_REFRESH_PREFIX);
-      for (const code of issuedCodes) expect(line).not.toContain(code);
+    try {
+      // No secrets in output, on every path.
+      for (const line of consoleLines) {
+        expect(line).not.toContain(config.clientSecret);
+        expect(line).not.toContain(MOCK_ACCESS_PREFIX);
+        expect(line).not.toContain(MOCK_REFRESH_PREFIX);
+        for (const code of issuedCodes) expect(line).not.toContain(code);
+      }
+    } finally {
+      vi.restoreAllMocks();
+      db.close();
     }
-    vi.restoreAllMocks();
-    db.close();
   });
 
   /** Runs /auth/login and returns the jar plus the state and verifier sealed in lc_oauth. */
@@ -209,6 +230,29 @@ describe('OAuth sign-in', () => {
     expect(tokenServer.calls).toBe(1);
   });
 
+  it('token endpoint unreachable → 502, nothing stored, logged by error name only', async () => {
+    const { jar, state, verifier } = await login();
+    const code = issue(challengeFor(verifier));
+    const offline = createApp({
+      config,
+      db,
+      fetch: (async () => {
+        throw new TypeError(`fetch failed for ${code}`);
+      }) as typeof fetch,
+      now: () => clock,
+    });
+
+    const res = await offline.request(`${BASE}/auth/callback?${new URLSearchParams({ code, state })}`, {
+      headers: { cookie: jar.header() },
+    });
+
+    expect(res.status).toBe(502);
+    expect(await res.text()).toContain('Sign-in failed, try again');
+    expectNothingStored();
+    expect(count(db, 'buffer_requests')).toBe(0);
+    expect(consoleLines).toContain('Sign-in failed at code exchange: TypeError');
+  });
+
   it('success → session, one attached grant, ledger row, state cookie cleared', async () => {
     const { jar, state, verifier } = await login();
     const code = issue(challengeFor(verifier));
@@ -276,5 +320,212 @@ describe('OAuth sign-in', () => {
     expectNothingStored();
     expect(tokenServer.calls).toBe(1);
     expect(setCookieFor(res, 'lc_session')).toBeUndefined();
+    expect(consoleLines).toContain('Sign-in failed at account read: BufferError HTTP 500');
+  });
+  /** Signs in through the full OAuth flow and returns the jar holding lc_session. */
+  async function signIn() {
+    const { jar, state, verifier } = await login();
+    const res = await callback(jar, { code: issue(challengeFor(verifier)), state });
+    expect(res.status).toBe(302);
+    jar.apply(res);
+    return jar;
+  }
+
+  const home = (cookie?: string) => app.request(`${BASE}/`, cookie ? { headers: { cookie } } : {});
+
+  const expectSignedOut = async (res: Response) => {
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('href="/auth/login"');
+    expect(html).toContain('Sign in with Buffer');
+    expect(html).not.toContain('user@example.com');
+  };
+
+  describe('GET /', () => {
+    it('signed out → sign-in link and no Buffer request', async () => {
+      await expectSignedOut(await home());
+      expect(bufferCalls).toBe(0);
+      expect(count(db, 'buffer_requests')).toBe(0);
+    });
+
+    it('signed in → email, organizations and channels in exactly 2 requests', async () => {
+      const jar = await signIn();
+      const before = count(db, 'buffer_requests');
+      const callsBefore = bufferCalls;
+
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('user@example.com');
+      expect(html).toContain('Fake Org One');
+      expect(html).toContain('Fake Org Two');
+      expect(html).toContain('fake.bsky.social · bluesky');
+      expect(html).toContain('fake-two.bsky.social · bluesky');
+      expect(html).toMatch(/fake@mastodon\.example · mastodon[^<]*disconnected/);
+      expect(html).not.toMatch(/fake\.bsky\.social · bluesky[^<]*disconnected/);
+      expect(count(db, 'buffer_requests') - before).toBe(2);
+      expect(bufferCalls - callsBefore).toBe(2);
+      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual([
+        { status: 200 },
+        { status: 200 },
+        { status: 200 },
+      ]);
+    });
+
+    it('two loads within 5 minutes → 2 Buffer requests in total', async () => {
+      const jar = await signIn();
+      const callsBefore = bufferCalls;
+
+      const first = await home(jar.header());
+      clock = new Date(now.getTime() + 4 * 60_000);
+      const second = await home(jar.header());
+
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(200);
+      expect(await second.text()).toContain('Fake Org Two');
+      expect(bufferCalls - callsBefore).toBe(2);
+    });
+
+    it('a load after 5 minutes fetches again → 4 Buffer requests in total', async () => {
+      const jar = await signIn();
+      const callsBefore = bufferCalls;
+
+      await home(jar.header());
+      clock = new Date(now.getTime() + 5 * 60_000 + 1);
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(200);
+      expect(bufferCalls - callsBefore).toBe(4);
+    });
+
+    it('the cache does not hide an expired grant', async () => {
+      const jar = await signIn();
+      clock = new Date(now.getTime() + 57 * 60_000);
+      expect((await home(jar.header())).status).toBe(200);
+      const callsBefore = bufferCalls;
+      clock = new Date(now.getTime() + 59 * 60_000 + 1); // past expires_at (issue + 3600 s − 60 s), cache still fresh
+
+      const res = await home(jar.header());
+
+      expect(await res.text()).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
+    it('does not cache an error', async () => {
+      const jar = await signIn();
+      channelsStatus = 500;
+      expect((await home(jar.header())).status).toBe(502);
+      channelsStatus = 200;
+      const callsBefore = bufferCalls;
+
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(200);
+      expect(bufferCalls - callsBefore).toBe(2);
+    });
+
+    it('escapes channel names from Buffer', async () => {
+      const jar = await signIn();
+      const data = JSON.parse(channelsFixture) as { data: { o0: { name: string }[] } };
+      data.data.o0[0]!.name = '<script>alert(1)</script>';
+      channelsBody = JSON.stringify(data);
+
+      const html = await (await home(jar.header())).text();
+
+      expect(html).toContain('&lt;script&gt;');
+      expect(html).not.toContain('<script>alert');
+    });
+
+    it('zero organizations → "No organizations" and only the account request', async () => {
+      const jar = await signIn();
+      accountBody = JSON.stringify({ data: { account: { id: 'acct_fake_0001', email: 'user@example.com', organizations: [] } } });
+      const before = count(db, 'buffer_requests');
+
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('No organizations');
+      expect(count(db, 'buffer_requests') - before).toBe(1);
+    });
+
+    it('expired grant → "Sign in again" and no Buffer request', async () => {
+      const jar = await signIn();
+      const before = count(db, 'buffer_requests');
+      const callsBefore = bufferCalls;
+      clock = new Date(now.getTime() + 2 * 3600 * 1000);
+
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('Your Buffer session expired.');
+      expect(html).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(count(db, 'buffer_requests')).toBe(before);
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
+    it('Buffer error → 502, logged by name and status only', async () => {
+      const jar = await signIn();
+      channelsStatus = 500;
+
+      const res = await home(jar.header());
+
+      expect(res.status).toBe(502);
+      expect(await res.text()).toMatch(/Couldn(&#39;|')t reach Buffer, try again in a minute/);
+      expect(consoleLines).toContain('Account page failed: BufferError HTTP 500');
+      expect(consoleLines.join('\n')).not.toContain('Buffer API returned');
+    });
+
+    it('tampered lc_session → signed-out view', async () => {
+      const jar = await signIn();
+      const forged = jar.header().replace(/lc_session=(\d+)/, (_, id: string) => `lc_session=${Number(id) + 1}`);
+      expect(forged).not.toBe(jar.header());
+      const callsBefore = bufferCalls;
+
+      await expectSignedOut(await home(forged));
+      await expectSignedOut(await home('lc_session=1.0'));
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
+    it('session epoch no longer matches → signed-out view', async () => {
+      const jar = await signIn();
+      db.prepare('UPDATE users SET session_epoch = session_epoch + 1').run();
+      const callsBefore = bufferCalls;
+
+      await expectSignedOut(await home(jar.header()));
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
+    it('user without a grant → signed-out view', async () => {
+      const jar = await signIn();
+      db.prepare('DELETE FROM grants').run();
+      const callsBefore = bufferCalls;
+
+      await expectSignedOut(await home(jar.header()));
+      expect(bufferCalls).toBe(callsBefore);
+    });
+  });
+});
+
+describe('static pages', () => {
+  const app = createApp({ config } as AppDeps);
+
+  it('/privacy → 200 and says what is stored', async () => {
+    const res = await app.request('/privacy');
+
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('encrypted');
+    expect(html).toContain('No trackers');
+  });
+
+  it('/about-checker → 200 and names Lastcall and Retry-After', async () => {
+    const res = await app.request('/about-checker');
+
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('Lastcall');
+    expect(html).toContain('Retry-After');
   });
 });

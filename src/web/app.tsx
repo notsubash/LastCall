@@ -1,14 +1,24 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { Hono } from 'hono';
-import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
-import { authorizeUrl, exchangeCode } from '../auth/oauth';
+import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
-import { ACCOUNT } from '../buffer/documents';
-import { request } from '../buffer/gateway';
-import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { ACCOUNT, channelsDocument } from '../buffer/documents';
+import { BufferError, request, SignInAgainError } from '../buffer/gateway';
+import { attachGrant, deleteGrant, getGrantForUser, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import {
+  AboutCheckerPage,
+  AccountPage,
+  BufferUnavailablePage,
+  PrivacyPage,
+  SignedOutPage,
+  SignInAgainPage,
+  type Channel,
+  type Organization,
+} from './pages';
 
 export type AppDeps = {
   config: Config;
@@ -21,6 +31,7 @@ const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
 const SESSION_COOKIE = 'lc_session';
 const SESSION_MAX_AGE = 2_592_000; // 30 days
+const PAGE_CACHE_TTL_MS = 5 * 60_000;
 
 const SIGN_IN_EXPIRED = 'Sign-in expired, try again';
 const SIGN_IN_CANCELLED = 'Sign-in cancelled';
@@ -48,7 +59,57 @@ function sameString(a: string, b: string): boolean {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokenKey: deps.config.tokenKey };
+  /** Account page data per grant ID, so reloads within the TTL cost no Buffer requests. Only successes are cached. */
+  const pageCache = new Map<number, { email: string; organizations: Organization[]; at: number }>();
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/privacy', (c) => c.html(<PrivacyPage />));
+  app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
+
+  app.get('/', async (c) => {
+    const { config, db, now } = deps;
+
+    // A valid signature, a live epoch and an attached grant, or the signed-out view. No Buffer request.
+    const session = await getSignedCookie(c, config.sessionSecret, SESSION_COOKIE);
+    const match = typeof session === 'string' ? /^(\d+)\.(\d+)$/.exec(session) : null;
+    const user = match ? getUser(db, Number(match[1])) : undefined;
+    const grant = user && user.sessionEpoch === Number(match![2]) ? getGrantForUser(db, user.id) : undefined;
+    if (!user || !grant) return c.html(<SignedOutPage />);
+
+    // The cache is consulted only for a live, active grant: an expired one still shows "Sign in again".
+    const at = now().getTime();
+    const cached = pageCache.get(grant.id);
+    if (cached && grant.status === 'active' && grant.expiresAt.getTime() > at && at - cached.at < PAGE_CACHE_TTL_MS) {
+      return c.html(<AccountPage email={cached.email} organizations={cached.organizations} />);
+    }
+
+    try {
+      const data = await request<{ account?: { organizations?: { id: string; name: string }[] } }>(
+        gateway,
+        grant.id,
+        ACCOUNT,
+        {},
+        'account-page',
+      );
+      const orgs = data?.account?.organizations ?? [];
+      // Zero organizations: skip the channels query (channelsDocument([]) is not valid GraphQL).
+      let channels: Record<string, Channel[] | undefined> = {};
+      if (orgs.length > 0) {
+        const variables = Object.fromEntries(orgs.map((org, i) => [`o${i}`, org.id]));
+        channels = await request(gateway, grant.id, channelsDocument(orgs.map((o) => o.id)), variables, 'account-page');
+      }
+      const organizations: Organization[] = orgs.map((org, i) => ({ ...org, channels: channels?.[`o${i}`] ?? [] }));
+      pageCache.set(grant.id, { email: user.email, organizations, at });
+      return c.html(<AccountPage email={user.email} organizations={organizations} />);
+    } catch (err) {
+      if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
+      if (err instanceof BufferError) {
+        console.error(`Account page failed: ${err.name} HTTP ${err.status}`);
+        return c.html(<BufferUnavailablePage />, 502);
+      }
+      throw err;
+    }
+  });
 
   app.get('/auth/login', (c) => {
     const { config } = deps;
@@ -93,7 +154,7 @@ export function createApp(deps: AppDeps): Hono {
     let userId: number;
     try {
       const data = await request<{ account?: { id?: unknown; email?: unknown } }>(
-        { db, fetch: deps.fetch, now, tokenKey: config.tokenKey },
+        gateway,
         grantId,
         ACCOUNT,
         {},
@@ -129,7 +190,7 @@ export function createApp(deps: AppDeps): Hono {
 /** Error name plus, for our own error types, their message. Never a token, code or response body. */
 function errorLabel(err: unknown): string {
   if (!(err instanceof Error)) return 'unknown error';
-  if (err.name === 'OAuthError' || err.name === 'SignInAgainError') return err.message;
-  if (err.name === 'BufferError') return `${err.name} HTTP ${(err as Error & { status: number }).status}`;
+  if (err instanceof OAuthError || err instanceof SignInAgainError) return err.message;
+  if (err instanceof BufferError) return `${err.name} HTTP ${err.status}`;
   return err.name;
 }

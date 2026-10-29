@@ -77,6 +77,7 @@ describe('exchangeCode', () => {
     expect(call!.url).toBe('https://auth.buffer.com/token');
     expect(call!.init?.method).toBe('POST');
     expect(new Headers(call!.init?.headers).get('content-type')).toBe('application/x-www-form-urlencoded');
+    expect(call!.init?.signal).toBeInstanceOf(AbortSignal);
     const form = new URLSearchParams(String(call!.init?.body));
     expect(Object.fromEntries(form)).toEqual({
       client_id: 'client-test-id',
