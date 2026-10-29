@@ -1,9 +1,10 @@
+import type { Database } from 'better-sqlite3';
 import { Hono } from 'hono';
+import type { Config } from '../config';
 
-// Placeholders until Task 2 defines Config and Database.
 export type AppDeps = {
-  config: unknown;
-  db: unknown;
+  config: Config;
+  db: Database;
   fetch: typeof fetch;
   now: () => Date;
 };
