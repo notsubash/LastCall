@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 1 (One post, end to end), started 2026-10-30.** Branch `phase-1-tracer`. Plan: [phase 1 plan](docs/implementation/2026-10-30-phase-1-tracer.md). Gate G1 (self-checked): tracer run passed on 2026-10-30 (hold and restore verified on the live site, grant row checked, P0-04 closed); PR #2 open, awaiting merge. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Update this line when a phase gate passes.
+**Current phase: 2 (Know the truth), started 2026-10-30.** Branch `phase-2-truth`. Plan: [phase 2 plan](docs/implementation/2026-10-30-phase-2-truth.md). G1 passed (self-checked 2026-10-30, notes in the phase 1 file; PR #2 merged). Gate G2 (audited) due Nov 5 noon. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
