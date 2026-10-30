@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 2 (Know the truth), started 2026-10-30.** Branch `phase-2-truth`. Plan: [phase 2 plan](docs/implementation/2026-10-30-phase-2-truth.md). G1 passed (self-checked 2026-10-30, notes in the phase 1 file; PR #2 merged). Gate G2 (audited) due Nov 5 noon. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Update this line when a phase gate passes.
+**Current phase: 2 (Know the truth), started 2026-10-30.** Branch `phase-2-truth`. Plan: [phase 2 plan](docs/implementation/2026-10-30-phase-2-truth.md). G1 passed (self-checked 2026-10-30, notes in the phase 1 file; PR #2 merged). **G2 passed 2026-10-30** ([report](docs/gates/G2.md); P2-10's manual 360 px keyboard check still to record). Harness: 122 URLs, Stale precision 100%. Next: merge, then phase 3. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
