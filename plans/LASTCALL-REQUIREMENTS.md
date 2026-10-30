@@ -668,7 +668,7 @@ Re-planned 2026-10-28 as a **tracer bullet**: phase 1 proves the whole chain on 
 ## 19. Technical notes
 
 - **Shape of the system:** a web app (OAuth, timeline, settings), a scheduler (syncs, checks, pre-flight), a checker pool (outbound fetches), a token owner per grant, a small database, and transactional email.
-- **Decided 2026-10-28 ([ADR-0002](../docs/decisions/0002-stack-and-hosting.md)):** TypeScript on Node 22, Hono (server-rendered JSX, htmx, SSE), SQLite through better-sqlite3, Vitest, Resend, one always-on Railway service. The app and the demo shop are two subdomains of `subash-pandey.com`. The L11 probe becomes a coverage measurement from the deployed host, not a gate.
+- **Decided 2026-10-28 ([ADR-0002](../docs/decisions/0002-stack-and-hosting.md)):** TypeScript on Node 22, Hono (server-rendered JSX, htmx, SSE), SQLite through better-sqlite3, Vitest, Resend, one always-on Hetzner Cloud server running Docker Compose (moved from Railway, ADR-0002 amendment). The app and the demo shop are two subdomains of `subash-pandey.com`. The L11 probe becomes a coverage measurement from the deployed host, not a gate.
 - **Starting point for OAuth:** the official `app-client-starter-app` sample.
 - **Required from day 1:** HTTPS on localhost with a self-signed certificate (redirect URIs must be HTTPS).
 

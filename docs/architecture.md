@@ -1,6 +1,6 @@
 # Lastcall architecture
 
-Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](decisions/0002-stack-and-hosting.md): one Node 22 process on Railway running Hono, SQLite through better-sqlite3, an in-process scheduler, server-rendered JSX with htmx and SSE. Domain terms are in [GLOSSARY.md](../GLOSSARY.md).
+Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](decisions/0002-stack-and-hosting.md): one Node 22 process on Hetzner running Hono, SQLite through better-sqlite3, an in-process scheduler, server-rendered JSX with htmx and SSE. Domain terms are in [GLOSSARY.md](../GLOSSARY.md).
 
 ## Principles
 
@@ -15,12 +15,12 @@ Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](
 ## Process shape
 
 ```
-                 ┌──────────────────────── one Node process (Railway) ────────────────────────┐
+                 ┌──────────────────────── one Node process (Hetzner) ────────────────────────┐
  browser ──HTTPS─►  Hono app ── Host = APP_HOST ──► web routes (JSX pages, htmx fragments, SSE)   │
  fetcher ──HTTPS─►           └─ Host = SHOP_HOST ─► demo shop routes                             │
                  │  scheduler (tick every 30 s) ─► sync jobs · check jobs · pre-flight · reconciler │
                  │  event bus (in-process) ─► SSE streams, demo-toggle → immediate check          │
-                 │  SQLite (WAL mode) on the Railway volume                                       │
+                 │  SQLite (WAL mode) on the Docker volume                                       │
                  └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -57,7 +57,7 @@ src/
   demo/                      demo shop routes, items, toggles, hourly reset
   db/                        connection, migrations runner, repositories (userId-first)
   config.ts                  env schema, shortener list, tracking params, marketplace hosts, cadences
-  server.ts                  boots HTTPS (local) or HTTP (Railway terminates TLS), mounts both hosts, starts the scheduler
+  server.ts                  boots HTTPS (local) or HTTP (Caddy terminates TLS), mounts both hosts, starts the scheduler
 migrations/                  NNN-name.sql
 test/
   fixtures/buffer/           recorded GraphQL responses (tokens and personal data removed)

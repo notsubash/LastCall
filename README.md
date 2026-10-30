@@ -79,6 +79,102 @@ The Buffer rate limit is **per app client and shared by every user and judge**. 
 
 Run one flag at a time. Every script prints its request count and always deletes the posts it creates.
 
+## Deploy (Hetzner Cloud)
+
+Production is **one small Hetzner Cloud server** running Docker Compose with two containers:
+
+```
+Internet ──443──► caddy (automatic HTTPS) ──► app :8080 (node --import tsx src/server.ts)
+                                                └─ volume lastcall_data → /data (SQLite)
+```
+
+| File | Role |
+|---|---|
+| `Dockerfile` | Two-stage Node 22 image. Compilers stay in the build stage. `.dockerignore` keeps `.env`, certificates and the database out |
+| `compose.yaml` | The `app` and `caddy` services and the volumes. Reads `/opt/lastcall/.env` on the server |
+| `Caddyfile` | `{$APP_HOST}` → `app:8080`. Caddy issues and renews the Let's Encrypt certificate |
+| `deploy/cloud-init.yaml` | First-boot setup: Docker, and a firewall allowing only 22, 80 and 443 |
+| `scripts/deploy.sh` | Ships committed `HEAD` over `ssh` and runs `docker compose up -d --build` |
+
+### First deploy (about 20 minutes, once)
+
+**1. SSH key** (Git Bash, once per laptop). Press Enter for the defaults:
+
+```bash
+ssh-keygen -t ed25519
+cat ~/.ssh/id_ed25519.pub        # copy this whole line
+```
+
+In the Hetzner Console, go to your project → **Security → SSH keys → Add SSH key**, and paste the line.
+
+**2. Create the server.** Hetzner Console → **Create Server**:
+- **Location:** any. Ashburn (US) sits closest to Buffer and the judges; an EU location is cheaper.
+- **Image:** Ubuntu 24.04.
+- **Type:** the smallest *Shared vCPU* option. Check the monthly price it shows against your credit.
+- **Networking:** keep Public IPv4 on.
+- **SSH keys:** tick the key from step 1.
+- **Cloud config:** paste the whole of `deploy/cloud-init.yaml`.
+- **Create**, then copy the server's **IPv4** address. Give it 2–3 minutes to finish its first-boot setup.
+
+Check it from Git Bash:
+
+```bash
+ssh root@<ip> docker --version     # type "yes" to the fingerprint question the first time
+```
+
+**3. DNS.** Vercel → Domains → `subash-pandey.com` → DNS records → **Add**: type `A`, name `lastcall`, value `<ip>`. That makes `APP_HOST` = `lastcall.subash-pandey.com`. Check it with `nslookup lastcall.subash-pandey.com` (it can take a few minutes).
+
+**4. Secrets.** Create `.env.production` in the repo root. It's gitignored, and it never enters the image. Use **new** keys, so a leaked local `.env` can't decrypt production tokens:
+
+```bash
+cat > .env.production <<EOF
+BUFFER_CLIENT_ID=<same as local>
+BUFFER_CLIENT_SECRET=<same as local>
+APP_HOST=lastcall.subash-pandey.com
+APP_BASE_URL=https://lastcall.subash-pandey.com
+REDIRECT_URI=https://lastcall.subash-pandey.com/auth/callback
+TOKEN_ENC_KEY=$(openssl rand -base64 32)
+SESSION_SECRET=$(openssl rand -base64 48)
+EOF
+scp .env.production root@<ip>:/opt/lastcall/.env
+```
+
+**5. Buffer.** Settings → API → your app client:
+- add the redirect URI `https://lastcall.subash-pandey.com/auth/callback`, and keep the localhost one;
+- set the privacy URL to `https://lastcall.subash-pandey.com/privacy`.
+
+**6. Deploy:**
+
+```bash
+bash scripts/deploy.sh root@<ip>
+curl https://lastcall.subash-pandey.com/health     # → {"ok":true}
+```
+
+The first build takes a few minutes. If `curl` fails at first, Caddy may still be fetching the certificate. Wait 30 seconds and retry.
+
+### Day to day
+
+| Task | Command |
+|---|---|
+| Deploy the latest commit | `bash scripts/deploy.sh root@<ip>`. Uncommitted changes are not shipped |
+| App logs | `ssh root@<ip> "cd /opt/lastcall && docker compose logs -f app"` |
+| Certificate or proxy logs | `ssh root@<ip> "cd /opt/lastcall && docker compose logs caddy"` |
+| Restart | `ssh root@<ip> "cd /opt/lastcall && docker compose restart app"` |
+| Change a secret | Edit `.env.production`, `scp` it again, then run `docker compose up -d` on the server |
+| Backup | Hetzner Console → the server → **Snapshots** (take one before risky changes) |
+
+**Checking stored tokens safely.** This shows the grant row without printing token material:
+
+```bash
+ssh root@<ip> "cd /opt/lastcall && docker compose exec -T app node -e \"const D=require('better-sqlite3');const db=new D('/data/lastcall.sqlite',{readonly:true});console.log(db.prepare('select id,user_id,version,expires_at,status,substr(access_enc,1,3) prefix,length(access_enc) len from grants').all())\""
+```
+
+Expect `version: 1`, `status: 'active'`, `expires_at` about 59 minutes after sign-in, and `prefix: 'v1.'` (the sealed form). Never select the full `access_enc` or `refresh_enc` columns.
+
+**Rules:**
+- Run **one** app container. Token refresh assumes a single owner per grant.
+- Start sign-in only on the host named in `REDIRECT_URI`: the state cookie belongs to that host.
+
 ## How it's put together
 
 ```
@@ -90,7 +186,9 @@ src/
   db/                db.ts (SQLite + migrations) · accounts.ts (users and grants)
   web/               app.tsx (routes) · pages.tsx (JSX views)
 migrations/          numbered SQL, applied once at boot
-scripts/             certs.sh · oauth-hold-test.ts (real API)
+Dockerfile, compose.yaml, Caddyfile   production image, app + HTTPS proxy
+deploy/              cloud-init.yaml (first-boot server setup)
+scripts/             certs.sh · deploy.sh · oauth-hold-test.ts (real API)
 plans/               spec and day-1 research scripts (reference, not product code)
 docs/                roadmap, architecture, decisions, API reference
 ```

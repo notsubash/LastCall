@@ -5,7 +5,7 @@ An ADR records one decision that refines or changes the spec ([plans/LASTCALL-RE
 | # | Title | Status |
 |---|---|---|
 | [0001](0001-hold-is-draft.md) | Hold = Buffer draft, with text resent | Accepted (Oct 28) |
-| [0002](0002-stack-and-hosting.md) | Stack and hosting: Node 22 + Hono JSX/htmx/SSE + SQLite on one Railway service | Accepted (Oct 28) |
+| [0002](0002-stack-and-hosting.md) | Stack and hosting: Node 22 + Hono JSX/htmx/SSE + SQLite on one Hetzner server (Docker Compose) | Accepted (Oct 28) |
 | [0003](0003-token-ownership.md) | One token owner per grant, lease and versioned writes | Accepted (design) |
 | [0004](0004-deterministic-tiered-verdicts.md) | Deterministic, tiered verdicts (amended: marketplaces → Can't check) | Accepted |
 | [0005](0005-buffer-access-discipline.md) | Buffer access discipline: one transport, ledger, WAL, aliases | Accepted |

@@ -23,7 +23,7 @@ What's set up in this repo, what to enable later, and when to use each piece.
 | `context7` | **Enabled now** | Up-to-date library docs (Hono, Vitest, SQLite drivers, the email SDK) without guessing APIs. Remote MCP; nothing to install |
 | `security-guidance` | **Enabled now** | Pattern warnings on edits plus diff review. Token handling and OAuth are the riskiest code here. If its Stop-hook review slows you down, disable it in `.claude/settings.local.json` |
 | `typescript-lsp` | Enable at phase 0 T1 (ADR-0002 accepted) | Type-aware navigation and diagnostics. Needs `typescript-language-server` installed globally |
-| `railway` | Enable at phase 0 T10 | Deploys, logs, variables, `railway ssh` for the DB check and the host probe |
+| `ssh` + Docker Compose (no plugin) | Phase 0 T10 | `bash scripts/deploy.sh root@<ip>` deploys; `ssh root@<ip>` for logs, the DB check and the host probe |
 | `resend` | Enable in phase 3 (D6 decided: Resend) | Email API, deliverability guidance |
 | `mattpocock-skills` | Enabled | grilling, domain-modeling (GLOSSARY.md), codebase-design (deep modules), research, tdd, writing-for-agents |
 | `playwright` | Enable in phase 4 | Driving the judge path end to end, screenshots at 360px, accessibility checks. Runs through `npx` |

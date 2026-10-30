@@ -44,7 +44,7 @@ Failure modes the spec implies but no criterion names. Each has a test in the ta
 | File | Responsibility | Task |
 |---|---|---|
 | `package.json`, `tsconfig.json`, `scripts/certs.sh` | Scaffold, scripts, localhost certificate | 1 |
-| `src/server.ts` | Boot: HTTPS on `https://localhost…`, plain HTTP on Railway | 1 |
+| `src/server.ts` | Boot: HTTPS on `https://localhost…`, plain HTTP behind Caddy | 1 |
 | `src/web/app.tsx` | `createApp(deps)`: every route | 1, 5, 6 |
 | `src/config.ts` | Validated env, phase-0 keys only | 2 |
 | `src/auth/seal.ts`, `src/auth/pkce.ts` | AES-256-GCM seal/open; PKCE verifier, challenge, state | 3 |
@@ -64,8 +64,8 @@ Tests sit beside their source as `*.test.ts(x)`.
 
 **Criteria:** enables P0-03, P0-04.
 
-- [ ] **Register the app client** (Buffer → Settings → API → App Clients): **private** client, name `Lastcall`, a logo that doesn't look like Buffer, permissions `account:read`, `posts:read`, `posts:write`. Redirect URI now: `https://localhost:3443/auth/callback`. Add the Railway URI in Task 10. Privacy URL: leave blank or use the Railway URL once Task 10 deploys (it serves `/privacy`).
-- [ ] **Record the client ID** in [open-questions.md](../open-questions.md) → Facts. Never paste the secret anywhere except `.env` and Railway.
+- [ ] **Register the app client** (Buffer → Settings → API → App Clients): **private** client, name `Lastcall`, a logo that doesn't look like Buffer, permissions `account:read`, `posts:read`, `posts:write`. Redirect URI now: `https://localhost:3443/auth/callback`. Add the production URI in Task 10. Privacy URL: leave blank or use the production URL once Task 10 deploys (it serves `/privacy`).
+- [ ] **Record the client ID** in [open-questions.md](../open-questions.md) → Facts. Never paste the secret anywhere except `.env` and the server's `/opt/lastcall/.env`.
 - [ ] **Create `.env`** from `.env.example`. Fill `BUFFER_CLIENT_ID`, `BUFFER_CLIENT_SECRET`, and generate both secrets in Git Bash:
   ```bash
   openssl rand -base64 32   # → TOKEN_ENC_KEY
@@ -91,7 +91,7 @@ Tests sit beside their source as `*.test.ts(x)`.
 - [ ] **Step 3: `tsconfig.json`.** `strict`, `target: ES2023`, `module: ESNext`, `moduleResolution: Bundler`, `jsx: react-jsx`, `jsxImportSource: hono/jsx`, `noEmit: true`, `include: ["src", "test", "scripts"]`.
 - [ ] **Step 4: `scripts/certs.sh`.** `mkdir -p certs` then one `openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj /CN=localhost -addext subjectAltName=DNS:localhost -keyout certs/localhost.key -out certs/localhost.crt`.
 - [ ] **Step 5: Failing test** `app.test.tsx` → `GET /health` returns 200 and `{ ok: true }` via `app.request('/health')`. Run `npm test`: FAIL (no module).
-- [ ] **Step 6: Implement** `createApp` with `/health`. `src/server.ts`: `serve({ fetch: app.fetch, port })`. When `APP_BASE_URL` starts with `https://localhost`, pass `createServer: https.createServer` and `serverOptions: { key, cert }` from `certs/`. Otherwise use plain HTTP (Railway terminates TLS). Until Task 2, read `process.env` directly here.
+- [ ] **Step 6: Implement** `createApp` with `/health`. `src/server.ts`: `serve({ fetch: app.fetch, port })`. When `APP_BASE_URL` starts with `https://localhost`, pass `createServer: https.createServer` and `serverOptions: { key, cert }` from `certs/`. Otherwise use plain HTTP (the host terminates TLS). Until Task 2, read `process.env` directly here.
 - [ ] **Step 7: Verify.** `npm test` passes, `npm run typecheck` is clean, and `npm run certs && npm run dev` then `curl -k https://localhost:3443/health` → `{"ok":true}`.
 - [ ] **Step 8: Commit** `chore: scaffold Hono app with health route and localhost HTTPS`.
 
@@ -302,24 +302,41 @@ Each mutation asserts `__typename === 'PostActionSuccess'` (for delete, `DeleteP
 - [ ] Record "Run 6" in spec §14, the facts in `docs/reference/buffer-api.md` (max `first`, header format, `PostStatus` values seen, metadata survival), and E1, E2, E4 and E5 in open-questions.md. If metadata does **not** survive, stop: spec L22 and ADR-0001 need an update before phase 1.
 - [ ] **Commit** `docs: record Buffer run 6 results`.
 
-### Task 10: Deploy to Railway (P0-04 deployed, P0-07; you + Claude, ~3 requests)
+### Task 10: Deploy to Hetzner Cloud (P0-04 deployed, P0-07; you + Claude, ~3 requests)
 
-**Criteria:** P0-04 (mandatory: "on the deployed HTTPS URL"), P0-07.
+**Criteria:** P0-04 (mandatory: "on the deployed HTTPS URL"), P0-07. Hosting moved to Hetzner Cloud on 2026-10-30, because Railway paused new signups and Fly.io declined the card ([ADR-0002 amendment](../decisions/0002-stack-and-hosting.md)). The repo has `compose.yaml`, `Caddyfile`, `deploy/cloud-init.yaml` and `scripts/deploy.sh`. The step-by-step guide is in README → Deploy.
 
-- [ ] **Tools (you):** `npm i -g @railway/cli`, then `railway login`. Claude enables the `railway` plugin per [tooling.md](../tooling.md).
-- [ ] **Service:** `railway init` (project `lastcall`, Hobby plan) → `railway volume add` mounted at `/data` → variables `BUFFER_CLIENT_ID`, `BUFFER_CLIENT_SECRET`, `SESSION_SECRET`, `TOKEN_ENC_KEY` (**new values, not the local ones**), `DATABASE_PATH=/data/lastcall.sqlite`, `APP_BASE_URL`, `REDIRECT_URI`. Start command: `npm start`. Generate a Railway domain (`*.up.railway.app`, HTTPS).
-- [ ] **Redirect URI:** add `https://<railway-domain>/auth/callback` to the Buffer app client. Set the privacy URL to `https://<railway-domain>/privacy`.
-- [ ] `railway up` → `curl https://<railway-domain>/health` → `{"ok":true}`.
+- [ ] **SSH key (you):** `ssh-keygen -t ed25519`, then paste the `.pub` file's contents into Hetzner → Security → SSH keys.
+- [ ] **Server:** Hetzner Console → Create Server:
+  - image Ubuntu 24.04, the smallest shared-vCPU type, your SSH key;
+  - paste `deploy/cloud-init.yaml` into "Cloud config";
+  - note the IPv4 address.
+- [ ] **DNS (D5):** in Vercel DNS, add an A record from `APP_HOST` (for example `lastcall.subash-pandey.com`) to the server's IPv4.
+- [ ] **Secrets:** create a local `.env.production` (gitignored) with:
+  - the client ID and secret;
+  - `APP_HOST`, plus `APP_BASE_URL` and `REDIRECT_URI` built from it;
+  - **new** `TOKEN_ENC_KEY` and `SESSION_SECRET`.
+
+  Then `scp .env.production root@<ip>:/opt/lastcall/.env`.
+- [ ] **Buffer:**
+  - add the redirect URI `https://<APP_HOST>/auth/callback`, and keep the localhost one;
+  - set the privacy URL to `https://<APP_HOST>/privacy`.
+- [ ] `bash scripts/deploy.sh root@<ip>`, then `curl https://<APP_HOST>/health` → `{"ok":true}`.
 - [ ] **Manual P0-04 check (note it in the self-check):**
   - Sign in on the deployed URL; the consent screen shows the 4 scopes.
-  - A tampered `state` → 400.
-  - `railway ssh`, then `node -e` with better-sqlite3: print `grants` columns. No plaintext token, `version = 1`, and `expires_at` is ~59 min after sign-in.
-- [ ] **When you pick the subdomains (D5, P0-07, can follow G0):** add `APP_HOST` and `SHOP_HOST` as Railway custom domains, add the 2 CNAMEs in Vercel DNS, add the `APP_HOST` redirect URI in Buffer, and update `APP_BASE_URL` and `REDIRECT_URI`. In Resend: add domain `APP_HOST`, copy its MX and TXT (`send.<APP_HOST>`) and DKIM (`resend._domainkey.<APP_HOST>`) into Vercel DNS, plus `_dmarc.<APP_HOST>` TXT `v=DMARC1; p=none;`. Verify with `nslookup` and the Resend dashboard.
+  - `/auth/login`, then `/auth/callback?code=fake&state=wrong` in the same browser → 400.
+  - The README → Deploy DB check: `version = 1`, `status = active`, `expires_at` ≈ sign-in + 59 min, sealed prefix `v1.`. Never print the full token columns.
+- [ ] **Later (P0-07, can follow G0):**
+  - `SHOP_HOST`: an A record, plus a second site block in `Caddyfile`, when the demo shop lands.
+  - Resend: add domain `APP_HOST`, then copy its MX and TXT (`send.<APP_HOST>`), DKIM (`resend._domainkey.<APP_HOST>`) and `_dmarc.<APP_HOST>` TXT `v=DMARC1; p=none;` into Vercel DNS.
 
 ### Task 11: Host probe (P0-02, 0 Buffer requests)
 
 - [ ] From home: `node plans/probe/probe.mjs` with the browser UA and with the Lastcall UA (`Lastcall/0.1 (+https://<app-url>/about-checker)`) → `plans/probe/results-home-browser.json` and `results-home-lastcall.json`.
-- [ ] From Railway: `railway ssh` and run the same with the Lastcall UA → `results-railway-lastcall.json`.
+- [ ] From Hetzner:
+  1. `scp plans/probe/probe.mjs root@<ip>:/tmp/`
+  2. `ssh root@<ip> "docker run --rm -v /tmp:/w node:22-bookworm-slim node /w/probe.mjs"` with the Lastcall UA.
+  3. Save the output to `results-hetzner-lastcall.json`.
 - [ ] Fill in the ADR-0002 table. List each tier-1 regression as an expected Can't check.
 
 ### Task 12: Questions to Buffer (P0-08, Thursday office hours today)
@@ -347,7 +364,7 @@ Each mutation asserts `__typename === 'PostActionSuccess'` (for delete, `DeleteP
 | 7 Local sign-in + recording | ~5 | OAuth |
 | 8 OAuth hold repeat | 7 | OAuth |
 | 9 W0.4 tests | ≤ 14 (+ ~5 if `QUEUE_TEST`) | Personal key |
-| 10 Deployed sign-in | ~3 | OAuth |
+| 10 Deployed sign-in (Hetzner) | ~3 | OAuth |
 | **Total** | **~29–34** | |
 
 Every page load of `/` costs 2 more. Avoid reloading it in phase 0.

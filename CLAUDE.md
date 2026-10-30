@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 0 (Prove the risky bits), on branch `phase-0-prove`.** The code is written and reviewed. G0 still waits on the manual steps: the real sign-in, the OAuth hold run, the cheap API tests and the Railway deploy (status in the [phase file](docs/phases/phase-0-prove.md#self-check-notes-g0)). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
+**Current phase: 0 (Prove the risky bits), on branch `phase-0-prove`.** The code is written and reviewed. G0 still waits on the manual steps: the real sign-in, the OAuth hold run, the cheap API tests and the Hetzner deploy (moved from Railway, see the ADR-0002 amendment) (status in the [phase file](docs/phases/phase-0-prove.md#self-check-notes-g0)). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
@@ -74,8 +74,9 @@ Node 22.x. Run from the repo root (Windows: Git Bash).
 | `npm test` / `npm run typecheck` | Vitest suite (fakes only) / `tsc --noEmit` | 0 |
 | `npm run certs` | Self-signed `certs/localhost.{crt,key}` for `https://localhost:3443` (once) | 0 |
 | `npm run dev` | Watch mode with `.env`. HTTPS when `APP_BASE_URL` starts with `https://localhost` | 1 per sign-in; `/` costs 2 per load (cached per grant for 5 min) |
-| `npm start` | `tsx src/server.ts`. No build step. Railway uses this (plain HTTP, Railway terminates TLS) | as `dev` |
+| `npm start` | `tsx src/server.ts`. No build step. The Docker image runs the same entry (`node --import tsx src/server.ts`, plain HTTP, Caddy terminates TLS) | as `dev` |
 | `npx tsx --env-file=.env scripts/oauth-hold-test.ts` | **Real API, OAuth token.** Create → hold → restore → delete on `CHANNEL_ID`, using the single local grant. Prints the ledger count | **7** (ask first) |
+| `bash scripts/deploy.sh root@<server-ip>` | Ships committed HEAD to the Hetzner server and runs `docker compose up -d --build` (app + Caddy HTTPS). Logs: `ssh root@<ip> "cd /opt/lastcall && docker compose logs -f app"`. Steps and the safe DB check are in README → Deploy. Exactly one app container | 0 |
 | `node --env-file=.env plans/lastcall-hold-test.mjs` + one flag | **Real API, personal key.** `METADATA_TEST=1` (9; 5 if no link card), `PAGE_SIZE_TEST=1` (3), `ALIAS_CHANNELS_TEST=1` (2), `QUEUE_TEST=1`, `MEDIA_ONLY=1`. One flag per run | per flag (ask first) |
 
 Real-API commands are behind `ask` rules in `.claude/settings.json`. State the cost before running and report the ledger count afterwards.
