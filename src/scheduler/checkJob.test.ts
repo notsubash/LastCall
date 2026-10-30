@@ -196,6 +196,80 @@ describe('link checks', () => {
     });
   });
 
+  describe('shortener resolution (P2-15)', () => {
+    const SHORT = 'https://bit.ly/tee';
+    const resolved = (): Extract<FetchResult, { ok: true }> => ({
+      ok: true,
+      status: 200,
+      url: SHORT,
+      finalUrl: TEE,
+      redirects: ['https://bit.ly/tee/', TEE],
+      contentType: 'text/html',
+      body: '<html></html>',
+    });
+
+    beforeEach(() => {
+      addLink(SHORT, 'shortener');
+      addPost(alice, 'p1', [SHORT]);
+      pages.set(SHORT, resolved());
+      pages.set(TEE_FEED, fixture('sold-out'));
+    });
+
+    it('§8.5-3 a bit.ly link to a sold-out product → Stale, with the redirect chain as evidence', async () => {
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'stale', reason: 'sold out', tierUsed: 1 });
+      expect(fetched).toEqual([SHORT, TEE_FEED]);
+      const chain = db.prepare("SELECT tier, says, detail FROM evidence WHERE source = 'shortener'").get();
+      expect(chain).toEqual({ tier: 3, says: 'none', detail: `${SHORT} → https://bit.ly/tee/ → ${TEE}` });
+    });
+
+    it('reuses the resolution for 24 hours, then resolves again', async () => {
+      await checkLink(deps, link(SHORT, 'shortener'));
+      clock = new Date(clock.getTime() + 23 * 60 * MINUTE);
+      fetched = [];
+      await checkLink(deps, link(SHORT, 'shortener'));
+      expect(fetched).toEqual([TEE_FEED]);
+
+      clock = new Date(clock.getTime() + 2 * 60 * MINUTE);
+      fetched = [];
+      await checkLink(deps, link(SHORT, 'shortener'));
+      expect(fetched).toEqual([SHORT, TEE_FEED]);
+    });
+
+    it("a redirect loop (6 hops) → Can't check", async () => {
+      pages.set(SHORT, { ok: false, error: 'too_many_redirects', redirects: ['1', '2', '3', '4', '5'] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'too_many_redirects' });
+    });
+
+    it("a shortener that resolves to another shortener, or not at all → Can't check", async () => {
+      pages.set(SHORT, { ...resolved(), finalUrl: 'https://tinyurl.com/x', redirects: ['https://tinyurl.com/x'] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'shortener did not resolve' });
+
+      clock = new Date(clock.getTime() + 25 * 60 * MINUTE);
+      pages.set(SHORT, { ...resolved(), status: 404, finalUrl: SHORT, redirects: [] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'shortener did not resolve' });
+    });
+
+    it('resolves without fetching the target: a short link to a walled host never fetches that host', async () => {
+      const seen: { url: string; follow?: (next: string) => boolean }[] = [];
+      const ETSY = 'https://www.etsy.com/listing/1';
+      deps.fetchPage = async (url, options) => {
+        seen.push({ url, follow: options?.follow });
+        return { ...resolved(), status: 301, finalUrl: ETSY, redirects: [ETSY], body: '' };
+      };
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({
+        verdict: 'cant_check',
+        reason: "this site doesn't allow automated checks",
+      });
+      expect(seen.map((s) => s.url)).toEqual([SHORT]);
+      expect(seen[0]!.follow!(ETSY)).toBe(false);
+      expect(seen[0]!.follow!('https://tinyurl.com/x')).toBe(true);
+    });
+
+    it('due shortener links are checked', async () => {
+      expect(await checkDueLinks(deps)).toBe(1);
+    });
+  });
+
   describe('checkDueLinks', () => {
     it('checks due links on queued posts and skips unrouted links, links not yet due and links only on posts that left the queue', async () => {
       const unrouted = 'https://blog.example/post';
