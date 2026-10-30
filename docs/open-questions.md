@@ -62,7 +62,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | E3 | Hold and restore with the OAuth app token | ≤ 8 req | 0 (W0.6) | **Done 2026-10-30:** 7 requests, all 200 (`scripts/oauth-hold-test.ts`) |
 | E4 | `posts(first: 100/250)` page size | 2 req | 0 | |
 | E5 | `channels` aliased with `posts` in one document | 1 req | 0 | |
-| E6 | YouTube oEmbed for a private and a deleted video on your channel (401 vs 403 vs 404) | 0 Buffer req | 0–2 | |
+| E6 | YouTube oEmbed for a private and a deleted video on your channel (401 vs 403 vs 404) | 0 Buffer req | 0–2 | Open. Until it runs, 401/403 → `none` ("private or embedding disabled"), 400/404 → gone (decided 2026-10-30) |
 | E7 | Probe from Hetzner, browser UA vs Lastcall UA | 0 Buffer req | 0 (W0.7) | |
 | E8 | Free plan allows 3 channels | 0 | 0 | |
-| E9 | Squarespace and Wix product pages: JSON-LD availability present? | 0 | 2 | |
+| E9 | Squarespace and Wix product pages: JSON-LD availability present? | 0 | 2 | **Done 2026-10-28** (link-coverage review, commerce.md): Squarespace InStock and OutOfStock correct, Wix InStock on 3 of 3; both read by the generic JSON-LD checker |
