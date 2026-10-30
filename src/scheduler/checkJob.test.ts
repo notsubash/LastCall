@@ -154,13 +154,14 @@ describe('link checks', () => {
       expect(fetched).toEqual([TEE_FEED, TEE_FEED]);
     });
 
-    it('drops locale and collection prefixes to find the feed', async () => {
+    it('keeps a locale prefix and drops a collection prefix to find the feed (§8.5-6)', async () => {
       const prefixed = `${SHOP}/en-gb/collections/summer/products/tee`;
+      const localeFeed = `${SHOP}/en-gb/products/tee.js`;
       addLink(prefixed, 'shopify-feed');
-      pages.set(TEE_FEED, fixture('sold-out'));
+      pages.set(localeFeed, fixture('sold-out'));
 
       expect(await checkLink(deps, link(prefixed))).toMatchObject({ verdict: 'stale' });
-      expect(fetched).toEqual([TEE_FEED]);
+      expect(fetched).toEqual([localeFeed]);
     });
 
     it("is Can't check with the error as detail when the fetch fails", async () => {

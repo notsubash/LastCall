@@ -203,7 +203,9 @@ describe('operator controls', () => {
 
       expect(res.status).toBe(303);
       expect(res.headers.get('location')).toBe('/operator');
+      // The mug's feed fails, so its page chain runs too (§8.5-7).
       expect(fetched.sort()).toEqual([
+        'https://other.example.org/products/mug',
         'https://other.example.org/products/mug.js',
         'https://shop.example.com/products/lastcall-tee.js',
       ]);

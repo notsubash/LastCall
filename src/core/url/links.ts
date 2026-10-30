@@ -1,7 +1,7 @@
-import { TRACKING_PARAMS, WALLED_HOSTS } from '../../config';
+import { SHORTENER_HOSTS, TRACKING_PARAMS, WALLED_HOSTS } from '../../config';
 
 export type ExtractedLink = { url: string; source: 'text' | 'metadata' };
-export type CheckerId = 'shopify-feed' | 'walled' | 'unrouted';
+export type CheckerId = 'shopify-feed' | 'youtube-oembed' | 'page' | 'shortener' | 'walled' | 'unrouted';
 
 /** A URL is not glued to a preceding word character, `.` or `/` (so `Visithttps://` and `x.www.` do not match). */
 const TEXT_URL = /(?<![\w./])(?:https?:\/\/|www\.)\S+/gi;
@@ -10,6 +10,7 @@ const CLOSER_OPENER: Record<string, string> = { ')': '(', ']': '[', '}': '{' };
 const TRACKING_PREFIX = 'utm_';
 const SCHEME = /^[a-z][a-z\d+.-]*:\/\//i;
 const SHOPIFY_PATH = /^(\/[a-z]{2}(-[a-z]{2,4})?)?(\/collections\/[^/]+)?\/products\/[^/.]+\/?$/i;
+const YOUTUBE_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com'];
 
 /** Finds links in a post's text and link-card metadata, deduped by match key (first appearance wins). */
 export function extractLinks(text: string, metadata: unknown): ExtractedLink[] {
@@ -50,15 +51,26 @@ export function matchKey(url: string): string {
   return (path.endsWith('/') ? path.slice(0, -1) : path) + query;
 }
 
-/** Checker for a link. Accepts a URL or a match key; a bare host such as `www.etsy.com/x` is read as https. */
+/**
+ * Checker chain for a link (FR-C5). Accepts a URL or a match key; a bare host such as `www.etsy.com/x` is read as
+ * https. Walled hosts come first, so a walled shortener (`amzn.to`) is never resolved. ATS job URLs use the page
+ * chain until their API checkers arrive (phase 5).
+ */
 export function route(url: string): CheckerId {
   const parsed = parseRoutable(url);
   if (!parsed) return 'unrouted';
-  if (WALLED_HOSTS.some((entry) => parsed.hostname === entry || parsed.hostname.endsWith(`.${entry}`))) {
-    return 'walled';
-  }
+  const onHost = (entry: string) => parsed.hostname === entry || parsed.hostname.endsWith(`.${entry}`);
+  if (WALLED_HOSTS.some(onHost)) return 'walled';
+  if (SHORTENER_HOSTS.some(onHost)) return 'shortener';
+  if (isYouTubeVideo(parsed)) return 'youtube-oembed';
   if (SHOPIFY_PATH.test(parsed.pathname)) return 'shopify-feed';
-  return 'unrouted';
+  return 'page';
+}
+
+function isYouTubeVideo(url: URL): boolean {
+  if (url.hostname === 'youtu.be') return /^\/[\w-]+$/.test(url.pathname);
+  if (!YOUTUBE_HOSTS.includes(url.hostname)) return false;
+  return (url.pathname === '/watch' && url.searchParams.has('v')) || /^\/shorts\/[\w-]+$/.test(url.pathname);
 }
 
 /** Scans whitespace-delimited tokens. Tokens starting with `@` (handles) or `#` (tags) are skipped. */

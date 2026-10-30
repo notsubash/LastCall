@@ -86,6 +86,9 @@ export function loadConfig(env: Env): Config {
 /** Query params dropped from match keys. `utm_*` is matched by prefix in core/url/links.ts. */
 export const TRACKING_PARAMS = ['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'igshid'];
 
+/** Link shorteners resolved through the polite fetcher before routing (FR-C2). Matched like walled hosts. */
+export const SHORTENER_HOSTS = ['bit.ly', 'buff.ly', 't.co', 'tinyurl.com', 'ow.ly', 'rebrand.ly', 'is.gd', 'cutt.ly', 'shorturl.at', 'tiny.cc'];
+
 /** Hosts Lastcall can't check. A host matches when it equals an entry or ends with `.` + entry. */
 export const WALLED_HOSTS = [
   'etsy.com',

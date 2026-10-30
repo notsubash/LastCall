@@ -107,7 +107,7 @@ export function applyPosts(
   const insertPostLink = db.prepare('INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, ?, ?, ?)');
   const insertLink = db.prepare(
     `INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)
-     ON CONFLICT (match_key) DO NOTHING`,
+     ON CONFLICT (match_key) DO UPDATE SET checker_id = excluded.checker_id`,
   );
   const markLeft = db.prepare(
     `UPDATE posts SET left_queue_at = ?

@@ -8,11 +8,12 @@ import type { Verdict, VerdictValue } from '../core/verdict/decide';
 export type DueLink = { matchKey: string; displayUrl: string; checkerId: CheckerId };
 
 /** Routed links due for a check that are on at least one post still in the queue, oldest due first. */
+// Shorteners wait for their resolution step (P2-15).
 export function dueLinks(db: Database, now: Date, limit: number): DueLink[] {
   const rows = db
     .prepare(
       `SELECT l.match_key, l.display_url, l.checker_id FROM links l
-       WHERE l.next_check_at <= ? AND l.checker_id <> 'unrouted'
+       WHERE l.next_check_at <= ? AND l.checker_id NOT IN ('unrouted', 'shortener')
          AND EXISTS (SELECT 1 FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
                      WHERE pl.match_key = l.match_key AND p.left_queue_at IS NULL)
        ORDER BY l.next_check_at, l.match_key
