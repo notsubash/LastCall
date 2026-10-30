@@ -13,5 +13,6 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json ./
 COPY src ./src
 COPY migrations ./migrations
+COPY harness ./harness
 # node runs tsx directly (no npm wrapper), so SIGTERM from Fly reaches the process.
 CMD ["node", "--import", "tsx", "src/server.ts"]
