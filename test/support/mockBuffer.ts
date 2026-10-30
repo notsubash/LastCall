@@ -32,7 +32,16 @@ type MockState = {
 type MockRequest = { operation: string; variables: Record<string, unknown> };
 
 type Vars = Record<string, unknown>;
-type Handler = (state: MockState, query: string, variables: Vars) => unknown;
+type GqlError = { message: string; path: (string | number)[]; extensions?: { code: string } };
+/** A union failure queued by `failNext`, as Buffer returns it in place of the success type. */
+type Failure = { __typename: string; message: string };
+type Ctx = {
+  /** Adds Buffer's not-found error for `alias`; that alias's data is null. */
+  notFound(alias: string): null;
+  /** The queued failure for `alias`, consumed, or undefined. */
+  failure(alias: string): Failure | undefined;
+};
+type Handler = (state: MockState, query: string, variables: Vars, ctx: Ctx) => unknown;
 
 const json = (body: unknown, status: number) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -59,6 +68,19 @@ function connection(posts: MockPost[], first: number, after: unknown) {
   };
 }
 
+const tagRefs = (p: MockPost) => p.tags.map(({ id }) => ({ id }));
+
+/** Applies only the fields Lastcall may change (non-negotiable 3). Metadata and assets are never touched. */
+function applyEdit(p: MockPost, input: Vars, tags: MockState['tags']) {
+  if (typeof input.text === 'string') p.text = input.text;
+  if (typeof input.saveToDraft === 'boolean') p.status = input.saveToDraft ? 'draft' : 'scheduled';
+  if (typeof input.mode === 'string') p.shareMode = input.mode;
+  if (typeof input.dueAt === 'string') p.dueAt = input.dueAt;
+  if (Array.isArray(input.tagIds)) {
+    p.tags = (input.tagIds as string[]).map((id) => ({ id, name: tags.find((t) => t.id === id)?.name ?? id }));
+  }
+}
+
 /** One handler per operation name. A later task adds its operation here. */
 const handlers: Record<string, Handler> = {
   Account: (state) => ({ account: { ...state.account, organizations: state.organizations } }),
@@ -83,11 +105,43 @@ const handlers: Record<string, Handler> = {
     }
     return data;
   },
+
+  ReadPosts: (state, _query, v, ctx) =>
+    Object.fromEntries(
+      Object.entries(v).map(([alias, id]) => {
+        const p = state.posts.find((post) => post.id === id);
+        if (!p) return [alias, ctx.notFound(alias)];
+        const { status, dueAt, text, shareMode } = p;
+        return [alias, { id: p.id, status, dueAt, text, shareMode, tags: tagRefs(p) }];
+      }),
+    ),
+
+  EditPosts: (state, _query, v, ctx) =>
+    Object.fromEntries(
+      Object.entries(v).map(([alias, input]) => {
+        const failure = ctx.failure(alias);
+        if (failure) return [alias, failure];
+        const p = state.posts.find((post) => post.id === (input as Vars).id);
+        if (!p) return [alias, { __typename: 'NotFound', message: 'Post not found' }];
+        applyEdit(p, input as Vars, state.tags);
+        const post = { id: p.id, status: p.status, dueAt: p.dueAt, tags: tagRefs(p) };
+        return [alias, { __typename: 'PostActionSuccess', post }];
+      }),
+    ),
+
+  CreateTag: (state, _query, v, ctx) => {
+    const failure = ctx.failure('createTag');
+    if (failure) return { createTag: failure };
+    const tag = { id: `tag_fake_${state.tags.length + 1}`, orgId: String(v.org), name: String(v.name) };
+    state.tags.push(tag);
+    return { createTag: { __typename: 'TagActionSuccess', tag: { id: tag.id, name: tag.name } } };
+  },
 };
 
 /**
  * A fake of https://api.buffer.com answering from `state`. An access token the token server does not
  * recognise gets a 401. Every answered request is recorded in `requests`. Other URLs go to the token server.
+ * `failNext(alias, typename, message)` makes the next answer for that alias the given union failure.
  */
 export function createMockBuffer(tokens: { isAccessTokenValid(token: string): boolean; fetch: typeof fetch }) {
   const state: MockState = {
@@ -98,6 +152,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     tags: [],
   };
   const requests: MockRequest[] = [];
+  const failures = new Map<string, Failure>();
 
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -111,8 +166,21 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     const handler = handlers[operation];
     if (!handler) throw new Error(`mock Buffer: no handler for operation "${operation}"`);
     requests.push({ operation, variables });
-    return json({ data: handler(state, query, variables) }, 200);
+    const errors: GqlError[] = [];
+    const ctx: Ctx = {
+      notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
+      failure: (alias) => {
+        const failure = failures.get(alias);
+        failures.delete(alias);
+        return failure;
+      },
+    };
+    const data = handler(state, query, variables, ctx);
+    return json(errors.length > 0 ? { data, errors } : { data }, 200);
   }) as typeof fetch;
 
-  return { fetch: fakeFetch, state, requests };
+  const failNext = (alias: string, typename: string, message: string) =>
+    failures.set(alias, { __typename: typename, message });
+
+  return { fetch: fakeFetch, state, requests, failNext };
 }

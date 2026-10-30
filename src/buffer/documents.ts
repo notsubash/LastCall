@@ -67,3 +67,38 @@ export const EDIT_POST = `mutation EditPost($input: EditPostInput!) { editPost(i
 
 export const DELETE_POST =
   'mutation DeletePost($id: PostId!) { deletePost(input: { id: $id }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } } }';
+
+/** `$p0: PostId!, $p1: PostId!, …` for aliases `prefix0…prefix(n−1)`, refusing more than MAX_ALIASES. */
+function aliasesFor(name: string, prefix: string, n: number): string[] {
+  if (n > MAX_ALIASES) throw new Error(`${name}: ${n} posts exceeds ${MAX_ALIASES} aliases`);
+  return Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+}
+
+/** The batched re-read before a write, aliased p0…p(n−1). Variables are `{ p0: postIds[0], … }`. */
+export function readPostsDocument(n: number): string {
+  const aliases = aliasesFor('readPostsDocument', 'p', n);
+  const params = aliases.map((a) => `$${a}: PostId!`).join(', ');
+  const fields = aliases
+    .map((a) => `  ${a}: post(input: { id: $${a} }) { id status dueAt text shareMode tags { id } }`)
+    .join('\n');
+  return `query ReadPosts(${params}) {\n${fields}\n}`;
+}
+
+/** Fields of an edited post, read only from a PostActionSuccess. */
+const EDIT_RESULT =
+  '__typename ... on PostActionSuccess { post { id status dueAt tags { id } } } ... on MutationError { message } ... on InvalidInputError { message }';
+
+/** The batched hold or restore, aliased e0…e(n−1). Variables are `{ e0: EditPostInput, … }`. */
+export function editPostsDocument(n: number): string {
+  const aliases = aliasesFor('editPostsDocument', 'e', n);
+  const params = aliases.map((a) => `$${a}: EditPostInput!`).join(', ');
+  const fields = aliases.map((a) => `  ${a}: editPost(input: $${a}) { ${EDIT_RESULT} }`).join('\n');
+  return `mutation EditPosts(${params}) {\n${fields}\n}`;
+}
+
+/** Colour of every held tag Lastcall creates. */
+export const HELD_TAG_COLOR = '#B45309';
+
+/** CreateTagPayload is TagActionSuccess or a MutationError member; it has no InvalidInputError (docs reference). */
+export const CREATE_TAG =
+  'mutation CreateTag($org: OrganizationId!, $name: String!, $color: String!) { createTag(input: { organizationId: $org, tag: { name: $name, color: $color } }) { __typename ... on TagActionSuccess { tag { id name } } ... on MutationError { message } } }';
