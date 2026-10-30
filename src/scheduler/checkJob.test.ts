@@ -20,7 +20,7 @@ function fixture(name: string): FetchResult {
   const file = JSON.parse(
     readFileSync(new URL(`../../test/fixtures/checkers/shopify/${name}.json`, import.meta.url), 'utf8'),
   );
-  return { ok: true, status: file.status, finalUrl: file.source, body: file.body };
+  return { ok: true, status: file.status, url: file.source, finalUrl: file.source, redirects: [], contentType: 'application/json', body: file.body };
 }
 
 describe('link checks', () => {
@@ -69,7 +69,7 @@ describe('link checks', () => {
       now: () => clock,
       fetchPage: async (url) => {
         fetched.push(url);
-        return pages.get(url) ?? { ok: false, error: 'network' };
+        return pages.get(url) ?? { ok: false, error: 'network', redirects: [] };
       },
     };
     alice = addUser(1);
@@ -164,7 +164,7 @@ describe('link checks', () => {
     });
 
     it("is Can't check with the error as detail when the fetch fails", async () => {
-      pages.set(TEE_FEED, { ok: false, error: 'timeout' });
+      pages.set(TEE_FEED, { ok: false, error: 'timeout', redirects: [] });
 
       expect(await checkLink(deps, link(TEE))).toEqual({ verdict: 'cant_check', reason: 'timeout', tierUsed: null });
       expect(db.prepare('SELECT says, detail FROM evidence').get()).toEqual({ says: 'none', detail: 'timeout' });

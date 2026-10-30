@@ -1,16 +1,24 @@
-import { describe, expect, it } from 'vitest';
-import { createFetcher } from './fetcher';
+import { describe, expect, it, vi } from 'vitest';
+import { checkerUserAgent, createFetcher } from './fetcher';
 
-const UA = 'Lastcall/1.0 (+https://lastcall.example/about-checker)';
+const UA = 'Lastcall/1.0 (+https://app.test/about-checker)';
 const CAP = 2_097_152;
+const MINUTE = 60_000;
 
-function setup(respond: (url: string, init: RequestInit) => Promise<Response> = async () => new Response('ok')) {
-  const calls: { url: string; init: RequestInit }[] = [];
+type Respond = (url: string, init: RequestInit) => Promise<Response>;
+
+const PUBLIC_IP = '93.184.216.34';
+
+function setup(
+  respond: Respond = async () => new Response('ok', { headers: { 'content-type': 'text/html' } }),
+  addresses: Record<string, string[]> = {},
+) {
+  const calls: { url: string; init: RequestInit; at: number }[] = [];
   const sleeps: number[] = [];
   let clock = new Date('2026-10-30T12:00:00Z');
   const fetchPage = createFetcher({
     fetch: (async (input: string | URL | Request, init?: RequestInit) => {
-      calls.push({ url: String(input), init: init ?? {} });
+      calls.push({ url: String(input), init: init ?? {}, at: clock.getTime() });
       return respond(String(input), init ?? {});
     }) as typeof fetch,
     now: () => clock,
@@ -19,44 +27,67 @@ function setup(respond: (url: string, init: RequestInit) => Promise<Response> = 
       clock = new Date(clock.getTime() + ms);
     },
     userAgent: UA,
+    lookup: async (host) => addresses[host] ?? [PUBLIC_IP],
   });
-  return { fetchPage, calls, sleeps, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)) };
+  return { fetchPage, calls, sleeps, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)), now: () => clock };
 }
 
+const redirect = (location: string, headers: Record<string, string> = {}) =>
+  new Response(null, { status: 301, headers: { location, ...headers } });
+
 describe('createFetcher', () => {
-  it('sends the Lastcall User-Agent, follows redirects, sets a timeout and sends no cookie', async () => {
-    const { fetchPage, calls } = setup(async () => new Response('{"available":true}', { status: 200 }));
+  it('sends the Lastcall UA, handles redirects itself and sets a timeout', async () => {
+    const { fetchPage, calls } = setup(async () => new Response('{"available":true}', { headers: { 'content-type': 'application/json' } }));
     const result = await fetchPage('https://shop.example/products/tee.js');
 
     expect(result).toEqual({
       ok: true,
       status: 200,
+      url: 'https://shop.example/products/tee.js',
       finalUrl: 'https://shop.example/products/tee.js',
+      redirects: [],
+      contentType: 'application/json',
       body: '{"available":true}',
     });
     const headers = new Headers(calls[0]!.init.headers);
     expect(headers.get('user-agent')).toBe(UA);
     expect(headers.has('cookie')).toBe(false);
-    expect(calls[0]!.init.redirect).toBe('follow');
+    expect(calls[0]!.init.redirect).toBe('manual');
     expect(calls[0]!.init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('times each request out at 10 seconds', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    const { fetchPage } = setup();
+    await fetchPage('https://shop.example/a');
+    expect(timeout).toHaveBeenCalledWith(10_000);
+    timeout.mockRestore();
+  });
+
+  it('the production User-Agent names Lastcall and links the about-checker page', () => {
+    expect(checkerUserAgent('https://lastcall.subash-pandey.com')).toBe('Lastcall/1.0 (+https://lastcall.subash-pandey.com/about-checker)');
+  });
+
   it('returns a non-2xx status as a result, not an error', async () => {
-    const { fetchPage } = setup(async () => new Response('nope', { status: 429 }));
-    expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: true, status: 429, body: 'nope' });
+    const { fetchPage } = setup(async () => new Response('nope', { status: 500 }));
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: true, status: 500, body: 'nope' });
   });
 
   it('waits 5 s before a second request to the same host, but not for a different host', async () => {
     const { fetchPage, sleeps, calls } = setup();
     await fetchPage('https://shop.example/a');
-    expect(sleeps).toEqual([]);
-
     await fetchPage('https://other.example/a');
     expect(sleeps).toEqual([]);
-
     await fetchPage('https://shop.example/b');
     expect(sleeps).toEqual([5000]);
     expect(calls.map((c) => c.url)).toEqual(['https://shop.example/a', 'https://other.example/a', 'https://shop.example/b']);
+  });
+
+  it('spaces an apex host and its www host as one site', async () => {
+    const { fetchPage, sleeps } = setup();
+    await fetchPage('https://shop.example/a');
+    await fetchPage('https://www.shop.example/b');
+    expect(sleeps).toEqual([5000]);
   });
 
   it('waits only the rest of the 5 s when some of it has passed', async () => {
@@ -69,6 +100,14 @@ describe('createFetcher', () => {
     expect(sleeps).toEqual([2000]);
   });
 
+  it('spaces three URLs on one host at least 5 s apart', async () => {
+    const { fetchPage, calls } = setup();
+    for (const p of ['a', 'b', 'c']) await fetchPage(`https://shop.example/${p}`);
+    const [a, b, c] = calls.map((call) => call.at);
+    expect(b! - a!).toBeGreaterThanOrEqual(5000);
+    expect(c! - b!).toBeGreaterThanOrEqual(5000);
+  });
+
   it('spaces concurrent requests to the same host', async () => {
     const { fetchPage, sleeps } = setup();
     await Promise.all([fetchPage('https://shop.example/a'), fetchPage('https://shop.example/b'), fetchPage('https://shop.example/c')]);
@@ -78,7 +117,7 @@ describe('createFetcher', () => {
 
   it('abandons a body past 2 MB as oversized', async () => {
     const { fetchPage } = setup(async () => new Response(new Uint8Array(3 * 1024 * 1024)));
-    expect(await fetchPage('https://shop.example/big')).toEqual({ ok: false, error: 'oversized' });
+    expect(await fetchPage('https://shop.example/big')).toEqual({ ok: false, error: 'oversized', redirects: [] });
   });
 
   it('stops reading an endless body once it passes 2 MB', async () => {
@@ -90,7 +129,7 @@ describe('createFetcher', () => {
       },
     });
     const { fetchPage } = setup(async () => new Response(endless));
-    expect(await fetchPage('https://shop.example/endless')).toEqual({ ok: false, error: 'oversized' });
+    expect(await fetchPage('https://shop.example/endless')).toMatchObject({ ok: false, error: 'oversized' });
     expect(pulled).toBeLessThan(CAP + 4 * 65_536);
   });
 
@@ -99,24 +138,192 @@ describe('createFetcher', () => {
     expect(await fetchPage('https://shop.example/edge')).toMatchObject({ ok: true, status: 200 });
   });
 
-  it('maps a timed-out request to timeout', async () => {
+  it.each([
+    ['timed-out', new DOMException('The operation timed out.', 'TimeoutError'), 'timeout'],
+    ['aborted', new DOMException('This operation was aborted', 'AbortError'), 'timeout'],
+    ['failed', new TypeError('fetch failed'), 'network'],
+  ])('maps a %s request to an error result', async (_name, err, error) => {
     const { fetchPage } = setup(async () => {
-      throw new DOMException('The operation timed out.', 'TimeoutError');
+      throw err;
     });
-    expect(await fetchPage('https://shop.example/slow')).toEqual({ ok: false, error: 'timeout' });
+    expect(await fetchPage('https://shop.example/slow')).toEqual({ ok: false, error, redirects: [] });
   });
 
-  it('maps an aborted request to timeout', async () => {
-    const { fetchPage } = setup(async () => {
-      throw new DOMException('This operation was aborted', 'AbortError');
+  it('records the redirect chain and spaces each hop by its own host', async () => {
+    const hops: Record<string, Response> = {
+      'https://bit.ly/x': redirect('https://shop.example/products/tee'),
+      'https://shop.example/products/tee': redirect('/en-gb/products/tee'),
+    };
+    const { fetchPage } = setup(async (url) => hops[url] ?? new Response('page'));
+    expect(await fetchPage('https://bit.ly/x')).toMatchObject({
+      ok: true,
+      url: 'https://bit.ly/x',
+      finalUrl: 'https://shop.example/en-gb/products/tee',
+      redirects: ['https://shop.example/products/tee', 'https://shop.example/en-gb/products/tee'],
     });
-    expect(await fetchPage('https://shop.example/slow')).toEqual({ ok: false, error: 'timeout' });
   });
 
-  it('maps any other failure to network', async () => {
-    const { fetchPage } = setup(async () => {
-      throw new TypeError('fetch failed');
+  it('a 6-hop loop is too_many_redirects', async () => {
+    let n = 0;
+    const { fetchPage, calls } = setup(async () => redirect(`https://loop.example/${++n}`));
+    expect(await fetchPage('https://loop.example/0')).toMatchObject({ ok: false, error: 'too_many_redirects' });
+    expect(calls).toHaveLength(6);
+  });
+
+  it('sends no cookies, even when a hop sets one', async () => {
+    const { fetchPage, calls } = setup(async (url) =>
+      url.endsWith('/a') ? redirect('https://shop.example/b', { 'set-cookie': 'session=1' }) : new Response('ok'),
+    );
+    await fetchPage('https://shop.example/a');
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(new Headers(call.init.headers).has('cookie')).toBe(false);
+  });
+
+  it('honours Retry-After seconds: the host is backed off until then', async () => {
+    const { fetchPage, calls, advance } = setup(async (url) =>
+      url.endsWith('/a') ? new Response('slow down', { status: 429, headers: { 'retry-after': '120' } }) : new Response('ok'),
+    );
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: false, error: 'rate_limited', status: 429 });
+    advance(60_000);
+    expect(await fetchPage('https://shop.example/b')).toMatchObject({ ok: false, error: 'rate_limited' });
+    expect(calls).toHaveLength(1);
+    advance(61_000);
+    expect(await fetchPage('https://shop.example/b')).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('honours Retry-After as an HTTP date', async () => {
+    const until = new Date(Date.parse('2026-10-30T12:00:00Z') + 10 * MINUTE).toUTCString();
+    const limited = setup(async (url) =>
+      url.endsWith('/a') ? new Response('', { status: 503, headers: { 'retry-after': until } }) : new Response('ok'),
+    );
+    expect(await limited.fetchPage('https://shop.example/a')).toMatchObject({ ok: false, error: 'rate_limited', status: 503 });
+    limited.advance(9 * MINUTE);
+    expect(await limited.fetchPage('https://shop.example/b')).toMatchObject({ error: 'rate_limited' });
+    limited.advance(2 * MINUTE);
+    expect(await limited.fetchPage('https://shop.example/b')).toMatchObject({ ok: true });
+  });
+
+  it('a 503 without Retry-After is a plain result', async () => {
+    const { fetchPage } = setup(async () => new Response('down', { status: 503 }));
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: true, status: 503 });
+  });
+
+  it('serves a cached result within 5 minutes, and fetches again after', async () => {
+    const { fetchPage, calls, advance } = setup();
+    await fetchPage('https://shop.example/a');
+    advance(4 * MINUTE + 59_000);
+    await fetchPage('https://shop.example/a');
+    expect(calls).toHaveLength(1);
+    advance(2000);
+    await fetchPage('https://shop.example/a');
+    expect(calls).toHaveLength(2);
+  });
+
+  it('does not cache a timeout', async () => {
+    let first = true;
+    const { fetchPage, calls } = setup(async () => {
+      if (first) {
+        first = false;
+        throw new DOMException('timed out', 'TimeoutError');
+      }
+      return new Response('ok');
     });
-    expect(await fetchPage('https://shop.example/down')).toEqual({ ok: false, error: 'network' });
+    await fetchPage('https://shop.example/a');
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('a challenge page is blocked', async () => {
+    const { fetchPage } = setup(async () => new Response('<html>Please enable JS</html>', { status: 403, headers: { 'content-type': 'text/html' } }));
+    expect(await fetchPage('https://www.etsy.example/listing/1')).toEqual({ ok: false, error: 'blocked', status: 403, redirects: [] });
+  });
+
+  describe('private addresses (SSRF)', () => {
+    it.each([
+      ['a metadata address', 'http://169.254.169.254/latest/meta-data'],
+      ['loopback', 'http://127.0.0.1:3000/'],
+      ['a private network', 'http://10.0.0.5/'],
+      ['IPv6 loopback', 'http://[::1]/'],
+      ['IPv6 unique local', 'http://[fd00::1]/'],
+      ['an IPv4-mapped private address', 'http://[::ffff:10.0.0.5]/'],
+    ])('refuses %s without a request', async (_name, url) => {
+      const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+      const { fetchPage, calls } = setup(undefined, { [host]: [host] });
+      expect(await fetchPage(url)).toMatchObject({ ok: false, error: 'private_address' });
+      expect(calls).toEqual([]);
+    });
+
+    it('refuses a public name that resolves to a private address', async () => {
+      const { fetchPage, calls } = setup(undefined, { 'internal.example': ['192.168.1.10'] });
+      expect(await fetchPage('https://internal.example/x')).toMatchObject({ ok: false, error: 'private_address' });
+      expect(calls).toEqual([]);
+    });
+
+    it('refuses a redirect hop to a private address', async () => {
+      const { fetchPage, calls } = setup(async () => redirect('http://127.0.0.1/admin'), { '127.0.0.1': ['127.0.0.1'] });
+      expect(await fetchPage('https://shop.example/a')).toMatchObject({ ok: false, error: 'private_address', redirects: ['http://127.0.0.1/admin'] });
+      expect(calls).toHaveLength(1);
+    });
+
+    it('a name that does not resolve is a network error', async () => {
+      const { fetchPage, calls } = createWithLookup(async () => {
+        throw new Error('ENOTFOUND');
+      });
+      expect(await fetchPage('https://nowhere.example/')).toMatchObject({ ok: false, error: 'network' });
+      expect(calls).toEqual([]);
+    });
+
+    it('allowPrivate lets tests reach a local server', async () => {
+      const calls: string[] = [];
+      const fetchPage = createFetcher({
+        fetch: (async (input: string | URL | Request) => {
+          calls.push(String(input));
+          return new Response('ok');
+        }) as typeof fetch,
+        now: () => new Date('2026-10-30T12:00:00Z'),
+        sleep: async () => {},
+        userAgent: UA,
+        lookup: async (host) => [host],
+        allowPrivate: true,
+      });
+      expect(await fetchPage('http://127.0.0.1:4000/x')).toMatchObject({ ok: true });
+      expect(calls).toEqual(['http://127.0.0.1:4000/x']);
+    });
+  });
+
+  describe('follow: stop at a hop the caller does not want fetched', () => {
+    it('returns the redirect target without fetching it, and caches that separately', async () => {
+      const { fetchPage, calls } = setup(async (url) =>
+        url === 'https://bit.ly/x' ? redirect('https://www.etsy.com/listing/1') : new Response('page'),
+      );
+      const stop = (next: string) => !next.includes('etsy.com');
+      expect(await fetchPage('https://bit.ly/x', { follow: stop })).toMatchObject({
+        ok: true,
+        status: 301,
+        url: 'https://bit.ly/x',
+        finalUrl: 'https://www.etsy.com/listing/1',
+        redirects: ['https://www.etsy.com/listing/1'],
+        body: '',
+      });
+      expect(calls.map((c) => c.url)).toEqual(['https://bit.ly/x']);
+      await fetchPage('https://bit.ly/x');
+      expect(calls.map((c) => c.url)).toEqual(['https://bit.ly/x', 'https://bit.ly/x', 'https://www.etsy.com/listing/1']);
+    });
   });
 });
+
+function createWithLookup(lookup: (host: string) => Promise<string[]>) {
+  const calls: string[] = [];
+  const fetchPage = createFetcher({
+    fetch: (async (input: string | URL | Request) => {
+      calls.push(String(input));
+      return new Response('ok');
+    }) as typeof fetch,
+    now: () => new Date('2026-10-30T12:00:00Z'),
+    sleep: async () => {},
+    userAgent: UA,
+    lookup,
+  });
+  return { fetchPage, calls };
+}

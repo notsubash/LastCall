@@ -52,7 +52,7 @@ const BASE = 'https://localhost:3443';
 function appDeps(db: Database, fetch: typeof globalThis.fetch, clock: () => Date): AppDeps {
   const sleep = async () => {};
   const tokens = createTokenOwner({ db, fetch, now: clock, tokenKey: config.tokenKey, config, sleep, ownerId: 'test-owner' });
-  return { config, db, fetch, now: clock, tokens, sleep, fetchPage: async () => ({ ok: false, error: 'network' }) };
+  return { config, db, fetch, now: clock, tokens, sleep, fetchPage: async () => ({ ok: false, error: 'network', redirects: [] }) };
 }
 
 /** The cookies a browser would hold: applies each Set-Cookie (Max-Age=0 deletes). Paths are ignored; every cookie here is sent to /auth/*. */
@@ -590,7 +590,7 @@ describe('timeline, hold and restore', () => {
       post('post_plain', 'Thanks for coming <script>alert(1)</script>', { dueAt: '2026-11-03T15:00:00.000Z' }),
     ];
     saveOrganizations(db, userId, buffer.state.organizations, clock);
-    const fetchPage = async () => ({ ok: false as const, error: 'network' as const });
+    const fetchPage = async () => ({ ok: false as const, error: 'network' as const, redirects: [] });
     app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage });
     cookie = await sessionCookie(userId);
   });

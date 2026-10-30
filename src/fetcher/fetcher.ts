@@ -1,44 +1,172 @@
-// The polite fetcher, v0 (spec §10, non-negotiable 9): Lastcall User-Agent, one request per host per 5 s,
-// 10 s timeout, 2 MB cap. No cookies or auth. A non-2xx is returned as is; the parser reads it as `none`.
+import { lookup as dnsLookup } from 'node:dns/promises';
+import { BlockList, isIPv6 } from 'node:net';
+import { isChallenge } from '../core/parse/challenge';
+
+// The polite fetcher (FR-D2, FR-D3, non-negotiable 9): Lastcall User-Agent, one request per host per 5 s (every
+// redirect hop included), 10 s timeout, 2 MB cap, at most 5 redirects, Retry-After honoured, a 5-minute cache.
+// No cookies or auth, and a bot wall is `blocked`, never retried. Links come from users' posts, so every hop must
+// resolve to a public address: private, loopback, link-local and metadata addresses are refused (SSRF).
+// shortcut: the cache and backoff live in this process's memory, fine with one app container; move them to SQLite
+// if a second container ever runs.
+// shortcut: the address is checked, then fetch resolves the name again, so a DNS answer that changes in between
+// (rebinding) gets through; pin the checked address with an undici dispatcher if that ever matters.
 
 export type FetchResult =
-  | { ok: true; status: number; finalUrl: string; body: string }
-  | { ok: false; error: 'timeout' | 'network' | 'oversized' };
+  | { ok: true; status: number; url: string; finalUrl: string; redirects: string[]; contentType: string; body: string }
+  | {
+      ok: false;
+      error: 'timeout' | 'network' | 'oversized' | 'blocked' | 'too_many_redirects' | 'rate_limited' | 'private_address';
+      redirects: string[];
+      status?: number;
+    };
 
 const HOST_SPACING_MS = 5000;
 const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 2_097_152;
+const MAX_REDIRECTS = 5;
+const CACHE_MS = 5 * 60_000;
+const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
+/** Outcomes that a retry within minutes would only repeat. Timeouts and network errors are retried. */
+const CACHED_ERRORS = ['oversized', 'blocked', 'too_many_redirects', 'private_address'];
+
+const PRIVATE = new BlockList();
+for (const [net, prefix] of [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['224.0.0.0', 3],
+] as const) {
+  PRIVATE.addSubnet(net, prefix, 'ipv4');
+}
+// IPv4-mapped IPv6 addresses (::ffff:10.0.0.5) are matched by the IPv4 rules above.
+for (const [net, prefix] of [
+  ['::', 127],
+  ['fc00::', 7],
+  ['fe80::', 10],
+  ['ff00::', 8],
+] as const) {
+  PRIVATE.addSubnet(net, prefix, 'ipv6');
+}
+
+/** The checker's User-Agent (FR-D2): names Lastcall and links the page that explains the checker. */
+export function checkerUserAgent(appBaseUrl: string): string {
+  return `Lastcall/1.0 (+${appBaseUrl}/about-checker)`;
+}
+
+/** Every address the name resolves to. */
+async function resolveAll(hostname: string): Promise<string[]> {
+  return (await dnsLookup(hostname, { all: true })).map((entry) => entry.address);
+}
+
+/** `follow` returns false for a redirect target the caller wants named, not fetched (shortener resolution). */
+export type FetchOptions = { follow?: (next: string) => boolean };
 
 export function createFetcher(deps: {
   fetch: typeof fetch;
   now: () => Date;
   sleep: (ms: number) => Promise<void>;
   userAgent: string;
-}): (url: string) => Promise<FetchResult> {
+  /** DNS, injectable for tests. */
+  lookup?: (hostname: string) => Promise<string[]>;
+  /** Tests only: allow loopback so a local server can stand in for a site. */
+  allowPrivate?: boolean;
+}): (url: string, options?: FetchOptions) => Promise<FetchResult> {
+  const lookup = deps.lookup ?? resolveAll;
   const nextAllowed = new Map<string, number>();
+  const backedOffUntil = new Map<string, number>();
+  const cache = new Map<string, { at: number; result: FetchResult }>();
 
-  return async (url) => {
-    // The slot is taken before waiting, so concurrent calls to one host queue up 5 s apart.
-    const host = new URL(url).host;
+  /** True when every address of the URL's host is public. A name that doesn't resolve throws (a network error). */
+  async function isPublic(url: string): Promise<boolean> {
+    if (deps.allowPrivate) return true;
+    const addresses = await lookup(new URL(url).hostname.replace(/^\[|\]$/g, ''));
+    return addresses.length > 0 && addresses.every((address) => !PRIVATE.check(address, isIPv6(address) ? 'ipv6' : 'ipv4'));
+  }
+
+  /** One request, after this host's 5 s slot; `undefined` when the host is backed off. */
+  async function politeGet(url: string): Promise<Response | undefined> {
+    // `shop.com` and `www.shop.com` are one site for spacing and backoff.
+    const host = new URL(url).host.replace(/^www\./, '');
     const nowMs = deps.now().getTime();
+    if ((backedOffUntil.get(host) ?? 0) > nowMs) return undefined;
+    // The slot is taken before waiting, so concurrent calls to one host queue up 5 s apart.
     const start = Math.max(nowMs, nextAllowed.get(host) ?? nowMs);
     nextAllowed.set(host, start + HOST_SPACING_MS);
     if (start > nowMs) await deps.sleep(start - nowMs);
+    const res = await deps.fetch(url, {
+      headers: { 'user-agent': deps.userAgent },
+      redirect: 'manual',
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    const until = retryAfter(res, deps.now());
+    if (until !== undefined) backedOffUntil.set(host, until);
+    return res;
+  }
 
+  async function get(url: string, options: FetchOptions): Promise<FetchResult> {
+    const redirects: string[] = [];
+    let current = url;
     try {
-      const res = await deps.fetch(url, {
-        headers: { 'user-agent': deps.userAgent },
-        redirect: 'follow',
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-      });
-      const body = await readCapped(res);
-      if (body === null) return { ok: false, error: 'oversized' };
-      return { ok: true, status: res.status, finalUrl: res.url || url, body };
+      for (;;) {
+        if (!(await isPublic(current))) return { ok: false, error: 'private_address', redirects };
+        const res = await politeGet(current);
+        if (!res) return { ok: false, error: 'rate_limited', redirects };
+        const location = res.headers.get('location');
+        if (REDIRECT_STATUSES.includes(res.status) && location) {
+          await res.body?.cancel();
+          if (redirects.length === MAX_REDIRECTS) return { ok: false, error: 'too_many_redirects', redirects };
+          current = new URL(location, current).href;
+          redirects.push(current);
+          if (options.follow && !options.follow(current)) {
+            return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType: '', body: '' };
+          }
+          continue;
+        }
+        if (retryAfter(res, deps.now()) !== undefined) {
+          await res.body?.cancel();
+          return { ok: false, error: 'rate_limited', status: res.status, redirects };
+        }
+        const body = await readCapped(res);
+        if (body === null) return { ok: false, error: 'oversized', redirects };
+        const contentType = res.headers.get('content-type') ?? '';
+        if (isChallenge(res.status, contentType, body)) return { ok: false, error: 'blocked', status: res.status, redirects };
+        return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType, body };
+      }
     } catch (err) {
       const timedOut = err instanceof DOMException && (err.name === 'TimeoutError' || err.name === 'AbortError');
-      return { ok: false, error: timedOut ? 'timeout' : 'network' };
+      return { ok: false, error: timedOut ? 'timeout' : 'network', redirects };
     }
+  }
+
+  return async (url, options = {}) => {
+    const nowMs = deps.now().getTime();
+    // Expired entries go on every call, so a long-running process holds at most 5 minutes of results.
+    for (const [key, entry] of cache) if (nowMs - entry.at >= CACHE_MS) cache.delete(key);
+    for (const [host, until] of backedOffUntil) if (until <= nowMs) backedOffUntil.delete(host);
+    for (const [host, next] of nextAllowed) if (next <= nowMs) nextAllowed.delete(host);
+
+    const key = options.follow ? `${url} (resolve)` : url;
+    const hit = cache.get(key);
+    if (hit) return hit.result;
+    const result = await get(url, options);
+    if (result.ok || CACHED_ERRORS.includes(result.error)) cache.set(key, { at: deps.now().getTime(), result });
+    return result;
   };
+}
+
+/** For a 429 or 503 carrying `Retry-After` (seconds or an HTTP date): when the host may be asked again. */
+function retryAfter(res: Response, now: Date): number | undefined {
+  if (res.status !== 429 && res.status !== 503) return undefined;
+  const header = res.headers.get('retry-after');
+  if (header === null) return undefined;
+  const seconds = /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - now.getTime();
+  return Number.isNaN(seconds) ? undefined : now.getTime() + Math.max(seconds, 0);
 }
 
 /** The body as text, or null once it passes the cap (the rest is never read). */
