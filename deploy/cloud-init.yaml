@@ -1,0 +1,11 @@
+#cloud-config
+# Paste into Hetzner Cloud → Create Server → "Cloud config". Runs once on first boot (2–3 minutes).
+# Ubuntu's own Docker packages: works on 24.04 and 26.04 without Docker's install script.
+package_update: true
+packages: [docker.io, docker-compose-v2, ufw]
+runcmd:
+  - ufw allow OpenSSH
+  - ufw allow 80/tcp
+  - ufw allow 443/tcp
+  - ufw --force enable
+  - mkdir -p /opt/lastcall

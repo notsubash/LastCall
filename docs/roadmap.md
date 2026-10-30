@@ -18,13 +18,13 @@ Phases 2 and 3 then **widen** each stage: every checker and the full verdict eng
 
 | Decision | Result | Where |
 |---|---|---|
-| Stack and host | Node 22 + Hono (JSX, htmx, SSE) + SQLite + Vitest + Resend, one Railway service | [ADR-0002](decisions/0002-stack-and-hosting.md) |
+| Stack and host | Node 22 + Hono (JSX, htmx, SSE) + SQLite + Vitest + Resend, one Hetzner server (Docker Compose) | [ADR-0002](decisions/0002-stack-and-hosting.md) |
 | Build order | Tracer bullet first (above) | This file |
 | Process | Lean gates (below) | This file |
 | Restore rule | Restore evidence ≥ the tier that caused the hold | [ADR-0006](decisions/0006-restore-strength-matches-hold.md) |
 | Platform coverage (D2) | Maximise legitimate coverage; walled-host list only for sites with no signal. Scope set by the link-coverage review | [link-coverage review](research/link-coverage.md) |
 | Judge path | Demo-host-scoped auto-hold, pre-ticked on the sample post (D3). Manual "Restore now" (D11) | [phase 4](phases/phase-4-judge-ready.md) |
-| Domain | Two subdomains of `subash-pandey.com` (Vercel DNS → Railway). No purchase | ADR-0002 |
+| Domain | Two subdomains of `subash-pandey.com` (Vercel DNS → Hetzner). No purchase | ADR-0002 |
 | Build in public | Not pursued. The repo stays private | — |
 
 ## Calendar
@@ -34,7 +34,7 @@ Office hours run Tuesdays and Thursdays (☎).
 | Date | Day | Phase | Must happen |
 |---|---|---|---|
 | Oct 28 | Wed | 0 | Day-1 hold tests ✅. Decisions locked ✅. Link-coverage review ✅. Phase 0 implementation plan written. No code today. **You:** register the app client; pick the two subdomains |
-| Oct 29 | Thu | 0 | Scaffold, then OAuth on localhost HTTPS. Railway deploy on `APP_HOST`. Token pair stored encrypted. W0.4 cheap tests. W0.6 OAuth hold repeat. Resend domain verified. **G0** ☎ |
+| Oct 29 | Thu | 0 | Scaffold, then OAuth on localhost HTTPS. Hetzner deploy on `APP_HOST`. Token pair stored encrypted. W0.4 cheap tests. W0.6 OAuth hold repeat. Resend domain verified. **G0** ☎ |
 | Oct 30 | Fri | 1 | Schema v1, transport + ledger + guards, token owner core with the mock rotation server |
 | Oct 31 | Sat | 1 | Sync (account → channels + upcoming in one document), change detection, link extraction and normalisation |
 | Nov 1 | Sun | 1 | Minimal fetcher, Shopify feed checker, demo shop (one product, state from config), tier-1 verdict, timeline v1. US DST ends today: capture real slot data |
@@ -83,8 +83,8 @@ These are off the critical path and can fill gaps: emails (needed by G3), timeli
 
 | Track | When | What |
 |---|---|---|
-| **Accounts** | Oct 28–29 | Register the app client. Pick `APP_HOST` and `SHOP_HOST`. Add 2 CNAMEs in Vercel DNS once Railway gives the targets. Verify the Resend domain (3 records). Second free Buffer account for judge rehearsals |
-| **Hosting** | Oct 29 | Railway Hobby plan, paid through Dec 31. Uptime monitor (free tier of any provider) before G4 |
+| **Accounts** | Oct 28–29 | Register the app client. Pick `APP_HOST` and `SHOP_HOST`. Add 2 A records in Vercel DNS pointing at the Hetzner server IP. Verify the Resend domain (3 records). Second free Buffer account for judge rehearsals |
+| **Hosting** | Oct 30 | Hetzner Cloud, the smallest shared-vCPU server (about €4–6 a month, paid from prepaid credit) through Dec 31. Uptime monitor (free tier of any provider) before G4 |
 | **Buffer relations** | ☎ Oct 29, Nov 3, Nov 5, Nov 10, Nov 12 | Questions in [open-questions.md](open-questions.md). Ask for a rate-limit reset for judging before Nov 13 |
 | **Real users** (optional) | From G3 | One or two small Shopify shops, notify-only. Nice for the summary, never on the critical path |
 

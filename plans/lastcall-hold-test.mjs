@@ -10,11 +10,30 @@
 //   TEST_IMAGE   public image URL for the media-survival test (default: a small Wikimedia PNG). Set to "off" to skip.
 //   MEDIA_ONLY=1 run only the image test (about 8 requests instead of about 30).
 //   QUEUE_TEST=1 also test a queue-slot post. That post gets a REAL slot, so use only on a throwaway channel.
+// W0.4 flags. Each runs ONLY its own block (no default suite) so its cost is known. Set at most one.
+//   METADATA_TEST=1        9 requests. Bluesky post with a link in its text: read metadata, text-only hold,
+//                          read, restore, read, deep-compare metadata, delete. Needs a Bluesky CHANNEL_ID.
+//                          If the metadata read fails, or the post has no link card, it stops at 5
+//                          (account, channels, create, read, delete).
+//   METADATA_FIELDS        selection inside `metadata { ... }` (default below, verified against developers.buffer.com/reference.html, 2026-10-29).
+//   PAGE_SIZE_TEST=1       3 requests. posts(first: 100) and posts(first: 250) with status [scheduled].
+//   ALIAS_CHANNELS_TEST=1  2 requests. channels(input: {organizationId}) aliased with posts(first: 1) in one document.
+// Every response's RateLimit and RateLimit-Policy headers are printed (no extra requests).
 //
 // Every post it creates is dated 200+ days ahead and deleted at the end, even on failure.
 
+import { isDeepStrictEqual } from 'node:util';
+
 const KEY = process.env.BUFFER_API_KEY;
 if (!KEY) { console.error('Set BUFFER_API_KEY (Buffer → Settings → API).'); process.exit(1); }
+// W0.4 solo blocks: at most one, checked before any request.
+const SOLO = { METADATA_TEST: 'metadata', PAGE_SIZE_TEST: 'page', ALIAS_CHANNELS_TEST: 'alias' };
+const soloSet = Object.keys(SOLO).filter(k => process.env[k] === '1');
+if (soloSet.length > 1) { console.error(`Set only one of ${soloSet.join(', ')}.`); process.exit(1); }
+const solo = soloSet.length ? SOLO[soloSet[0]] : null;
+// Read shape verified against developers.buffer.com/reference.html, 2026-10-29:
+// BlueskyPostMetadata.linkAttachment: LinkAttachment (nullable) { url expandedUrl title text thumbnail }.
+const METADATA_FIELDS = process.env.METADATA_FIELDS ?? '__typename ... on BlueskyPostMetadata { linkAttachment { url expandedUrl title text thumbnail } }';
 // Must be direct (no redirect), public, HTTPS, and not block automated fetchers. Wikimedia answers bots with 400.
 const TEST_IMAGE = process.env.TEST_IMAGE ?? 'https://raw.githubusercontent.com/github/explore/main/topics/javascript/javascript.png';
 
@@ -35,6 +54,8 @@ async function gql(query, variables = {}) {
     headers: { authorization: `Bearer ${KEY}`, 'content-type': 'application/json' },
     body: JSON.stringify({ query, variables }),
   });
+  // Header values only; never the request's Authorization header or the key.
+  console.log(`  [request ${calls}] HTTP ${r.status}  RateLimit: ${r.headers.get('ratelimit')}  RateLimit-Policy: ${r.headers.get('ratelimit-policy')}`);
   const j = await r.json().catch(() => ({}));
   if (r.status === 429) throw new Error(`rate limited, retry-after ${r.headers.get('retry-after')}`);
   if (j.errors) throw new Error(JSON.stringify(j.errors));
@@ -57,6 +78,31 @@ let tagId = null;
 try {
   const { account } = await gql('{ account { organizations { id name } } }');
   const orgId = account.organizations[0].id;
+
+  // PAGE_SIZE_TEST=1: largest accepted `first` on posts. 3 requests (account + 2).
+  if (solo === 'page') {
+    console.log('PAGE_SIZE_TEST: planned 3 requests (account read + 2 posts queries).\n');
+    for (const first of [100, 250]) {
+      try {
+        const d = await gql(`query($o: OrganizationId!, $first: Int!) { posts(first: $first, input: { organizationId: $o, filter: { status: [scheduled] } }) { edges { node { id status } } pageInfo { hasNextPage } } }`, { o: orgId, first });
+        const statuses = [...new Set(d.posts.edges.map(e => e.node.status))].join(',');
+        check(`PAGE: posts(first: ${first}) accepted`, true, `edges.length=${d.posts.edges.length} hasNextPage=${d.posts.pageInfo.hasNextPage} statuses=${statuses || 'none'}`);
+      } catch (e) { check(`PAGE: posts(first: ${first}) accepted`, false, `error (verbatim): ${e.message}`); }
+    }
+  }
+
+  // ALIAS_CHANNELS_TEST=1: channels and posts aliased in one document. 2 requests (account + 1).
+  if (solo === 'alias') {
+    console.log('ALIAS_CHANNELS_TEST: planned 2 requests (account read + 1 aliased document).\n');
+    try {
+      const before = calls;
+      const d = await gql(`query($o: OrganizationId!) { ch: channels(input: { organizationId: $o }) { id service isDisconnected } p: posts(first: 1, input: { organizationId: $o }) { edges { node { id status } } pageInfo { hasNextPage } } }`, { o: orgId });
+      check('ALIAS: channels + posts(first: 1) in one document', Array.isArray(d.ch) && Array.isArray(d.p?.edges),
+        `http requests: ${calls - before}, channels=${d.ch?.length} posts edges=${d.p?.edges?.length} status=${d.p?.edges?.[0]?.node?.status ?? 'none'}`);
+    } catch (e) { check('ALIAS: channels + posts(first: 1) in one document', false, `error (verbatim): ${e.message}`); }
+  }
+
+  if (solo !== 'page' && solo !== 'alias') {
   const { channels } = await gql('query($o: OrganizationId!) { channels(input: { organizationId: $o }) { id name service isDisconnected } }', { o: orgId });
   const channel = channels.find(c => c.id === process.env.CHANNEL_ID) || channels.find(c => !c.isDisconnected);
   console.log(`org ${account.organizations[0].name}, channel ${channel.service}:${channel.name}\n`);
@@ -79,7 +125,38 @@ try {
   // MEDIA_ONLY=1 skips straight to the image test to save requests.
   const mediaOnly = process.env.MEDIA_ONLY === '1';
   let p, scheduledStatus = 'scheduled';
-  if (!mediaOnly) {
+
+  // METADATA_TEST=1: does a link card's metadata survive a text-only hold and restore? 9 requests:
+  // account, channels, create, read, hold, read, restore, read, delete.
+  if (solo === 'metadata') {
+    console.log('METADATA_TEST: planned 9 requests (account, channels, create, read, hold, read, restore, read, delete).\n');
+    if (!/bluesky/i.test(channel.service)) throw new Error(`METADATA_TEST needs a Bluesky channel, got ${channel.service}. Set CHANNEL_ID.`);
+    const readMeta = async id => (await gql(`query($id: PostId!) { post(input: { id: $id }) { id status dueAt text metadata { ${METADATA_FIELDS} } } }`, { id })).post;
+    const m = await create('Lastcall metadata test (safe to delete) https://example.com');
+    check('METADATA: create post with a link in its text', !!m.id, `status=${m.status} dueAt=${m.dueAt}`);
+    const m1 = await readMeta(m.id);
+    console.log(`metadata before: ${JSON.stringify(m1.metadata, null, 2)}`);
+    // No card reads as { __typename, linkAttachment: null }; two nulls would deep-equal into a false PASS.
+    const hasCard = m1.metadata?.linkAttachment != null;
+    check('METADATA: link card present before hold', hasCard, hasCard ? '' : `metadata=${JSON.stringify(m1.metadata)}`);
+    if (!hasCard) {
+      // Early stop (5 requests): no survival check runs or counts; `finally` deletes the post.
+      console.log(`metadata (m1): ${JSON.stringify(m1.metadata)}\nlink card missing: survival unproven, stopping before hold to save 4 requests`);
+    } else {
+    let r = await edit({ id: m.id, text: m1.text, saveToDraft: true }); // text from the read just above
+    const m2 = await readMeta(m.id);
+    check('METADATA: text-only hold makes it a draft', ok(r) && m2.status === 'draft', `${why(r)}status=${m2.status}`);
+    check('METADATA: draft keeps metadata', isDeepStrictEqual(m1.metadata, m2.metadata), `draft: ${JSON.stringify(m2.metadata)}`);
+    r = await edit({ id: m.id, text: m2.text, saveToDraft: false, mode: 'customScheduled', dueAt: original }); // text from the read just above
+    const m3 = await readMeta(m.id);
+    console.log(`metadata after:  ${JSON.stringify(m3.metadata, null, 2)}`);
+    check('METADATA: restore is scheduled at the original time', ok(r) && m3.status === m.status && m3.dueAt === m.dueAt, `${why(r)}status=${m3.status} dueAt=${m3.dueAt}`);
+    check('METADATA: metadata deep-equal before and after hold + restore', isDeepStrictEqual(m1.metadata, m3.metadata));
+    check('METADATA: text unchanged', m3.text === m1.text);
+    }
+  }
+
+  if (!solo && !mediaOnly) {
   // 1. Baseline
   p = await create('Lastcall hold test (safe to delete) https://example.com/products/test');
   check('create far-future scheduled post', !!p.id, `status=${p.status} dueAt=${p.dueAt}`);
@@ -125,7 +202,7 @@ try {
   }
 
   // 6. Does an edit that resends only text keep the post's image? (decides whether Lastcall must also resend assets)
-  const reach = TEST_IMAGE === 'off' ? null : await imageReachable(TEST_IMAGE);
+  const reach = solo || TEST_IMAGE === 'off' ? null : await imageReachable(TEST_IMAGE);
   if (reach && !reach.ok) check('test image reachable (local check, no API cost)', false, `${reach.detail}. Set TEST_IMAGE to a direct public image URL.`);
   if (reach?.ok) {
     try {
@@ -146,7 +223,7 @@ try {
   }
 
   // 7. Batch: two aliased edits in one HTTP request
-  if (!mediaOnly) {
+  if (!solo && !mediaOnly) {
   const p2 = await create('Lastcall batch test (safe to delete)');
   const before = calls;
   const b = await gql(`mutation($a: EditPostInput!, $b: EditPostInput!) { a: editPost(input: $a) { ${RESULT} } b: editPost(input: $b) { ${RESULT} } }`,
@@ -156,7 +233,7 @@ try {
   }
 
   // 8. Optional: queue-slot post
-  if (process.env.QUEUE_TEST === '1') {
+  if (!solo && process.env.QUEUE_TEST === '1') {
     const d = await gql(`mutation($input: CreatePostInput!) { createPost(input: $input) { ${RESULT} } }`,
       { input: { channelId: channel.id, text: 'Lastcall queue test (safe to delete)', schedulingType: 'automatic', mode: 'addToQueue', ...(baseAssets && { assets: baseAssets }) } });
     const qp = d.createPost.post;
@@ -167,6 +244,7 @@ try {
     const back = await readPost(qp.id);
     check('queue post: hold + restore keeps slot time', back.dueAt === qp.dueAt, `shareMode before=${qp.shareMode} after=${back.shareMode}`);
   }
+  } // end of channel-based blocks
 } catch (e) {
   check('run', false, e.message.slice(0, 400));
 } finally {

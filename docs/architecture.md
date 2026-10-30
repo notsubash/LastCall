@@ -1,6 +1,6 @@
 # Lastcall architecture
 
-Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](decisions/0002-stack-and-hosting.md): one Node 22 process on Railway running Hono, SQLite through better-sqlite3, an in-process scheduler, server-rendered JSX with htmx and SSE. Domain terms are in [GLOSSARY.md](../GLOSSARY.md).
+Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](decisions/0002-stack-and-hosting.md): one Node 22 process on Hetzner running Hono, SQLite through better-sqlite3, an in-process scheduler, server-rendered JSX with htmx and SSE. Domain terms are in [GLOSSARY.md](../GLOSSARY.md).
 
 ## Principles
 
@@ -15,12 +15,12 @@ Status: **accepted for the contest build**, 2026-10-28. The stack is [ADR-0002](
 ## Process shape
 
 ```
-                 ┌──────────────────────── one Node process (Railway) ────────────────────────┐
+                 ┌──────────────────────── one Node process (Hetzner) ────────────────────────┐
  browser ──HTTPS─►  Hono app ── Host = APP_HOST ──► web routes (JSX pages, htmx fragments, SSE)   │
  fetcher ──HTTPS─►           └─ Host = SHOP_HOST ─► demo shop routes                             │
                  │  scheduler (tick every 30 s) ─► sync jobs · check jobs · pre-flight · reconciler │
                  │  event bus (in-process) ─► SSE streams, demo-toggle → immediate check          │
-                 │  SQLite (WAL mode) on the Railway volume                                       │
+                 │  SQLite (WAL mode) on the Docker volume                                       │
                  └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -57,14 +57,14 @@ src/
   demo/                      demo shop routes, items, toggles, hourly reset
   db/                        connection, migrations runner, repositories (userId-first)
   config.ts                  env schema, shortener list, tracking params, marketplace hosts, cadences
-  server.ts                  boots HTTPS (local) or HTTP (Railway terminates TLS), mounts both hosts, starts the scheduler
+  server.ts                  boots HTTPS (local) or HTTP (Caddy terminates TLS), mounts both hosts, starts the scheduler
 migrations/                  NNN-name.sql
 test/
   fixtures/buffer/           recorded GraphQL responses (tokens and personal data removed)
   fixtures/checkers/<src>/   saved real responses (from plans/probe and new captures)
   support/                   mockBuffer, mockTokenServer (real rotation semantics), fakeClock, fixtureHttpServer, memoryMailer
 harness/                     corpus.json, run.ts, reports/
-scripts/                     certs.sh, e2e-real.ts (real API: asks first, prints its request count)
+scripts/                     certs.sh, oauth-hold-test.ts, e2e-real.ts (real API: asks first, prints its request count)
 ```
 
 ## Deep modules (small interface, most of the behaviour)
@@ -83,6 +83,8 @@ Tests go through these interfaces. Swap the adapter at the seam (mock Buffer, mo
 ## Data model
 
 Every table except the shared ones (`links`, `evidence`, `verdicts`, `domain_state`, `demo_items`) has `user_id`.
+
+This is the **target** model. Migrations add tables and columns only in the phase that needs them. `001-init.sql` (phase 0) has `users`, `grants` (without the lease and refresh-counter columns) and `buffer_requests`, which stores the raw `ratelimit` and `ratelimit_policy` header strings until the governor parses them. Ledger status `0` means a network failure or timeout: sent, outcome unknown.
 
 | Table | Key fields | Notes |
 |---|---|---|

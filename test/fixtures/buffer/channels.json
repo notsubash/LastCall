@@ -1,0 +1,11 @@
+{
+  "data": {
+    "o0": [
+      { "id": "chan_fake_0001", "name": "fake.bsky.social", "service": "bluesky", "isDisconnected": false },
+      { "id": "chan_fake_0002", "name": "fake@mastodon.example", "service": "mastodon", "isDisconnected": true }
+    ],
+    "o1": [
+      { "id": "chan_fake_0003", "name": "fake-two.bsky.social", "service": "bluesky", "isDisconnected": false }
+    ]
+  }
+}

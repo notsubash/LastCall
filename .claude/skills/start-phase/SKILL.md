@@ -20,7 +20,8 @@ The phase spec says **what** done means. This skill produces the plan that says 
    - **Global Constraints** must copy the `CLAUDE.md` non-negotiables that apply to this phase, verbatim.
    - Each task names the `P<N>-<nn>` criteria it satisfies. Every mandatory criterion must be covered by at least one task.
    - Real-API tasks state their Buffer request cost and require the user's go-ahead.
-7. **Branch:** propose `phase-<N>-<slug>` (for example `phase-1-tracer`). Create it only when the user agrees.
+   - The plan's last task is **Phase close**: the bloat review and code review from `CLAUDE.md` → "Ending a phase", then the gate.
+7. **Branch:** always create `phase-<N>-<slug>` (for example `phase-1-tracer`) from an up-to-date `main` (the previous phase merged), with `git switch -c`. The user has given standing approval for this. Never do phase work on `main`.
 8. **Update** the `Current phase:` line in `CLAUDE.md`.
 9. **Hand off** with the execution choice from writing-plans (subagent-driven or native).
 

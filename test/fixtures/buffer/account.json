@@ -1,0 +1,12 @@
+{
+  "data": {
+    "account": {
+      "id": "acct_fake_0001",
+      "email": "user@example.com",
+      "organizations": [
+        { "id": "org_fake_0001", "name": "Fake Org One" },
+        { "id": "org_fake_0002", "name": "Fake Org Two" }
+      ]
+    }
+  }
+}

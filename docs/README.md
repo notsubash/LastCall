@@ -1,5 +1,7 @@
 # Lastcall docs
 
+To run, test or develop the app, start with the [root README](../README.md): setup, commands and the real-API scripts.
+
 | Doc | Purpose |
 |---|---|
 | [../plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREMENTS.md) | **The spec** (source of truth) |
