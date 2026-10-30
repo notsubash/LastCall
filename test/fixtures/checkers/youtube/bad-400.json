@@ -1,0 +1,9 @@
+{
+  "source": "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daaaaaaaaaaa&format=json",
+  "capturedAt": "2026-10-30T13:33:30.887Z",
+  "status": 400,
+  "finalUrl": "https://www.youtube.com/oembed?url=https%3A%2F%2Fwww.youtube.com%2Fwatch%3Fv%3Daaaaaaaaaaa&format=json",
+  "redirects": [],
+  "contentType": "application/json; charset=UTF-8",
+  "body": "Bad Request"
+}
