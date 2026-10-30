@@ -1,0 +1,6 @@
+{
+  "source": "https://allbirds.com/products/womens-allbirds-flip-flop-dusty-pink.js",
+  "capturedAt": "2026-10-30T07:24:16.464Z",
+  "status": 200,
+  "body": "{\"id\":7340901859408,\"handle\":\"womens-allbirds-flip-flop-dusty-pink\",\"available\":true,\"variants\":[{\"id\":42146889039952,\"available\":false},{\"id\":42146889072720,\"available\":false},{\"id\":42146889105488,\"available\":false},{\"id\":42146889138256,\"available\":false},{\"id\":42146889171024,\"available\":false},{\"id\":42146889203792,\"available\":true},{\"id\":42146889236560,\"available\":false}]}"
+}

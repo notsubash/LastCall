@@ -1,0 +1,6 @@
+{
+  "source": "https://allbirds.com/products/womens-tree-dasher-relay-blizzard-hazy-cobalt.js",
+  "capturedAt": "2026-10-30T07:24:29.092Z",
+  "status": 200,
+  "body": "{\"id\":6858599596112,\"handle\":\"womens-tree-dasher-relay-blizzard-hazy-cobalt\",\"available\":false,\"variants\":[{\"id\":40234510123088,\"available\":false},{\"id\":40234510155856,\"available\":false},{\"id\":40234510188624,\"available\":false},{\"id\":40234510221392,\"available\":false},{\"id\":40234510254160,\"available\":false},{\"id\":40234510286928,\"available\":false},{\"id\":40234510319696,\"available\":false},{\"id\":40234510352464,\"available\":false},{\"id\":40234510385232,\"available\":false},{\"id\":40234510418000,\"available\":false},{\"id\":40234510450768,\"available\":false},{\"id\":40234510483536,\"available\":false},{\"id\":40234510516304,\"available\":false}]}"
+}
