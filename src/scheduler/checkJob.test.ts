@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
-import { latestVerdict, usersLinkedTo } from '../db/checks';
+import { latestVerdict } from '../db/checks';
 import type { FetchResult } from '../fetcher/fetcher';
 import type { CheckerId } from '../core/url/links';
-import { checkDueLinks, checkLink, type CheckDeps } from './checkJob';
+import { checkDueLinks, checkLink, nextCheckDelayMs, type CheckDeps } from './checkJob';
+import { listTimeline } from '../db/queue';
+import type { VerdictValue } from '../core/verdict/decide';
 
 const MINUTE = 60_000;
 const SHOP = 'https://shop.example';
@@ -137,7 +139,6 @@ describe('link checks', () => {
       pages.set(TEE_FEED, fixture('sold-out'));
       await checkLink(deps, link(TEE));
 
-      expect(usersLinkedTo(db, TEE)).toEqual([alice, bob]);
       expect(kinds(alice)).toEqual(['check']);
       expect(kinds(bob)).toEqual(['check']);
     });
@@ -267,6 +268,112 @@ describe('link checks', () => {
 
     it('due shortener links are checked', async () => {
       expect(await checkDueLinks(deps)).toBe(1);
+    });
+  });
+
+  describe('cadence, pre-flight, cost cap and heads-up', () => {
+    const setDue = (userId: number, postId: string, dueAt: Date) =>
+      db.prepare('UPDATE posts SET due_at = ? WHERE user_id = ? AND id = ?').run(dueAt.toISOString(), userId, postId);
+    const minutesFromStart = (start: Date) => (at: Date) => (at.getTime() - start.getTime()) / MINUTE;
+
+    it('P2-08 pre-flight: a post due in 18 minutes is checked at t+0, +5, +10, +15, with 0 Buffer requests', async () => {
+      const start = clock;
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      setDue(alice, 'p1', new Date(start.getTime() + 18 * MINUTE));
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const checkedAt: Date[] = [];
+      for (let minute = 0; minute <= 18; minute++) {
+        clock = new Date(start.getTime() + minute * MINUTE);
+        if ((await checkDueLinks(deps)) > 0) checkedAt.push(clock);
+      }
+      expect(checkedAt.map(minutesFromStart(start))).toEqual([0, 5, 10, 15]);
+      expect(ledger()).toBe(0);
+    });
+
+    it('§8.5-10 / P2-09 two users with the same match key → one fetch, both see the verdict', async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      addPost(bob, 'p9', [TEE]);
+      pages.set(TEE_FEED, fixture('sold-out'));
+
+      expect(await checkDueLinks(deps)).toBe(1);
+      expect(fetched).toEqual([TEE_FEED]);
+      expect(listTimeline(db, alice)[0]!.linkVerdicts).toEqual(['stale']);
+      expect(listTimeline(db, bob)[0]!.linkVerdicts).toEqual(['stale']);
+    });
+
+    it('P2-14 the 2,001st check for a user in a day is skipped, with one operator warning', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const seed = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'seed')");
+      db.transaction(() => {
+        for (let i = 0; i < 2000; i++) seed.run(alice, clock.toISOString());
+      })();
+
+      expect(await checkDueLinks(deps)).toBe(0);
+      expect(fetched).toEqual([]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]![0]).toBe(`Check cap reached for user ${alice}`);
+
+      clock = new Date(clock.getTime() + 2 * 60 * MINUTE);
+      db.prepare('UPDATE links SET next_check_at = ?').run(clock.toISOString());
+      expect(await checkDueLinks(deps)).toBe(0);
+      expect(warn).toHaveBeenCalledOnce();
+
+      clock = new Date('2026-10-31T00:01:00Z');
+      expect(await checkDueLinks(deps)).toBe(1);
+      warn.mockRestore();
+    });
+
+    it('a link shared with a user under the cap is still checked, and logged only for that user', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      addPost(bob, 'p9', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const seed = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'seed')");
+      db.transaction(() => {
+        for (let i = 0; i < 2000; i++) seed.run(alice, clock.toISOString());
+      })();
+
+      expect(await checkDueLinks(deps)).toBe(1);
+      expect(kinds(bob)).toEqual(['check']);
+      expect(listActivity(db, alice, 5).every((row) => row.message === 'seed')).toBe(true);
+      vi.restoreAllMocks();
+    });
+
+    it("rule 8 heads-up: two Can't checks in a row on a post due in 90 minutes → one notification", async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      setDue(alice, 'p1', new Date(clock.getTime() + 90 * MINUTE));
+      pages.set(TEE_FEED, { ok: false, error: 'timeout', redirects: [] });
+      const headsUps = () => db.prepare("SELECT user_id, dedupe_key FROM notifications WHERE event = 'heads_up'").all();
+
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toEqual([]);
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toEqual([{ user_id: alice, dedupe_key: `heads-up:${alice}:p1` }]);
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toHaveLength(1);
+    });
+  });
+
+  describe('nextCheckDelayMs', () => {
+    const NOW = new Date('2026-10-30T12:00:00Z');
+    const dueIn = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE);
+    it.each<[string, VerdictValue, Date | undefined, number]>([
+      ['no queued due time', 'fresh', undefined, 15],
+      ['due in 18 minutes (pre-flight)', 'fresh', dueIn(18), 5],
+      ['due in 20 minutes (pre-flight edge)', 'fresh', dueIn(20), 5],
+      ['due in 30 minutes: wake when the window opens', 'fresh', dueIn(30), 10],
+      ['due in 22 minutes: at least 5 minutes', 'fresh', dueIn(22), 5],
+      ['due in 2 hours', 'fresh', dueIn(120), 15],
+      ['checking: the confirmation check', 'checking', undefined, 10],
+    ])('%s', (_name, verdict, soonest, minutes) => {
+      expect(nextCheckDelayMs(verdict, soonest, NOW)).toBe(minutes * MINUTE);
     });
   });
 

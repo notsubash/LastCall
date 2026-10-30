@@ -2,34 +2,86 @@ import type { Database } from 'better-sqlite3';
 import { gatherEvidence } from '../checkers/gather';
 import type { Evidence } from '../core/evidence';
 import { route } from '../core/url/links';
-import { decide, type Verdict, type VerdictValue } from '../core/verdict/decide';
+import { CHECK_EVERY_MINUTES, CHECKS_PER_USER_PER_DAY } from '../config';
+import { decide, headsUpDue, type Verdict, type VerdictValue } from '../core/verdict/decide';
 import { logActivity } from '../db/activity';
-import { dueLinks, latestVerdict, linkResolution, saveCheck, saveResolution, usersLinkedTo, type DueLink } from '../db/checks';
+import {
+  checksToday,
+  dueLinks,
+  latestVerdict,
+  linkResolution,
+  queuedPostsWithLink,
+  saveCheck,
+  saveResolution,
+  type DueLink,
+} from '../db/checks';
 import type { FetchOptions, FetchResult } from '../fetcher/fetcher';
 
-// The check job (W1.7): evidence from the link's checker, the verdict from `decide`, both stored. 0 Buffer requests.
+// The check job (W1.7, W2.4): evidence from the link's checker, the verdict from `decide`, both stored, and the next
+// check scheduled. 0 Buffer requests.
 
 export type CheckDeps = { db: Database; fetchPage: (url: string, options?: FetchOptions) => Promise<FetchResult>; now: () => Date };
 
-const RECHECK_MS = 15 * 60_000;
+const MINUTE_MS = 60_000;
+const RECHECK_MS = CHECK_EVERY_MINUTES * MINUTE_MS;
+const PREFLIGHT_WINDOW_MS = 20 * MINUTE_MS;
+const PREFLIGHT_MS = 5 * MINUTE_MS;
+const CONFIRM_MS = 10 * MINUTE_MS;
 const LINKS_PER_CALL = 20;
 const RESOLUTION_MS = 24 * 60 * 60_000;
 const LABEL: Record<VerdictValue, string> = { fresh: 'Fresh', stale: 'Stale', cant_check: "Can't check", checking: 'Checking' };
 
-export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict> {
+/** Per database: users already warned about today's cap, as `<userId>:<UTC day>`. */
+const warnedAtCap = new WeakMap<Database, Set<string>>();
+
+/**
+ * When to check a link again: every 5 minutes while a post carrying it is due within 20 minutes (pre-flight,
+ * FR-D4), in 10 minutes to confirm a tier-3 sighting, otherwise every 15 minutes, waking early when a post enters
+ * the pre-flight window.
+ */
+export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date): number {
+  const dueIn = soonestDueAt ? soonestDueAt.getTime() - now.getTime() : Infinity;
+  if (dueIn <= PREFLIGHT_WINDOW_MS) return PREFLIGHT_MS;
+  if (verdict === 'checking') return CONFIRM_MS;
+  return Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS));
+}
+
+/** Checks one link, or returns undefined without fetching when every user on it has hit today's check cap. */
+export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict | undefined> {
   const { db } = deps;
+  const posts = queuedPostsWithLink(db, link.matchKey);
+  const users = [...new Set(posts.map((p) => p.userId))].filter((userId) => !atCap(db, userId, deps.now()));
+  if (users.length === 0 && posts.length > 0) {
+    db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(nextUtcMidnight(deps.now()), link.matchKey);
+    return undefined;
+  }
+
   const evidence = link.checkerId === 'shortener' ? await shortenedEvidence(deps, link) : await gatherEvidence(deps, link.displayUrl);
   const now = deps.now();
   const verdict = decide(evidence, latestVerdict(db, link.matchKey), now);
   const { changed, previous } = saveCheck(db, link.matchKey, evidence, verdict, now);
+  const soonest = posts
+    .map((p) => p.dueAt)
+    .filter((dueAt): dueAt is Date => dueAt !== null && dueAt > now)
+    .sort((a, b) => a.getTime() - b.getTime())[0];
   db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(
-    new Date(now.getTime() + RECHECK_MS).toISOString(),
+    new Date(now.getTime() + nextCheckDelayMs(verdict.verdict, soonest, now)).toISOString(),
     link.matchKey,
   );
 
+  // Rule 8: one heads-up per post, sent in phase 3.
+  const headsUp = db.prepare(
+    "INSERT OR IGNORE INTO notifications (user_id, event, dedupe_key, created_at) VALUES (?, 'heads_up', ?, ?)",
+  );
+  for (const post of posts) {
+    if (post.dueAt && headsUpDue(previous?.verdict, verdict.verdict, post.dueAt, now)) {
+      headsUp.run(post.userId, `heads-up:${post.userId}:${post.postId}`, now.toISOString());
+    }
+  }
+
   const host = hostOf(link.displayUrl);
   const refs = { matchKey: link.matchKey };
-  for (const userId of usersLinkedTo(db, link.matchKey)) {
+  for (const userId of users) {
     logActivity(db, userId, 'check', `Checked ${host}: ${LABEL[verdict.verdict]} (${verdict.reason})`, refs, now);
     if (changed && previous) {
       const message = `${host} changed from ${LABEL[previous.verdict]} to ${LABEL[verdict.verdict]} (${verdict.reason})`;
@@ -51,8 +103,7 @@ export async function checkDueLinks(deps: CheckDeps): Promise<number> {
   }
   for (const link of links) {
     try {
-      await checkLink(deps, link);
-      checked++;
+      if (await checkLink(deps, link)) checked++;
     } catch (err) {
       console.error(`Link check failed: ${errorName(err)}`);
     }
@@ -85,6 +136,25 @@ async function shortenedEvidence(deps: CheckDeps, link: DueLink): Promise<Eviden
   const target = resolution.chain[resolution.chain.length - 1]!;
   if (route(target) === 'shortener') return [chainEvidence('shortener did not resolve')];
   return [...(await gatherEvidence(deps, target)), chainEvidence(resolution.chain.join(' → '))];
+}
+
+/** True at the cap; warns the operator once per user per UTC day. */
+function atCap(db: Database, userId: number, now: Date): boolean {
+  if (checksToday(db, userId, now) < CHECKS_PER_USER_PER_DAY) return false;
+  const key = `${userId}:${now.toISOString().slice(0, 10)}`;
+  const warned = warnedAtCap.get(db) ?? new Set<string>();
+  warnedAtCap.set(db, warned);
+  if (!warned.has(key)) {
+    warned.add(key);
+    console.warn(`Check cap reached for user ${userId}`);
+  }
+  return true;
+}
+
+function nextUtcMidnight(now: Date): string {
+  const next = new Date(now);
+  next.setUTCHours(24, 0, 0, 0);
+  return next.toISOString();
 }
 
 function hostOf(url: string): string {

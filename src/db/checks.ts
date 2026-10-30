@@ -115,13 +115,22 @@ export function saveResolution(db: Database, matchKey: string, chain: string[], 
   );
 }
 
-/** Users with a post still in the queue that carries this link. */
-export function usersLinkedTo(db: Database, matchKey: string): number[] {
+/** Queued posts that carry this link, with their due time. */
+export function queuedPostsWithLink(db: Database, matchKey: string): { userId: number; postId: string; dueAt: Date | null }[] {
   const rows = db
     .prepare(
-      `SELECT DISTINCT pl.user_id FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
-       WHERE pl.match_key = ? AND p.left_queue_at IS NULL ORDER BY pl.user_id`,
+      `SELECT p.user_id, p.id, p.due_at FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+       WHERE pl.match_key = ? AND p.left_queue_at IS NULL ORDER BY p.user_id, p.id`,
     )
-    .all(matchKey) as { user_id: number }[];
-  return rows.map((row) => row.user_id);
+    .all(matchKey) as { user_id: number; id: string; due_at: string | null }[];
+  return rows.map((row) => ({ userId: row.user_id, postId: row.id, dueAt: row.due_at ? new Date(row.due_at) : null }));
+}
+
+/** The user's `check` activity rows since UTC midnight: one per check of a link on their posts. */
+export function checksToday(db: Database, userId: number, now: Date): number {
+  const midnight = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+  const row = db.prepare("SELECT count(*) AS n FROM activity_log WHERE user_id = ? AND kind = 'check' AND at >= ?").get(userId, midnight) as {
+    n: number;
+  };
+  return row.n;
 }
