@@ -92,7 +92,7 @@ Internet ──443──► caddy (automatic HTTPS) ──► app :8080 (node --
 |---|---|
 | `Dockerfile` | Two-stage Node 22 image. Compilers stay in the build stage. `.dockerignore` keeps `.env`, certificates and the database out |
 | `compose.yaml` | The `app` and `caddy` services and the volumes. Reads `/opt/lastcall/.env` on the server |
-| `Caddyfile` | `{$APP_HOST}` → `app:8080`. Caddy issues and renews the Let's Encrypt certificate |
+| `Caddyfile` | `{$APP_HOST}` and `{$SHOP_HOST}` → `app:8080`. Caddy issues and renews the Let's Encrypt certificates |
 | `deploy/cloud-init.yaml` | First-boot setup: Docker, and a firewall allowing only 22, 80 and 443 |
 | `scripts/deploy.sh` | Ships committed `HEAD` over `ssh` and runs `docker compose up -d --build` |
 
@@ -122,7 +122,7 @@ Check it from Git Bash:
 ssh root@<ip> docker --version     # type "yes" to the fingerprint question the first time
 ```
 
-**3. DNS.** Vercel → Domains → `subash-pandey.com` → DNS records → **Add**: type `A`, name `lastcall`, value `<ip>`. That makes `APP_HOST` = `lastcall.subash-pandey.com`. Check it with `nslookup lastcall.subash-pandey.com` (it can take a few minutes).
+**3. DNS.** Vercel → Domains → `subash-pandey.com` → DNS records → **Add**: type `A`, name `lastcall`, value `<ip>`. That makes `APP_HOST` = `lastcall.subash-pandey.com`. Check it with `nslookup lastcall.subash-pandey.com` (it can take a few minutes). Add a second `A` record, name `lastcall-shop`, value `<ip>`, for the demo shop: that makes `SHOP_HOST` = `lastcall-shop.subash-pandey.com`.
 
 **4. Secrets.** Create `.env.production` in the repo root. It's gitignored, and it never enters the image. Use **new** keys, so a leaked local `.env` can't decrypt production tokens:
 
@@ -131,6 +131,8 @@ cat > .env.production <<EOF
 BUFFER_CLIENT_ID=<same as local>
 BUFFER_CLIENT_SECRET=<same as local>
 APP_HOST=lastcall.subash-pandey.com
+SHOP_HOST=lastcall-shop.subash-pandey.com
+OPERATOR_BUFFER_ACCOUNT_ID=<your Buffer account ID, optional>
 APP_BASE_URL=https://lastcall.subash-pandey.com
 REDIRECT_URI=https://lastcall.subash-pandey.com/auth/callback
 TOKEN_ENC_KEY=$(openssl rand -base64 32)

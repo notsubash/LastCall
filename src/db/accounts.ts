@@ -53,9 +53,12 @@ export function getGrantForUser(
   return row && { id: row.id, version: row.version, expiresAt: new Date(row.expires_at), status: row.status };
 }
 
-export function getUser(db: Database, userId: number): { id: number; email: string; sessionEpoch: number } | undefined {
-  const row = db.prepare('SELECT id, email, session_epoch FROM users WHERE id = ?').get(userId) as
-    | { id: number; email: string; session_epoch: number }
+export function getUser(
+  db: Database,
+  userId: number,
+): { id: number; email: string; sessionEpoch: number; bufferAccountId: string } | undefined {
+  const row = db.prepare('SELECT id, email, session_epoch, buffer_account_id FROM users WHERE id = ?').get(userId) as
+    | { id: number; email: string; session_epoch: number; buffer_account_id: string }
     | undefined;
-  return row && { id: row.id, email: row.email, sessionEpoch: row.session_epoch };
+  return row && { id: row.id, email: row.email, sessionEpoch: row.session_epoch, bufferAccountId: row.buffer_account_id };
 }

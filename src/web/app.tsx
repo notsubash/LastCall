@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
 import { Hono } from 'hono';
-import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from 'hono/cookie';
+import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
@@ -9,9 +9,12 @@ import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { ACCOUNT, channelsDocument } from '../buffer/documents';
 import { BufferError, request, SignInAgainError } from '../buffer/gateway';
-import { attachGrant, deleteGrant, getGrantForUser, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { saveOrganizations } from '../db/queue';
+import { createShopApp } from '../demo/shop';
+import type { FetchResult } from '../fetcher/fetcher';
 import { syncUser } from '../sync/sync';
+import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
   AccountPage,
@@ -22,6 +25,7 @@ import {
   type Channel,
   type Organization,
 } from './pages';
+import { readSession, SESSION_COOKIE } from './session';
 
 export type AppDeps = {
   config: Config;
@@ -30,11 +34,12 @@ export type AppDeps = {
   now: () => Date;
   tokens: TokenOwner;
   sleep: (ms: number) => Promise<void>;
+  /** The polite fetcher, for the operator's "Check now". */
+  fetchPage: (url: string) => Promise<FetchResult>;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
-const SESSION_COOKIE = 'lc_session';
 const SESSION_MAX_AGE = 2_592_000; // 30 days
 const PAGE_CACHE_TTL_MS = 5 * 60_000;
 
@@ -64,6 +69,13 @@ function sameString(a: string, b: string): boolean {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  // The demo shop answers on its own host, and only there; nothing else is served on it.
+  const shop = createShopApp({ db: deps.db, now: deps.now });
+  app.use('*', async (c, next) => {
+    const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
+    if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
+    await next();
+  });
   const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
   /** Account page data per grant ID, so reloads within the TTL cost no Buffer requests. Only successes are cached. */
   const pageCache = new Map<number, { email: string; organizations: Organization[]; at: number }>();
@@ -72,14 +84,11 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
 
   app.get('/', async (c) => {
-    const { config, db, now } = deps;
+    const { now } = deps;
 
-    // A valid signature, a live epoch and an attached grant, or the signed-out view. No Buffer request.
-    const session = await getSignedCookie(c, config.sessionSecret, SESSION_COOKIE);
-    const match = typeof session === 'string' ? /^(\d+)\.(\d+)$/.exec(session) : null;
-    const user = match ? getUser(db, Number(match[1])) : undefined;
-    const grant = user && user.sessionEpoch === Number(match![2]) ? getGrantForUser(db, user.id) : undefined;
-    if (!user || !grant) return c.html(<SignedOutPage />);
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user, grant } = session;
 
     // The cache is consulted only for a live, active grant: an expired one still shows "Sign in again".
     const at = now().getTime();
@@ -115,6 +124,8 @@ export function createApp(deps: AppDeps): Hono {
       throw err;
     }
   });
+
+  app.route('/operator', createOperatorApp(deps));
 
   app.get('/auth/login', (c) => {
     const { config } = deps;

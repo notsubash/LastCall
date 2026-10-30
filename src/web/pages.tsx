@@ -6,7 +6,7 @@ export type Organization = { id: string; name: string; channels: Channel[] };
 const STYLE = `body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #222; background: #fff; }
 footer { margin-top: 3rem; font-size: 0.875rem; color: #666; }`;
 
-function Layout({ title, children }: { title: string; children?: Child }) {
+export function Layout({ title, children }: { title: string; children?: Child }) {
   return (
     <html lang="en">
       <head>

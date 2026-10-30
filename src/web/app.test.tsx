@@ -36,6 +36,8 @@ const config: Config = {
   sessionSecret: 'session-secret-for-tests-0123456789abcdef',
   tokenKey: Buffer.alloc(32, 7),
   databasePath: ':memory:',
+  shopHost: 'shop.example.com',
+  operatorAccountId: undefined,
 };
 const now = new Date('2026-10-29T12:00:00Z');
 const BASE = 'https://localhost:3443';
@@ -44,7 +46,7 @@ const BASE = 'https://localhost:3443';
 function appDeps(db: Database, fetch: typeof globalThis.fetch, clock: () => Date): AppDeps {
   const sleep = async () => {};
   const tokens = createTokenOwner({ db, fetch, now: clock, tokenKey: config.tokenKey, config, sleep, ownerId: 'test-owner' });
-  return { config, db, fetch, now: clock, tokens, sleep };
+  return { config, db, fetch, now: clock, tokens, sleep, fetchPage: async () => ({ ok: false, error: 'network' }) };
 }
 
 /** The cookies a browser would hold: applies each Set-Cookie (Max-Age=0 deletes). Paths are ignored; every cookie here is sent to /auth/*. */

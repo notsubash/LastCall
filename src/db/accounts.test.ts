@@ -59,7 +59,7 @@ describe('grant store', () => {
     expect(userB).toBe(userA);
     expect(db.prepare('SELECT count(*) AS n FROM users').get()).toEqual({ n: 1 });
     expect(db.prepare('SELECT id FROM grants').all()).toEqual([{ id: second }]);
-    expect(getUser(db, userA)).toEqual({ id: userA, email: 'new@example.com', sessionEpoch: 0 });
+    expect(getUser(db, userA)).toEqual({ id: userA, email: 'new@example.com', sessionEpoch: 0, bufferAccountId: 'acct_1' });
     expect(getGrantForUser(db, userA)).toEqual({
       id: second,
       version: 1,

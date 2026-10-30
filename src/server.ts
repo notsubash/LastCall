@@ -19,7 +19,10 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 // One token owner per process; the owner ID names this process in a grant's refresh lease.
 const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
 
-const app = createApp({ config, db, fetch, now, tokens, sleep });
+// Link checks fetch the linked sites only, never Buffer.
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: `Lastcall/1.0 (+${config.appBaseUrl}/about-checker)` });
+
+const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage });
 
 // Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')
@@ -35,9 +38,6 @@ const tls = config.appBaseUrl.startsWith('https://localhost')
 serve({ fetch: app.fetch, port: config.port, ...tls }, (info) => {
   console.log(`Lastcall listening on port ${info.port}`);
 });
-
-// Link checks fetch the linked sites only, never Buffer.
-const fetchPage = createFetcher({ fetch, now, sleep, userAgent: `Lastcall/1.0 (+${config.appBaseUrl}/about-checker)` });
 
 // Scheduled syncs, link checks and housekeeping, in this process only (there is exactly one app container).
 startScheduler({

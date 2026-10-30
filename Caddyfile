@@ -1,4 +1,9 @@
-# Caddy gets and renews the Let's Encrypt certificate for APP_HOST by itself.
+# Caddy gets and renews the Let's Encrypt certificates for APP_HOST and SHOP_HOST by itself.
 {$APP_HOST} {
+	reverse_proxy app:8080
+}
+
+# The demo shop: the same app, which dispatches on the Host header.
+{$SHOP_HOST} {
 	reverse_proxy app:8080
 }
