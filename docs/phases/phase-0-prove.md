@@ -90,17 +90,33 @@ Ask the open questions in [open-questions.md](../open-questions.md), highest pri
 
 _Add one dated line of evidence per mandatory criterion here._
 
-**Status 2026-10-29: code complete, manual steps open.** Branch `phase-0-prove`: 94 tests, typecheck clean, one commit per task. The `safety-reviewer` and a whole-branch review ran, and every Important finding is fixed.
-- **P0-03:** OPEN.
-  - Done: tracked files contain no `.env`, `certs/` or DB files, and `.gitignore` covers them.
-  - Still to do: the client ID isn't recorded in open-questions.md yet. The `git log -p --all | grep -c <first 8 chars of the secret>` → 0 check needs you, since agents can't read `.env`.
-- **P0-04:** PARTIAL.
-  - Unit evidence is in: state, PKCE and sealing tests, wrong state → 400 with 0 rows, the sealed row has `version = 1` and `expires_at = now + expires_in − 60 s` (`src/db/accounts.test.ts`, `src/web/app.test.tsx`).
-  - Open: the deployed sign-in, the consent-screen check and the DB inspection (plan Tasks 7 and 10).
-- **P0-05:** OPEN. `scripts/oauth-hold-test.ts` is written and fake-tested (7 requests). The real run is plan Task 8 and needs your go-ahead.
-- **Non-mandatory:**
-  - P0-02 (probe), P0-06 (W0.4 runs; the flags are ready in `plans/lastcall-hold-test.mjs`), P0-07 (subdomains, Resend) and P0-08 (office-hours questions) are open.
-  - The `/privacy` and `/about-checker` contact line needs a real public address before the deploy.
+**2026-10-30, evidence:**
+- **P0-03 ✅**
+  - The client ID is recorded in open-questions.md.
+  - The user ran `git log -p --all | grep -c <first 8 chars of the secret>` → 0.
+  - Git tracks only `.env.example`. The history has 0 token-like `access_token`/`refresh_token` values.
+  - `.env.production` is gitignored, and the server copy is mode `600`.
+- **P0-04 ✅ (unit and deployed) / ⏳ (deployed DB row)**
+  - Unit tests cover:
+    - state, PKCE and sealing;
+    - wrong state → 400 with 0 rows;
+    - the sealed row has `version = 1` and `expires_at = now + expires_in − 60 s`.
+  - Local sign-in worked on 2026-10-29 (orgs and 3 channels listed).
+  - On `https://lastcall.subash-pandey.com`:
+    - `/health`, `/privacy`, `/about-checker` and `/` return 200 over a valid certificate;
+    - HTTP redirects to HTTPS (308);
+    - `/auth/callback?code=fake&state=wrong` → 400 "Sign-in expired, try again";
+    - `/auth/login` → 302 to `auth.buffer.com` with the production redirect URI.
+  - Still to do: one sign-in on the deployed site, then the grant-row check (`version 1`, `active`, prefix `v1.`).
+- **P0-05 ✅** `scripts/oauth-hold-test.ts` ran with the OAuth token on 2026-10-30 01:32 UTC. The local ledger shows 7 `oauth-hold-test` requests, all HTTP 200.
+- **Deployed on Hetzner Cloud** ([ADR-0002 amendment](../decisions/0002-stack-and-hosting.md)): Docker Compose with `app` and `caddy` both running, and the firewall allowing only 22, 80 and 443.
+- **Repo checks:** 94 tests and typecheck pass at every commit. `knip` flags only the standalone `plans/` research scripts.
+- **Non-mandatory, carried into phase 1:**
+  - P0-02 (host probe);
+  - P0-06 (W0.4 research runs; the flags are ready);
+  - P0-07 (`SHOP_HOST` and Resend DNS; `APP_HOST` is live);
+  - P0-08 (office-hours questions);
+  - a real public contact address for `/privacy` and `/about-checker`.
 
 ## Carried into phase 1 (from the phase 0 reviews)
 - **Ledger:**

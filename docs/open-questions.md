@@ -6,8 +6,8 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | Fact | Value |
 |---|---|
 | App client ID (public) | qvc0k6j8tQgExL5nsnXdaA5SErKVZNIFarGCOQHV9JK |
-| `APP_HOST` (app) | _you pick: a subdomain of `subash-pandey.com`, e.g. `lastcall.subash-pandey.com`_ |
-| `SHOP_HOST` (demo shop) | _you pick, e.g. `lastcall-shop.subash-pandey.com`_ |
+| `APP_HOST` (app) | `lastcall.subash-pandey.com`. Vercel DNS A record → Hetzner server `91.99.103.47` (2026-10-30) |
+| `SHOP_HOST` (demo shop) | _pick when the demo shop lands, e.g. `lastcall-shop.subash-pandey.com` (A record to the same IP + a Caddyfile site block)_ |
 | DNS | `subash-pandey.com` uses Vercel DNS (`ns1/ns2.vercel-dns.com`), checked 2026-10-28. an A record to the server is free and don't touch the portfolio |
 | `Account` fields | `id email backupEmail avatar createdAt organizations timezone name preferences connectedApps`. **`email` exists**, so emails need no extra prompt (reference, 2026-10-28) |
 | `Organization` fields | `id channelCount limits members name ownerEmail shouldEnforce2FASetup`. **No nested `channels`** (reference, 2026-10-28) |
@@ -39,7 +39,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | D2 | Marketplaces and other major platforms | Maximise coverage: each platform gets its strongest legitimate signal (official API, feed, oEmbed, JSON-LD). Only hosts with none go on the walled-host list → Can't check. Which platforms, at which tier and in which phase: the link-coverage review | **Reopened** Oct 28: decide from [the review](research/link-coverage.md) |
 | D3 | How the judge sees "Held" | Pre-ticked "hold automatically if this sample goes stale", scoped to `SHOP_HOST` | **Decided** Oct 28 |
 | D4 | Checker User-Agent | Always the Lastcall UA. Accept the coverage it gives; never spoof. Measure from Hetzner after the first deploy | **Decided** Oct 28 |
-| D5 | Name and domain | Lastcall. Two subdomains of `subash-pandey.com`, no purchase. Exact names: yours (see Facts) | **Decided**, names pending |
+| D5 | Name and domain | Lastcall. Two subdomains of `subash-pandey.com`, no purchase. Exact names: see Facts | **Decided**. `APP_HOST` live 2026-10-30, `SHOP_HOST` pending |
 | D6 | Email provider | Resend, sending domain `APP_HOST` | **Decided** Oct 28 |
 | D7 | Repo visibility | **Private.** No build in public | **Decided** Oct 28 |
 | D8 | Phase-0 sequencing | Superseded by D1 (no probe gate) | Closed |
@@ -57,7 +57,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 |---|---|---|---|---|
 | E1 | Bluesky link card or thread `metadata` survives a text-only hold and restore | ~6 req | 0 (W0.4) | |
 | E2 | Queue-slot post (`QUEUE_TEST=1`): same time and `shareMode` after hold and restore? | ~8 req | 0 (W0.4) | |
-| E3 | Hold and restore with the OAuth app token | ≤ 8 req | 0 (W0.6) | |
+| E3 | Hold and restore with the OAuth app token | ≤ 8 req | 0 (W0.6) | **Done 2026-10-30:** 7 requests, all 200 (`scripts/oauth-hold-test.ts`) |
 | E4 | `posts(first: 100/250)` page size | 2 req | 0 | |
 | E5 | `channels` aliased with `posts` in one document | 1 req | 0 | |
 | E6 | YouTube oEmbed for a private and a deleted video on your channel (401 vs 403 vs 404) | 0 Buffer req | 0–2 | |
