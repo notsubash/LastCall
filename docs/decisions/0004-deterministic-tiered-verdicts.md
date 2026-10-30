@@ -24,3 +24,9 @@ A false Stale that holds a good post is the most damaging failure (L2). The prob
 ## Amendments
 - **2026-10-28, decision D2 (revised the same day):** coverage comes first. Every heavily linked platform gets the strongest legitimate signal it offers (official API with a free key, public JSON, oEmbed, JSON-LD), as listed in the link-coverage review ([docs/research/link-coverage.md](../research/link-coverage.md)). Only hosts with no legitimate signal go on a config **walled-host list**, which yields **Can't check** ("this site doesn't allow automated checks") before rule 7, so a bot wall's 200 never becomes "Fresh (page loads)". Spec §8.2 rule 7 is amended to match.
 - **2026-10-28:** restore strength is refined in [ADR-0006](0006-restore-strength-matches-hold.md).
+- **2026-10-30, phase 2 (implementation and the safety and code reviews):** refinements that each remove a false-Stale path. None adds a way to reach Stale.
+  - Evidence gains two optional fields: `reason` (the Stale reason) and `notice` (informational, never holds). FR-D1 is amended.
+  - Rules 3 and 4 need tier 2 to agree with itself, so a mixed tier 2 reaches rule 5 (Can't check) instead of Stale.
+  - "Moved" (rule 6) means a product or job URL landing on a non-item page, or a soft-404 flag. Sign-in redirects are `none`. Other root or shorter-path redirects are not moves. 4xx and 5xx pages are read for their status only. A confirmed tier-3 Stale stays Stale.
+  - JSON-LD: with several products on a page, only the page's own is read. A cancelled event stays cancelled after its date (`endDate` preferred). A bare-date or zone-less `validThrough` is read in UTC+14.
+  - Bot walls also cover Incapsula, AWS WAF and Sucuri. Generic markers (Cloudflare's `challenge-platform` script, reCAPTCHA forms) appear on ordinary pages, so they aren't used.
