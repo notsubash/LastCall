@@ -38,6 +38,8 @@ type Failure = { __typename: string; message: string };
 type Ctx = {
   /** Adds Buffer's not-found error for `alias`; that alias's data is null. */
   notFound(alias: string): null;
+  /** Adds the error queued by `errorNext` for `alias`, consumed, and returns true; false if none is queued. */
+  queuedError(alias: string): boolean;
   /** The queued failure for `alias`, consumed, or undefined. */
   failure(alias: string): Failure | undefined;
 };
@@ -109,6 +111,7 @@ const handlers: Record<string, Handler> = {
   ReadPosts: (state, _query, v, ctx) =>
     Object.fromEntries(
       Object.entries(v).map(([alias, id]) => {
+        if (ctx.queuedError(alias)) return [alias, null];
         const p = state.posts.find((post) => post.id === id);
         if (!p) return [alias, ctx.notFound(alias)];
         const { status, dueAt, text, shareMode } = p;
@@ -142,6 +145,9 @@ const handlers: Record<string, Handler> = {
  * A fake of https://api.buffer.com answering from `state`. An access token the token server does not
  * recognise gets a 401. Every answered request is recorded in `requests`. Other URLs go to the token server.
  * `failNext(alias, typename, message)` makes the next answer for that alias the given union failure.
+ * `onRequest(fn)` calls `fn(operation, variables)` before each handler runs.
+ * `failAfterApply(operation)` makes the next request for that operation apply to `state`, then fail as a network error.
+ * `errorNext(alias, error)` makes the next read of that alias null, with the given GraphQL error.
  */
 export function createMockBuffer(tokens: { isAccessTokenValid(token: string): boolean; fetch: typeof fetch }) {
   const state: MockState = {
@@ -153,6 +159,9 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
   };
   const requests: MockRequest[] = [];
   const failures = new Map<string, Failure>();
+  const applyThenFail = new Set<string>();
+  const queuedErrors = new Map<string, GqlError>();
+  let hook: ((operation: string, variables: Vars) => void) | undefined;
 
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -166,6 +175,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     const handler = handlers[operation];
     if (!handler) throw new Error(`mock Buffer: no handler for operation "${operation}"`);
     requests.push({ operation, variables });
+    hook?.(operation, variables);
     const errors: GqlError[] = [];
     const ctx: Ctx = {
       notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
@@ -174,13 +184,25 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
         failures.delete(alias);
         return failure;
       },
+      queuedError: (alias) => {
+        const error = queuedErrors.get(alias);
+        if (!error) return false;
+        queuedErrors.delete(alias);
+        errors.push(error);
+        return true;
+      },
     };
     const data = handler(state, query, variables, ctx);
+    if (applyThenFail.delete(operation)) throw new TypeError('fetch failed');
     return json(errors.length > 0 ? { data, errors } : { data }, 200);
   }) as typeof fetch;
 
   const failNext = (alias: string, typename: string, message: string) =>
     failures.set(alias, { __typename: typename, message });
 
-  return { fetch: fakeFetch, state, requests, failNext };
+  const onRequest = (fn: (operation: string, variables: Vars) => void) => (hook = fn);
+  const failAfterApply = (operation: string) => applyThenFail.add(operation);
+  const errorNext = (alias: string, error: GqlError) => queuedErrors.set(alias, error);
+
+  return { fetch: fakeFetch, state, requests, failNext, onRequest, failAfterApply, errorNext };
 }

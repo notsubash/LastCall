@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
+import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './checkers/check';
 import { loadConfig } from './config';
@@ -39,12 +40,18 @@ serve({ fetch: app.fetch, port: config.port, ...tls }, (info) => {
   console.log(`Lastcall listening on port ${info.port}`);
 });
 
-// Scheduled syncs, link checks and housekeeping, in this process only (there is exactly one app container).
+const holdDeps = { db, gateway: { db, fetch, now, tokens, sleep }, now };
+
+// A write interrupted by the last shutdown is resolved before anything else writes (reconcile never throws).
+await reconcile(holdDeps, { olderThanMs: 0 });
+
+// Scheduled syncs, link checks, reconcile and housekeeping, in this process only (there is exactly one app container).
 startScheduler({
-  db,
-  gateway: { db, fetch, now, tokens, sleep },
-  now,
+  ...holdDeps,
   checkDueLinks: async () => {
     await checkDueLinks({ db, fetchPage, now });
+  },
+  reconcile: async () => {
+    await reconcile(holdDeps, { olderThanMs: 60_000 });
   },
 });

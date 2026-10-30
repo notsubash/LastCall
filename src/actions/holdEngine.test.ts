@@ -1,0 +1,603 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Database } from 'better-sqlite3';
+import type { Config } from '../config';
+import { openDb } from '../db/db';
+import { attachGrant, insertPendingGrant } from '../db/accounts';
+import { listActivity } from '../db/activity';
+import { saveOrganizations, upsertChannels } from '../db/queue';
+import { createTokenOwner } from '../auth/tokenOwner';
+import { createMockTokenServer } from '../../test/support/mockTokenServer';
+import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
+import { syncUser } from '../sync/sync';
+import { hold, reconcile, restore, type HoldDeps } from './holdEngine';
+
+const tokenKey = Buffer.alloc(32, 9);
+const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+const ORG = 'org_fake_0001';
+const URL_A = 'https://shop.example.com/products/tee';
+const channel: MockChannel = {
+  id: 'chan_fake_0001',
+  orgId: ORG,
+  name: 'fake.bsky.social',
+  service: 'bluesky',
+  timezone: 'Europe/London',
+  isDisconnected: false,
+};
+const USER_TAG = { id: 'tag_user_1', name: 'promo' };
+const METADATA = { __typename: 'BlueskyPostMetadata', linkAttachment: { url: URL_A, title: 'Tee' } };
+const ASSETS = [{ __typename: 'ImageAsset', source: 'https://img.example.com/tee.png', image: { altText: 'A tee' } }];
+
+describe('hold engine', () => {
+  let db: Database;
+  let clock: Date;
+  let server: ReturnType<typeof createMockTokenServer>;
+  let buffer: ReturnType<typeof createMockBuffer>;
+  let deps: HoldDeps;
+  let userId: number;
+
+  const post = (id: string, over: Partial<MockPost> = {}): MockPost => ({
+    id,
+    orgId: ORG,
+    channelId: channel.id,
+    status: 'scheduled',
+    dueAt: new Date(clock.getTime() + DAY).toISOString(),
+    shareMode: 'customScheduled',
+    text: `Last few tees left ${URL_A} (post ${id})`,
+    tags: [{ ...USER_TAG }],
+    metadata: structuredClone(METADATA),
+    assets: structuredClone(ASSETS),
+    updatedAt: clock.toISOString(),
+    ...over,
+  });
+  const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
+  const ledger = () => (db.prepare('SELECT count(*) AS n FROM buffer_requests').get() as { n: number }).n;
+  const operations = () => buffer.requests.map((r) => r.operation);
+  const edits = () => buffer.requests.filter((r) => r.operation === 'EditPosts');
+  const holdRow = (id: number) => db.prepare('SELECT * FROM holds WHERE id = ?').get(id) as Record<string, unknown>;
+  const writes = () => db.prepare('SELECT * FROM buffer_writes ORDER BY id').all() as Record<string, unknown>[];
+  const messages = () => listActivity(db, userId, 100).map((row) => row.message);
+  const matchKeys = (postId: string) =>
+    (db.prepare('SELECT match_key FROM post_links WHERE post_id = ?').all(postId) as { match_key: string }[]).map((r) => r.match_key);
+
+  /** The latest verdict for every link of `postId`; a stale one cites one evidence row. */
+  const seedVerdict = (postId: string, verdict: 'fresh' | 'stale' | 'cant_check', reason = 'sold out') => {
+    for (const key of matchKeys(postId)) {
+      const evidenceId = db
+        .prepare(
+          `INSERT INTO evidence (match_key, tier, source, says, reason, detail, raw_excerpt, fetched_at)
+           VALUES (?, 1, 'shopify-feed', 'unavailable', ?, 'available: false', '{}', ?)`,
+        )
+        .run(key, reason, clock.toISOString()).lastInsertRowid;
+      db.prepare('INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+        key,
+        verdict,
+        reason,
+        verdict === 'stale' ? 1 : null,
+        JSON.stringify([Number(evidenceId)]),
+        clock.toISOString(),
+      );
+    }
+  };
+
+  /** Syncs the posts into the cache through the mock, then forgets those requests. */
+  const syncPosts = async (...posts: MockPost[]) => {
+    buffer.state.posts.push(...posts);
+    await syncUser(deps, userId, 'scheduled');
+    buffer.requests.length = 0;
+    db.prepare('DELETE FROM buffer_requests').run();
+  };
+
+  const heldPost = async (id = 'post_1') => {
+    await syncPosts(post(id));
+    seedVerdict(id, 'stale');
+    const outcome = await hold(deps, userId, id);
+    if (outcome.kind !== 'held') throw new Error(`setup: hold returned ${outcome.kind}`);
+    buffer.requests.length = 0;
+    db.prepare('DELETE FROM buffer_requests').run();
+    return outcome.holdId;
+  };
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    clock = new Date('2026-10-30T12:00:00Z');
+    const now = () => clock;
+    server = createMockTokenServer();
+    buffer = createMockBuffer(server);
+    const tokens = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey, config, sleep: async () => {}, ownerId: 'test' });
+    const grantId = insertPendingGrant(db, server.seedGrant(), tokenKey, clock);
+    userId = attachGrant(db, grantId, buffer.state.account, clock);
+    deps = { db, gateway: { db, fetch: buffer.fetch, now, tokens, sleep: async () => {} }, now };
+
+    buffer.state.organizations = [{ id: ORG, name: 'Fake Org One' }];
+    buffer.state.channels = [{ ...channel }];
+    buffer.state.tags = [{ ...USER_TAG, orgId: ORG }];
+    saveOrganizations(db, userId, buffer.state.organizations, clock);
+    upsertChannels(db, userId, ORG, [channel], clock);
+  });
+  afterEach(() => db.close());
+
+  describe('hold', () => {
+    it('writes the hold row and the WAL row before the edit is sent', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      let seen: { holds: unknown[]; writes: unknown[] } | undefined;
+      buffer.onRequest((operation) => {
+        if (operation !== 'EditPosts') return;
+        seen = {
+          holds: db.prepare('SELECT state FROM holds').all(),
+          writes: db.prepare('SELECT kind, sent_at, reconciled_at FROM buffer_writes').all(),
+        };
+      });
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome).toMatchObject({ kind: 'held', tagless: false });
+      expect(seen).toEqual({
+        holds: [{ state: 'holding' }],
+        writes: [{ kind: 'hold', sent_at: clock.toISOString(), reconciled_at: null }],
+      });
+      expect(writes()[0]).toMatchObject({ result: 'ok', reconciled_at: clock.toISOString() });
+    });
+
+    it('resends exactly the just-read text and no content fields, and leaves the content unchanged', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      const before = structuredClone(mockPost('post_1'));
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'EditPosts']);
+      const input = edits()[0]!.variables.e0 as Record<string, unknown>;
+      expect(input.text).toBe(before.text);
+      expect(input).not.toHaveProperty('assets');
+      expect(input).not.toHaveProperty('metadata');
+      const after = mockPost('post_1');
+      expect(after.text).toBe(before.text);
+      expect(after.metadata).toEqual(before.metadata);
+      expect(after.assets).toEqual(before.assets);
+      expect(after.status).toBe('draft');
+      expect(after.dueAt).toBe(before.dueAt);
+      expect(after.tags.map((t) => t.name)).toEqual(['promo', 'held: sold out']);
+
+      if (outcome.kind !== 'held') throw new Error('not held');
+      expect(holdRow(outcome.holdId)).toMatchObject({
+        state: 'held',
+        reason: 'sold out',
+        causing_tier: 1,
+        original_due_at: before.dueAt,
+        original_share_mode: 'customScheduled',
+        tag_ids_before: JSON.stringify([USER_TAG.id]),
+        tagless: 0,
+      });
+      expect(holdRow(outcome.holdId).evidence_id).toEqual(expect.any(Number));
+      expect(db.prepare("SELECT status FROM posts WHERE id = 'post_1'").get()).toEqual({ status: 'draft' });
+      expect(db.prepare('SELECT org_id, name FROM held_tags').all()).toEqual([{ org_id: ORG, name: 'held: sold out' }]);
+      expect(ledger()).toBe(3);
+    });
+
+    it('stores a text fingerprint in the WAL, never the post text', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+
+      await hold(deps, userId, 'post_1');
+
+      const body = String(writes()[0]!.request_body);
+      expect(body).toMatch(/"text":"sha256:[0-9a-f]{64}"/);
+      expect(body).not.toContain('Last few tees');
+    });
+
+    describe('a post changed in Buffer since the last sync is not held', () => {
+      const cases: [string, (p: MockPost) => void][] = [
+        ['status', (p) => (p.status = 'draft')],
+        ['dueAt', (p) => (p.dueAt = new Date(Date.parse(p.dueAt) + 60 * MINUTE).toISOString())],
+        ['text', (p) => (p.text = `${p.text} edited`)],
+      ];
+      it.each(cases)('%s changed', async (_, change) => {
+        await syncPosts(post('post_1'));
+        seedVerdict('post_1', 'stale');
+        change(mockPost('post_1'));
+
+        const outcome = await hold(deps, userId, 'post_1');
+
+        expect(outcome).toEqual({ kind: 'skipped', why: 'changed' });
+        expect(operations()).toEqual(['ReadPosts']);
+        expect(db.prepare('SELECT count(*) AS n FROM holds').get()).toEqual({ n: 0 });
+        expect(writes()).toEqual([]);
+        expect(messages().some((m) => m.includes('changed in Buffer since the last sync'))).toBe(true);
+      });
+    });
+
+    it.each(['fresh', 'cant_check'] as const)('skips a %s post with 0 requests', async (verdict) => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', verdict);
+
+      expect(await hold(deps, userId, 'post_1')).toEqual({ kind: 'skipped', why: 'not stale' });
+      expect(ledger()).toBe(0);
+    });
+
+    it('skips a post that is already held with 0 requests', async () => {
+      await heldPost();
+
+      expect(await hold(deps, userId, 'post_1')).toEqual({ kind: 'skipped', why: 'already held' });
+      expect(ledger()).toBe(0);
+    });
+
+    it('skips an unknown post with 0 requests', async () => {
+      expect(await hold(deps, userId, 'post_nope')).toEqual({ kind: 'skipped', why: 'not found' });
+      expect(ledger()).toBe(0);
+    });
+
+    it('holds without a tag when the tag cannot be created', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome).toMatchObject({ kind: 'held', tagless: true });
+      expect((edits()[0]!.variables.e0 as { tagIds: string[] }).tagIds).toEqual([USER_TAG.id]);
+      expect(mockPost('post_1').status).toBe('draft');
+      expect(db.prepare('SELECT count(*) AS n FROM held_tags').get()).toEqual({ n: 0 });
+      if (outcome.kind !== 'held') throw new Error('not held');
+      expect(holdRow(outcome.holdId).tagless).toBe(1);
+    });
+
+    it('reuses a cached held tag', async () => {
+      await heldPost('post_1');
+      await syncPosts(post('post_2'));
+      seedVerdict('post_2', 'stale');
+
+      await hold(deps, userId, 'post_2');
+
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts']);
+    });
+
+    it('leaves the hold failed, not held, when the alias fails', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failNext('e0', 'InvalidInputError', 'Post must have either text or media');
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome).toMatchObject({ kind: 'failed', message: 'Post must have either text or media' });
+      if (outcome.kind !== 'failed') throw new Error('not failed');
+      expect(holdRow(outcome.holdId)).toMatchObject({ state: 'failed', last_error: 'Post must have either text or media' });
+      expect(writes()[0]!.reconciled_at).toBe(clock.toISOString());
+      expect(db.prepare("SELECT status FROM posts WHERE id = 'post_1'").get()).toEqual({ status: 'scheduled' });
+    });
+
+    it('stores at most 200 characters of a Buffer failure message', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failNext('e0', 'InvalidInputError', 'x'.repeat(500));
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      if (outcome.kind !== 'failed') throw new Error('not failed');
+      expect(holdRow(outcome.holdId).last_error).toBe('x'.repeat(200));
+      expect(messages().find((m) => m.startsWith('Hold failed'))).toBe(`Hold failed: ${'x'.repeat(200)}`);
+    });
+
+    it('records a write refused with 401 as failed, since Buffer did not apply it', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      const real = buffer.fetch;
+      deps.gateway.fetch = (async (input, init) =>
+        String(init?.body).includes('mutation EditPosts')
+          ? new Response('{}', { status: 401 })
+          : real(input, init)) as typeof fetch;
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome.kind).toBe('failed');
+      if (outcome.kind !== 'failed') throw new Error('not failed');
+      expect(holdRow(outcome.holdId).state).toBe('failed');
+      expect(writes()[0]!.reconciled_at).not.toBeNull();
+    });
+  });
+
+  describe('restore', () => {
+    const cases: [string, (p: MockPost) => void][] = [
+      ['moved back to scheduled', (p) => (p.status = 'scheduled')],
+      ['held tag removed', (p) => (p.tags = p.tags.filter((t) => !t.name.startsWith('held:')))],
+      ['deleted', (p) => buffer.state.posts.splice(buffer.state.posts.indexOf(p), 1)],
+    ];
+    it.each(cases)('releases a post the user changed in Buffer: %s', async (_, change) => {
+      const holdId = await heldPost();
+      change(mockPost('post_1'));
+
+      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'released' });
+      expect(operations()).toEqual(['ReadPosts']);
+      expect(holdRow(holdId).state).toBe('released');
+      expect(messages().some((m) => m.includes('changed by you in Buffer'))).toBe(true);
+    });
+
+    it('restores at exactly the original time with the original tags and text', async () => {
+      const holdId = await heldPost();
+      const original = holdRow(holdId).original_due_at;
+      const textBefore = mockPost('post_1').text;
+
+      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'restored' });
+
+      const after = mockPost('post_1');
+      expect(after).toMatchObject({ status: 'scheduled', dueAt: original, shareMode: 'customScheduled', text: textBefore });
+      expect(after.tags.map((t) => t.id)).toEqual([USER_TAG.id]);
+      expect(after.metadata).toEqual(METADATA);
+      expect(after.assets).toEqual(ASSETS);
+      expect((edits()[0]!.variables.e0 as Record<string, unknown>).text).toBe(textBefore);
+      expect(holdRow(holdId).state).toBe('restored');
+      expect(db.prepare("SELECT status FROM posts WHERE id = 'post_1'").get()).toEqual({ status: 'scheduled' });
+      expect(writes().map((w) => [w.kind, w.result])).toEqual([
+        ['hold', 'ok'],
+        ['restore', 'ok'],
+      ]);
+    });
+
+    it('keeps a tag the user added to the held draft, and removes only the held tag', async () => {
+      const holdId = await heldPost();
+      buffer.state.tags.push({ id: 'tag_user_2', orgId: ORG, name: 'later' });
+      mockPost('post_1').tags.push({ id: 'tag_user_2', name: 'later' });
+
+      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'restored' });
+
+      expect(mockPost('post_1').tags.map((t) => t.id)).toEqual([USER_TAG.id, 'tag_user_2']);
+    });
+
+    it('is too soon when the original time is under 10 minutes away, with 0 edits', async () => {
+      await syncPosts(post('post_1', { dueAt: new Date(clock.getTime() + 9 * MINUTE).toISOString() }));
+      seedVerdict('post_1', 'stale');
+      const held = await hold(deps, userId, 'post_1');
+      if (held.kind !== 'held') throw new Error('not held');
+      buffer.requests.length = 0;
+
+      expect(await restore(deps, userId, held.holdId)).toEqual({ kind: 'too_soon' });
+      expect(edits()).toEqual([]);
+      expect(holdRow(held.holdId).state).toBe('held');
+    });
+
+    it('goes back to held with the error when the alias fails', async () => {
+      const holdId = await heldPost();
+      buffer.failNext('e0', 'MutationError', 'Channel needs approval');
+
+      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'failed', message: 'Channel needs approval' });
+      expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: 'Channel needs approval' });
+    });
+
+    it.each([
+      ['an internal error on the alias', ['p0']],
+      ['an error on a nested field', ['p0', 'tags', 0]],
+    ])('fails and stays held when the re-read has %s, with no release and 0 edits', async (_, path) => {
+      const holdId = await heldPost();
+      buffer.errorNext('p0', { message: 'Internal error', path });
+
+      const outcome = await restore(deps, userId, holdId);
+
+      expect(outcome.kind).toBe('failed');
+      expect(operations()).toEqual(['ReadPosts']);
+      expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: expect.any(String) });
+      expect(messages().some((m) => m.includes('changed by you in Buffer'))).toBe(false);
+      expect(writes().map((w) => w.kind)).toEqual(['hold']);
+    });
+
+    it('stores at most 200 characters of a Buffer failure message', async () => {
+      const holdId = await heldPost();
+      buffer.failNext('e0', 'MutationError', 'y'.repeat(500));
+
+      await restore(deps, userId, holdId);
+
+      expect(holdRow(holdId).last_error).toBe('y'.repeat(200));
+      expect(messages().find((m) => m.startsWith('Restore failed'))).toBe(`Restore failed: ${'y'.repeat(200)}`);
+    });
+
+    it('is not_found for a missing hold or another user’s hold, with 0 requests', async () => {
+      const holdId = await heldPost();
+      const other = db.prepare("INSERT INTO users (buffer_account_id, email, created_at) VALUES ('acct_2', 'b@example.com', ?) RETURNING id").get(
+        clock.toISOString(),
+      ) as { id: number };
+
+      expect(await restore(deps, other.id, holdId)).toEqual({ kind: 'not_found' });
+      expect(await restore(deps, userId, holdId + 100)).toEqual({ kind: 'not_found' });
+      expect(ledger()).toBe(0);
+    });
+  });
+
+  describe('reconcile', () => {
+    it('resolves a hold whose edit was applied but whose answer was lost', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('EditPosts');
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome.kind).toBe('uncertain');
+      if (outcome.kind !== 'uncertain') throw new Error('not uncertain');
+      expect(holdRow(outcome.holdId).state).toBe('holding');
+      expect(db.prepare("SELECT status FROM buffer_requests WHERE purpose LIKE '%hold%' ORDER BY id DESC LIMIT 1").get()).toEqual({
+        status: 0,
+      });
+      expect(writes()[0]!.reconciled_at).toBeNull();
+
+      expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
+
+      expect(holdRow(outcome.holdId).state).toBe('held');
+      expect(writes()[0]!.reconciled_at).toBe(clock.toISOString());
+      expect(db.prepare("SELECT status FROM posts WHERE id = 'post_1'").get()).toEqual({ status: 'draft' });
+    });
+
+    describe('moves each unconfirmed write to the state Buffer shows', () => {
+      const stripHeldTag = (p: MockPost) => (p.tags = p.tags.filter((t) => !t.name.startsWith('held:')));
+      const remove = (p: MockPost) => buffer.state.posts.splice(buffer.state.posts.indexOf(p), 1);
+      type Case = {
+        name: string;
+        kind: 'hold' | 'restore';
+        /** Whether Buffer applied the edit before the answer was lost. */
+        applied: boolean;
+        tagless?: boolean;
+        change?: (p: MockPost) => void;
+        expected: string;
+      };
+      const cases: Case[] = [
+        { name: 'hold: draft with the tag', kind: 'hold', applied: true, expected: 'held' },
+        { name: 'hold: draft, tagless hold', kind: 'hold', applied: true, tagless: true, expected: 'held' },
+        { name: 'hold: draft without the tag', kind: 'hold', applied: true, change: stripHeldTag, expected: 'released' },
+        { name: 'hold: still scheduled', kind: 'hold', applied: false, expected: 'failed' },
+        { name: 'hold: deleted', kind: 'hold', applied: true, change: remove, expected: 'failed' },
+        { name: 'restore: scheduled at the original time', kind: 'restore', applied: true, expected: 'restored' },
+        { name: 'restore: still a draft with the tag', kind: 'restore', applied: false, expected: 'held' },
+        { name: 'restore: draft without the tag', kind: 'restore', applied: false, change: stripHeldTag, expected: 'released' },
+        { name: 'restore: deleted', kind: 'restore', applied: false, change: remove, expected: 'released' },
+        {
+          name: 'restore: scheduled at another time',
+          kind: 'restore',
+          applied: true,
+          change: (p) => (p.dueAt = new Date(Date.parse(p.dueAt) + 60 * MINUTE).toISOString()),
+          expected: 'released',
+        },
+      ];
+      it.each(cases)('$name → $expected', async ({ kind, applied, tagless, change, expected }) => {
+        const real = buffer.fetch;
+        const loseNextEdit = () => {
+          if (applied) return buffer.failAfterApply('EditPosts');
+          deps.gateway.fetch = (async (input, init) => {
+            if (String(init?.body).includes('mutation EditPosts')) throw new TypeError('fetch failed');
+            return real(input, init);
+          }) as typeof fetch;
+        };
+        let holdId: number;
+        if (kind === 'hold') {
+          await syncPosts(post('post_1'));
+          seedVerdict('post_1', 'stale');
+          if (tagless) buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+          loseNextEdit();
+          const outcome = await hold(deps, userId, 'post_1');
+          if (outcome.kind !== 'uncertain') throw new Error(`setup: hold returned ${outcome.kind}`);
+          holdId = outcome.holdId;
+        } else {
+          holdId = await heldPost();
+          loseNextEdit();
+          expect(await restore(deps, userId, holdId)).toEqual({ kind: 'uncertain' });
+        }
+        deps.gateway.fetch = real;
+        change?.(mockPost('post_1'));
+
+        expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
+
+        expect(holdRow(holdId).state).toBe(expected);
+        expect(writes().every((w) => w.reconciled_at !== null)).toBe(true);
+        expect(messages().some((m) => m.includes('changed by you in Buffer'))).toBe(expected === 'released');
+      });
+    });
+
+    it('resolves a restore whose edit was applied but whose answer was lost', async () => {
+      const holdId = await heldPost();
+      buffer.failAfterApply('EditPosts');
+
+      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'uncertain' });
+      expect(holdRow(holdId).state).toBe('restoring');
+
+      expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
+
+      expect(holdRow(holdId).state).toBe('restored');
+      expect(writes().every((w) => w.reconciled_at !== null)).toBe(true);
+    });
+
+    it('leaves an applied hold unreconciled, not failed, when the re-read has a non-not-found alias error', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('EditPosts');
+      const outcome = await hold(deps, userId, 'post_1');
+      if (outcome.kind !== 'uncertain') throw new Error(`setup: hold returned ${outcome.kind}`);
+      buffer.errorNext('p0', { message: 'Internal error', path: ['p0'] });
+      const original = console.error;
+      console.error = () => {};
+      try {
+        expect(await reconcile(deps, { olderThanMs: 0 })).toBe(0);
+      } finally {
+        console.error = original;
+      }
+
+      expect(holdRow(outcome.holdId).state).toBe('holding');
+      expect(writes()[0]!.reconciled_at).toBeNull();
+    });
+
+    it('leaves rows younger than olderThanMs alone, and makes no request when nothing is pending', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('EditPosts');
+      await hold(deps, userId, 'post_1');
+      buffer.requests.length = 0;
+
+      expect(await reconcile(deps, { olderThanMs: 60_000 })).toBe(0);
+      expect(buffer.requests).toEqual([]);
+    });
+
+    it('logs a failing user and does not throw', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('EditPosts');
+      await hold(deps, userId, 'post_1');
+      deps.gateway.fetch = (async () => {
+        throw new TypeError('fetch failed');
+      }) as typeof fetch;
+      const errors: unknown[] = [];
+      const original = console.error;
+      console.error = (...args: unknown[]) => errors.push(args.join(' '));
+      try {
+        expect(await reconcile(deps, { olderThanMs: 0 })).toBe(0);
+      } finally {
+        console.error = original;
+      }
+      expect(errors).toEqual([`Reconcile failed for user ${userId}: BufferError`]);
+      expect(writes()[0]!.reconciled_at).toBeNull();
+    });
+    it('backs a failing user off for 10 minutes before reading again', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('EditPosts');
+      await hold(deps, userId, 'post_1');
+      const real = buffer.fetch;
+      deps.gateway.fetch = (async () => {
+        throw new TypeError('fetch failed');
+      }) as typeof fetch;
+      const reconcileLater = async (ms: number) => {
+        clock = new Date(clock.getTime() + ms);
+        const original = console.error;
+        console.error = () => {};
+        try {
+          return await reconcile(deps, { olderThanMs: 60_000 });
+        } finally {
+          console.error = original;
+        }
+      };
+
+      expect(await reconcileLater(2 * MINUTE)).toBe(0);
+      const afterFailure = ledger();
+      expect(await reconcileLater(9 * MINUTE)).toBe(0);
+      expect(ledger()).toBe(afterFailure);
+
+      deps.gateway.fetch = real;
+      expect(await reconcileLater(2 * MINUTE)).toBe(1);
+      expect(ledger()).toBe(afterFailure + 1);
+    });
+  });
+
+  it('runs a hold and a restore for one user one after the other', async () => {
+    const holdId = await heldPost('post_1');
+    await syncPosts(post('post_2'));
+    seedVerdict('post_2', 'stale');
+
+    const [held, restored] = await Promise.all([hold(deps, userId, 'post_2'), restore(deps, userId, holdId)]);
+
+    expect(held.kind).toBe('held');
+    expect(restored).toEqual({ kind: 'restored' });
+    const ids = buffer.requests.map((r) => [r.operation, (r.variables.p0 ?? (r.variables.e0 as { id: string }).id) as string]);
+    expect(ids).toEqual([
+      ['ReadPosts', 'post_2'],
+      ['EditPosts', 'post_2'],
+      ['ReadPosts', 'post_1'],
+      ['EditPosts', 'post_1'],
+    ]);
+  });
+});
