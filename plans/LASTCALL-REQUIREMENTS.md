@@ -125,7 +125,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
 ### B. Queue sync
 - **FR-B1 (M)** Read upcoming posts with `posts(input: {organizationId, filter: {status: [scheduled], dueAt: {start: now, end: now + 30 days}}, sort: [{field: dueAt, direction: asc}]})`, requesting only the fields Lastcall uses, paginated with `first` and `after`.
 - **FR-B2 (M)** Also read posts Lastcall holds itself: drafts carrying a `held:` tag, filtered by `tagIds`.
-- **FR-B3 (M)** Sync cadence: on sign-in, when the user opens the app (at most once per 5 minutes), and on a schedule that fits the rate budget in §9.4 (start hourly and degrade to every 3 hours as users grow).
+- **FR-B3 (M)** Sync cadence: on sign-in, when the user opens the app (at most once per 5 minutes), and on a schedule that fits the rate budget in §9.4 (every 3 hours, widening to 6 hours under budget pressure; an app-open sync resets the timer). *Amended 2026-10-30 ([ADR-0007](../docs/decisions/0007-sync-cadence.md)): hourly couldn't meet the 12-requests-per-user-per-day target.*
 - **FR-B4 (M)** Detect changes since the last sync (new, edited, deleted, published posts) and update the link index.
 
 ### C. Link extraction
@@ -320,7 +320,7 @@ New policy from Oct 27, per **app client**, shared by every user including judge
 - The limiter counts **HTTP requests, not operations**. An aliased document with several mutations counts once (max 30 aliases; mind query complexity).
 - **Budget rule:** the 30-day pool is about 500 requests a day for the whole app, plus about 3 a day per user.
   - Target: **12 or fewer Buffer requests per user per day** in steady state.
-  - Typical day: 6 syncs × 1–2 pages = up to 10 requests, plus writes only on change.
+  - Typical day: 8 scheduled syncs (every 3 hours, ADR-0007) + up to 3 app opens + 1 daily account read = up to 12 requests for one organization with one page, plus writes only on change.
   - With 20 users that's under 240 a day, well inside the pool.
 - **Degrade gracefully:** a budget governor tracks requests per window. Above 70% of any window it widens sync intervals. Above 90% it pauses scheduled syncs, keeps pre-flight checks (which cost nothing) and allows writes for holds and restores.
 - Honour `Retry-After` on 429. Never retry a mutation blindly: re-read state first.

@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 0 (Prove the risky bits) → closing.** Live at `https://lastcall.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). G0 evidence is in the [phase file](docs/phases/phase-0-prove.md#self-check-notes-g0). The last open item is the deployed grant-row check after one production sign-in. After merge: `start-phase 1` (branch `phase-1-tracer`). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
+**Current phase: 1 (One post, end to end), started 2026-10-30.** Branch `phase-1-tracer`. Plan: [phase 1 plan](docs/implementation/2026-10-30-phase-1-tracer.md). Gate G1 (self-checked) on Nov 2. Live at `https://lastcall.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Still open from G0: P0-04's deployed grant-row check, done in parallel or during the phase 1 tracer run. Update this line when a phase gate passes.
 
 ## Non-negotiables
 

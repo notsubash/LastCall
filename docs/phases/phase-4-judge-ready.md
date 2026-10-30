@@ -29,6 +29,7 @@ FR-I1 (public toggles), FR-I2, FR-I3, FR-I4, the first-scan summary (§4 step 2)
 - "Try it with a sample post":
   - Choose a channel (connected ones only). Choose a demo product.
   - Create the post: `schedulingType: automatic, mode: customScheduled, dueAt: now + 6 months`.
+  - **Open (found 2026-10-30):** sync reads `upcoming` only for `dueAt` now → +30 days (FR-B1), so a +6-month sample post never comes back from sync. Decide at phase start, for example by reading tracked `sample_posts` IDs with `post(input:{id})` aliased into the same per-org sync document (0 extra requests).
   - Text: `Lastcall test post. Safe to delete. <demo product URL>`.
 - **Request economy:** alias `createPost` with `createTag(held: sold out)` in the same mutation document when the tag doesn't exist yet. Insert the created post into the cache from the mutation result (no re-sync).
 - "Delete sample posts" deletes every post Lastcall created as a sample (tracked by ID), aliased into one request.
