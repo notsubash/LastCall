@@ -4,7 +4,7 @@ import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
-import { checkDueLinks } from './checkers/check';
+import { checkDueLinks } from './scheduler/checkJob';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
 import { createFetcher } from './fetcher/fetcher';

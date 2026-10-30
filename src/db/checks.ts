@@ -34,8 +34,8 @@ export function saveCheck(
   now: Date,
 ): { changed: boolean; previous?: Verdict } {
   const insertEvidence = db.prepare(
-    `INSERT INTO evidence (match_key, tier, source, says, reason, detail, raw_excerpt, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO evidence (match_key, tier, source, says, reason, notice, detail, raw_excerpt, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertVerdict = db.prepare(
     'INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, ?, ?, ?, ?, ?)',
@@ -44,7 +44,8 @@ export function saveCheck(
     const latest = latestVerdict(db, matchKey);
     const ids = evidence.map((e) =>
       Number(
-        insertEvidence.run(matchKey, e.tier, e.source, e.says, e.reason ?? null, e.detail, e.rawExcerpt, e.fetchedAt.toISOString())
+        insertEvidence
+          .run(matchKey, e.tier, e.source, e.says, e.reason ?? null, e.notice ?? null, e.detail, e.rawExcerpt, e.fetchedAt.toISOString())
           .lastInsertRowid,
       ),
     );

@@ -6,7 +6,7 @@ import { listActivity } from '../db/activity';
 import { latestVerdict, usersLinkedTo } from '../db/checks';
 import type { FetchResult } from '../fetcher/fetcher';
 import type { CheckerId } from '../core/url/links';
-import { checkDueLinks, checkLink, type CheckDeps } from './check';
+import { checkDueLinks, checkLink, type CheckDeps } from './checkJob';
 
 const MINUTE = 60_000;
 const SHOP = 'https://shop.example';
