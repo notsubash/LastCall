@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
 import { createTokenOwner } from './auth/tokenOwner';
+import { checkDueLinks } from './checkers/check';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { createApp } from './web/app';
 
@@ -34,5 +36,15 @@ serve({ fetch: app.fetch, port: config.port, ...tls }, (info) => {
   console.log(`Lastcall listening on port ${info.port}`);
 });
 
-// Scheduled syncs and housekeeping, in this process only (there is exactly one app container).
-startScheduler({ db, gateway: { db, fetch, now, tokens, sleep }, now });
+// Link checks fetch the linked sites only, never Buffer.
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: `Lastcall/1.0 (+${config.appBaseUrl}/about-checker)` });
+
+// Scheduled syncs, link checks and housekeeping, in this process only (there is exactly one app container).
+startScheduler({
+  db,
+  gateway: { db, fetch, now, tokens, sleep },
+  now,
+  checkDueLinks: async () => {
+    await checkDueLinks({ db, fetchPage, now });
+  },
+});
