@@ -127,3 +127,67 @@ describe('TimelinePage markup', () => {
     expect(html).not.toContain('role="status"');
   });
 });
+
+describe('evidence drawer (P2-10)', () => {
+  const counts = Object.fromEntries(['Not checked yet', 'No link', 'Fresh', 'Stale', "Can't check", 'Checking', 'Held'].map((b) => [b, 0])) as Record<Badge, number>;
+  const fetchedAt = new Date('2026-10-30T11:58:00Z');
+  const decidedAt = new Date('2026-10-30T11:59:00Z');
+  const withEvidence = row({
+    postId: 'p-ev',
+    linkVerdicts: ['fresh', 'stale'],
+    staleReason: 'sold out',
+    links: [
+      {
+        displayUrl: 'https://bit.ly/tee',
+        resolvedUrl: 'https://shop.example.com/products/tee',
+        verdict: { verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: ['jsonld: in stock'], decidedAt },
+        evidence: [
+          { id: 1, tier: 1, source: 'shopify-feed', says: 'unavailable', reason: 'sold out', detail: 'sold out', rawExcerpt: 'available=false variants=1', fetchedAt },
+          { id: 2, tier: 2, source: 'jsonld', says: 'available', detail: 'in stock', rawExcerpt: 'availability: InStock', fetchedAt },
+        ],
+      },
+      { displayUrl: 'https://gig.example.com/e/1', verdict: { verdict: 'fresh', reason: 'in stock', tierUsed: 2, conflicts: [], notice: 'event postponed', decidedAt }, evidence: [] },
+    ],
+  });
+  const render = async () =>
+    String(
+      await (
+        <TimelinePage
+          email="user@example.com"
+          groups={groupByDay([withEvidence, row({ postId: 'p-none', hosts: [], linkVerdicts: [] })])}
+          summary={{ counts, lastSyncFailed: false, nextCheckAt: new Date('2026-10-30T12:15:00Z') }}
+          csrf="token-123"
+        />
+      ).toString(),
+    );
+
+  it('shows every link, every evidence row with its six fields, conflicts, the notice and the last check time', async () => {
+    const html = await render();
+    expect(html).toContain('<details>');
+    expect(html).toContain('<summary>Why: Stale: sold out</summary>');
+    expect(html).toContain('https://bit.ly/tee');
+    expect(html).toContain('https://shop.example.com/products/tee');
+    expect(html).toContain('https://gig.example.com/e/1');
+    for (const cell of ['shopify-feed', 'unavailable', 'available=false variants=1', 'jsonld', 'availability: InStock', '2026-10-30 11:58 UTC']) {
+      expect(html).toContain(`<td>${cell}</td>`);
+    }
+    expect(html).toContain('<td>1</td>');
+    expect(html).toContain('<td>2</td>');
+    expect(html).toContain('Last checked 2026-10-30 11:59 UTC');
+    expect(html).toContain('Conflicts');
+    expect(html).toContain('<li>jsonld: in stock</li>');
+    expect(html).toContain('Notice: event postponed');
+  });
+
+  it('labels table columns for screen readers and shows no drawer for a post without links', async () => {
+    const html = await render();
+    for (const heading of ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched']) {
+      expect(html).toContain(`<th scope="col">${heading}</th>`);
+    }
+    expect(html.match(/<details>/g)).toHaveLength(1);
+  });
+
+  it('shows the next check time in the summary', async () => {
+    expect(await render()).toContain('Next check 2026-10-30 12:15 UTC');
+  });
+});

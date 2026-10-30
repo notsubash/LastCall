@@ -13,6 +13,7 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
+import { nextCheckAt } from '../db/checks';
 import { listTimeline, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -110,7 +111,7 @@ export function createApp(deps: AppDeps): Hono {
       <TimelinePage
         email={user.email}
         groups={groupByDay(rows)}
-        summary={{ counts, ...sync, lastSyncFailed: syncFailed || sync.lastSyncFailed }}
+        summary={{ counts, ...sync, nextCheckAt: nextCheckAt(db, user.id), lastSyncFailed: syncFailed || sync.lastSyncFailed }}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
       />,

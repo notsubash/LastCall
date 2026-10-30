@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import { matchKey, route, type ExtractedLink } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
+import { evidenceForPost, type LinkEvidence } from './checks';
 import type { CachedPost, FreshPost } from '../sync/diff';
 import type { SyncedChannel } from '../sync/parse';
 
@@ -153,6 +154,8 @@ export type TimelineRow = {
   linkVerdicts: (VerdictValue | undefined)[];
   /** The first Stale link's reason. */
   staleReason?: string;
+  /** Each link with its latest verdict and cited evidence (the evidence drawer). */
+  links?: LinkEvidence[];
   /** The post's latest hold, in any state. */
   hold?: { id: number; state: string; reason: string; originalDueAt: string; lastError?: string };
 };
@@ -200,6 +203,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
       excerpt: p.text_excerpt,
       hosts: [...new Set(rows.map((r) => hostOf(r.display_url)))],
       linkVerdicts: verdicts.map((v) => v?.verdict),
+      links: evidenceForPost(db, userId, p.id),
     };
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';

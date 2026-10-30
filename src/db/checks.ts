@@ -115,6 +115,74 @@ export function saveResolution(db: Database, matchKey: string, chain: string[], 
   );
 }
 
+/** One link on a post, for the evidence drawer (FR-H2). */
+export type LinkEvidence = {
+  displayUrl: string;
+  resolvedUrl?: string;
+  verdict?: Verdict & { decidedAt: Date };
+  evidence: (Evidence & { id: number })[];
+};
+
+/** The post's links with their latest verdict and the evidence that verdict cites. Scoped to the user's post. */
+export function evidenceForPost(db: Database, userId: number, postId: string): LinkEvidence[] {
+  const links = db
+    .prepare(
+      `SELECT l.match_key, l.resolved_url FROM post_links pl JOIN links l ON l.match_key = pl.match_key
+       WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
+    )
+    .all(userId, postId) as { match_key: string; resolved_url: string | null }[];
+  const cited = db.prepare(
+    `SELECT id, tier, source, says, reason, notice, detail, raw_excerpt, fetched_at FROM evidence
+     WHERE id IN (SELECT value FROM json_each(
+       (SELECT evidence_ids FROM verdicts WHERE match_key = ? ORDER BY decided_at DESC, id DESC LIMIT 1)))
+     ORDER BY id`,
+  );
+  type Row = Pick<Evidence, 'tier' | 'source' | 'says' | 'detail'> & {
+    id: number;
+    reason: Evidence['reason'] | null;
+    notice: Notice | null;
+    raw_excerpt: string | null;
+    fetched_at: string;
+  };
+  return links.map((link) => {
+    const entry: LinkEvidence = {
+      // The shared match key, not `display_url`: that is the first poster's URL, tracking parameters included.
+      displayUrl: link.match_key,
+      evidence: (cited.all(link.match_key) as Row[]).map((row) => {
+        const e: Evidence & { id: number } = {
+          id: row.id,
+          tier: row.tier,
+          source: row.source,
+          says: row.says,
+          detail: row.detail,
+          rawExcerpt: row.raw_excerpt ?? '',
+          fetchedAt: new Date(row.fetched_at),
+        };
+        if (row.reason) e.reason = row.reason;
+        if (row.notice) e.notice = row.notice;
+        return e;
+      }),
+    };
+    if (link.resolved_url) entry.resolvedUrl = link.resolved_url;
+    const verdict = latestVerdict(db, link.match_key);
+    if (verdict) entry.verdict = verdict;
+    return entry;
+  });
+}
+
+/** When the next check of any of the user's queued, routed links is due. */
+export function nextCheckAt(db: Database, userId: number): Date | undefined {
+  const row = db
+    .prepare(
+      `SELECT min(l.next_check_at) AS at FROM links l
+       WHERE l.checker_id <> 'unrouted' AND EXISTS (
+         SELECT 1 FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+         WHERE pl.match_key = l.match_key AND pl.user_id = ? AND p.left_queue_at IS NULL)`,
+    )
+    .get(userId) as { at: string | null };
+  return row.at ? new Date(row.at) : undefined;
+}
+
 /** Queued posts that carry this link, with their due time. */
 export function queuedPostsWithLink(db: Database, matchKey: string): { userId: number; postId: string; dueAt: Date | null }[] {
   const rows = db

@@ -1,10 +1,17 @@
 import { postVerdict } from '../core/verdict/decide';
+import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
 import { Layout, utcTime } from './pages';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
 export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
-export type Summary = { counts: Record<Badge, number>; lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
+export type Summary = {
+  counts: Record<Badge, number>;
+  lastSyncAt?: Date;
+  nextSyncAt?: Date;
+  nextCheckAt?: Date;
+  lastSyncFailed: boolean;
+};
 
 export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
 
@@ -73,6 +80,60 @@ function badgeText(row: TimelineRow, badge: Badge): string {
   return badge;
 }
 
+const EVIDENCE_COLUMNS = ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched'];
+
+/** Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice. */
+function EvidenceDrawer({ links, summary }: { links: LinkEvidence[]; summary: string }) {
+  return (
+    <details>
+      <summary>Why: {summary}</summary>
+      {links.map((link) => (
+        <div class="link-evidence">
+          <p>
+            {link.displayUrl}
+            {link.resolvedUrl && link.resolvedUrl !== link.displayUrl ? ` → ${link.resolvedUrl}` : ''}
+          </p>
+          <p>{link.verdict ? `Last checked ${utcTime(link.verdict.decidedAt)}` : 'Not checked yet'}</p>
+          {link.verdict?.notice && <p>Notice: {link.verdict.notice}</p>}
+          {link.evidence.length > 0 && (
+            <table>
+              <thead>
+                <tr>
+                  {EVIDENCE_COLUMNS.map((column) => (
+                    <th scope="col">{column}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {link.evidence.map((e) => (
+                  <tr>
+                    <td>{e.tier}</td>
+                    <td>{e.source}</td>
+                    <td>{e.says}</td>
+                    <td>{e.detail}</td>
+                    <td>{e.rawExcerpt}</td>
+                    <td>{utcTime(e.fetchedAt)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {link.verdict && link.verdict.conflicts.length > 0 && (
+            <>
+              <p>Conflicts</p>
+              <ul>
+                {link.verdict.conflicts.map((conflict) => (
+                  <li>{conflict}</li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      ))}
+    </details>
+  );
+}
+
 function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
@@ -90,6 +151,7 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
       </div>
       <p class="excerpt">{row.excerpt}</p>
       {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
+      {row.links && row.links.length > 0 && <EvidenceDrawer links={row.links} summary={badgeText(row, badge)} />}
       {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
         <p>
           {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
@@ -137,6 +199,7 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
       <p class="summary">
         <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
         {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
+        {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
       </p>
       {summary.lastSyncFailed && <p>Last sync failed. This is what Lastcall saw before it.</p>}
       {groups.length === 0 ? (
