@@ -33,6 +33,8 @@ export function attachGrant(db: Database, grantId: number, account: { id: string
     // Only a pending grant may be attached; anything else rolls back the delete and the upsert.
     const attached = db.prepare('UPDATE grants SET user_id = ? WHERE id = ? AND user_id IS NULL').run(userId, grantId);
     if (attached.changes !== 1) throw new Error(`attachGrant: grant ${grantId} is not a pending grant`);
+    // The sign-in's own requests were logged before the user existed.
+    db.prepare('UPDATE buffer_requests SET user_id = ? WHERE grant_id = ? AND user_id IS NULL').run(userId, grantId);
     return userId;
   })();
 }

@@ -6,6 +6,7 @@ import type { Config } from '../config';
 import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
+import type { TokenOwner } from '../auth/tokenOwner';
 import { ACCOUNT, channelsDocument } from '../buffer/documents';
 import { BufferError, request, SignInAgainError } from '../buffer/gateway';
 import { attachGrant, deleteGrant, getGrantForUser, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
@@ -25,6 +26,8 @@ export type AppDeps = {
   db: Database;
   fetch: typeof fetch;
   now: () => Date;
+  tokens: TokenOwner;
+  sleep: (ms: number) => Promise<void>;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -59,7 +62,7 @@ function sameString(a: string, b: string): boolean {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
-  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokenKey: deps.config.tokenKey };
+  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
   /** Account page data per grant ID, so reloads within the TTL cost no Buffer requests. Only successes are cached. */
   const pageCache = new Map<number, { email: string; organizations: Organization[]; at: number }>();
   app.get('/health', (c) => c.json({ ok: true }));

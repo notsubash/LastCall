@@ -1,6 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
+import { createTokenOwner } from './auth/tokenOwner';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
 import { createApp } from './web/app';
@@ -9,7 +11,12 @@ const config = loadConfig(process.env);
 
 const db = openDb(config.databasePath);
 
-const app = createApp({ config, db, fetch, now: () => new Date() });
+const now = () => new Date();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// One token owner per process; the owner ID names this process in a grant's refresh lease.
+const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
+
+const app = createApp({ config, db, fetch, now, tokens, sleep });
 
 // Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')

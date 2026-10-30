@@ -5,6 +5,7 @@ import type { Config } from '../config';
 import { openDb } from '../db/db';
 import { open } from '../auth/seal';
 import { challengeFor } from '../auth/pkce';
+import { createTokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer, MOCK_ACCESS_PREFIX, MOCK_REFRESH_PREFIX } from '../../test/support/mockTokenServer';
 import { createApp, type AppDeps } from './app';
 
@@ -34,6 +35,13 @@ const config: Config = {
 };
 const now = new Date('2026-10-29T12:00:00Z');
 const BASE = 'https://localhost:3443';
+
+/** Full app deps around one fetch: the token owner and the gateway share it, as in server.ts. */
+function appDeps(db: Database, fetch: typeof globalThis.fetch, clock: () => Date): AppDeps {
+  const sleep = async () => {};
+  const tokens = createTokenOwner({ db, fetch, now: clock, tokenKey: config.tokenKey, config, sleep, ownerId: 'test-owner' });
+  return { config, db, fetch, now: clock, tokens, sleep };
+}
 
 /** The cookies a browser would hold: applies each Set-Cookie (Max-Age=0 deletes). Paths are ignored; every cookie here is sent to /auth/*. */
 class CookieJar {
@@ -101,7 +109,7 @@ describe('OAuth sign-in and pages', () => {
         : new Response('{"errors":[{"message":"boom"}]}', { status });
     }) as typeof fetch;
     tokenServer = createMockTokenServer(bufferFake);
-    app = createApp({ config, db, fetch: tokenServer.fetch, now: () => clock });
+    app = createApp(appDeps(db, tokenServer.fetch, () => clock));
   });
 
   afterEach(() => {
@@ -233,14 +241,15 @@ describe('OAuth sign-in and pages', () => {
   it('token endpoint unreachable → 502, nothing stored, logged by error name only', async () => {
     const { jar, state, verifier } = await login();
     const code = issue(challengeFor(verifier));
-    const offline = createApp({
-      config,
-      db,
-      fetch: (async () => {
-        throw new TypeError(`fetch failed for ${code}`);
-      }) as typeof fetch,
-      now: () => clock,
-    });
+    const offline = createApp(
+      appDeps(
+        db,
+        (async () => {
+          throw new TypeError(`fetch failed for ${code}`);
+        }) as typeof fetch,
+        () => clock,
+      ),
+    );
 
     const res = await offline.request(`${BASE}/auth/callback?${new URLSearchParams({ code, state })}`, {
       headers: { cookie: jar.header() },
@@ -399,12 +408,11 @@ describe('OAuth sign-in and pages', () => {
       expect(bufferCalls - callsBefore).toBe(4);
     });
 
-    it('the cache does not hide an expired grant', async () => {
+    it('the cache does not hide a lost grant', async () => {
       const jar = await signIn();
-      clock = new Date(now.getTime() + 57 * 60_000);
       expect((await home(jar.header())).status).toBe(200);
       const callsBefore = bufferCalls;
-      clock = new Date(now.getTime() + 59 * 60_000 + 1); // past expires_at (issue + 3600 s − 60 s), cache still fresh
+      db.prepare("UPDATE grants SET status = 'needs_reconnect'").run(); // cache still fresh
 
       const res = await home(jar.header());
 
@@ -449,11 +457,12 @@ describe('OAuth sign-in and pages', () => {
       expect(count(db, 'buffer_requests') - before).toBe(1);
     });
 
-    it('expired grant → "Sign in again" and no Buffer request', async () => {
+    it('expired grant whose refresh is refused → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const before = count(db, 'buffer_requests');
       const callsBefore = bufferCalls;
       clock = new Date(now.getTime() + 2 * 3600 * 1000);
+      tokenServer.failNext('invalid_grant');
 
       const res = await home(jar.header());
 
