@@ -54,6 +54,7 @@ describe('badgeFor', () => {
     { name: 'fresh', over: { linkVerdicts: ['fresh'] }, badge: 'Fresh' },
     { name: 'stale', over: { linkVerdicts: ['fresh', 'stale'], staleReason: 'sold out' }, badge: 'Stale' },
     { name: 'cant_check', over: { linkVerdicts: ['fresh', 'cant_check'] }, badge: "Can't check" },
+    { name: 'checking', over: { linkVerdicts: ['fresh', 'checking'] }, badge: 'Checking' },
     { name: 'held', over: { linkVerdicts: ['stale'], hold: hold('held') }, badge: 'Held' },
     { name: 'failed hold', over: { linkVerdicts: ['stale'], hold: hold('failed') }, badge: 'Stale' },
   ])('$name → $badge', ({ over, badge }) => {

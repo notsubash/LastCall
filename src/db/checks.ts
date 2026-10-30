@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import type { Evidence } from '../core/evidence';
+import type { Evidence, Notice } from '../core/evidence';
 import type { CheckerId } from '../core/url/links';
 import type { Verdict, VerdictValue } from '../core/verdict/decide';
 
@@ -38,7 +38,8 @@ export function saveCheck(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   const insertVerdict = db.prepare(
-    'INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, ?, ?, ?, ?, ?)',
+    `INSERT INTO verdicts (match_key, verdict, reason, tier_used, conflicts, notice, needs_confirmation, evidence_ids, decided_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   return db.transaction(() => {
     const latest = latestVerdict(db, matchKey);
@@ -49,19 +50,51 @@ export function saveCheck(
           .lastInsertRowid,
       ),
     );
-    insertVerdict.run(matchKey, verdict.verdict, verdict.reason, verdict.tierUsed, JSON.stringify(ids), now.toISOString());
+    insertVerdict.run(
+      matchKey,
+      verdict.verdict,
+      verdict.reason,
+      verdict.tierUsed,
+      JSON.stringify(verdict.conflicts),
+      verdict.notice ?? null,
+      verdict.needsConfirmation?.toISOString() ?? null,
+      JSON.stringify(ids),
+      now.toISOString(),
+    );
     if (!latest) return { changed: true };
-    const previous: Verdict = { verdict: latest.verdict, reason: latest.reason, tierUsed: latest.tierUsed };
+    const { decidedAt: _, ...previous } = latest;
     return { changed: previous.verdict !== verdict.verdict, previous };
   })();
 }
 
+type VerdictRow = {
+  verdict: VerdictValue;
+  reason: string | null;
+  tier_used: Verdict['tierUsed'];
+  conflicts: string | null;
+  notice: Notice | null;
+  needs_confirmation: string | null;
+  decided_at: string;
+};
+
 export function latestVerdict(db: Database, matchKey: string): (Verdict & { decidedAt: Date }) | undefined {
   const row = db
-    .prepare('SELECT verdict, reason, tier_used, decided_at FROM verdicts WHERE match_key = ? ORDER BY decided_at DESC, id DESC LIMIT 1')
-    .get(matchKey) as { verdict: VerdictValue; reason: string | null; tier_used: number | null; decided_at: string } | undefined;
+    .prepare(
+      `SELECT verdict, reason, tier_used, conflicts, notice, needs_confirmation, decided_at FROM verdicts
+       WHERE match_key = ? ORDER BY decided_at DESC, id DESC LIMIT 1`,
+    )
+    .get(matchKey) as VerdictRow | undefined;
   if (!row) return undefined;
-  return { verdict: row.verdict, reason: row.reason ?? '', tierUsed: row.tier_used, decidedAt: new Date(row.decided_at) };
+  const verdict: Verdict & { decidedAt: Date } = {
+    verdict: row.verdict,
+    reason: row.reason ?? '',
+    tierUsed: row.tier_used,
+    conflicts: row.conflicts ? (JSON.parse(row.conflicts) as string[]) : [],
+    decidedAt: new Date(row.decided_at),
+  };
+  if (row.notice) verdict.notice = row.notice;
+  if (row.needs_confirmation) verdict.needsConfirmation = new Date(row.needs_confirmation);
+  return verdict;
 }
 
 /** Users with a post still in the queue that carries this link. */

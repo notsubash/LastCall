@@ -25,7 +25,7 @@ describe('openDb', () => {
     const db = openDb(path);
     const rows = db.prepare('SELECT name FROM schema_migrations').all();
     db.close();
-    expect(rows).toEqual([{ name: '001-init.sql' }, { name: '002-tracer.sql' }, { name: '003-evidence-notice.sql' }]);
+    expect(rows).toEqual([{ name: '001-init.sql' }, { name: '002-tracer.sql' }, { name: '003-evidence-notice.sql' }, { name: '004-verdicts-v1.sql' }]);
   });
 });
 

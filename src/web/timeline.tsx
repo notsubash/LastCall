@@ -2,11 +2,11 @@ import { postVerdict } from '../core/verdict/decide';
 import type { TimelineRow } from '../db/queue';
 import { Layout, utcTime } from './pages';
 
-export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Held';
+export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
 export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
 export type Summary = { counts: Record<Badge, number>; lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
 
-export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Not checked yet', 'Fresh', 'No link'];
+export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
 
 const VERDICT_BADGE: Record<ReturnType<typeof postVerdict>, Badge> = {
   no_link: 'No link',
@@ -14,6 +14,7 @@ const VERDICT_BADGE: Record<ReturnType<typeof postVerdict>, Badge> = {
   fresh: 'Fresh',
   stale: 'Stale',
   cant_check: "Can't check",
+  checking: 'Checking',
 };
 
 /** The `?notice=` codes the hold and restore routes redirect with. Any other value shows nothing. */
@@ -64,6 +65,7 @@ export function groupByDay(rows: TimelineRow[]): DayGroup[] {
 
 function badgeText(row: TimelineRow, badge: Badge): string {
   if (badge === 'Stale') return `Stale: ${row.staleReason ?? ''}`;
+  if (badge === 'Checking') return 'Checking: confirming in 10 minutes';
   if (badge === 'Held' && row.hold) {
     const was = formatter(row.timezone, { day: 'numeric', month: 'short', ...HH_MM }).format(new Date(row.hold.originalDueAt));
     return `Held: ${row.hold.reason}, was ${was}`;

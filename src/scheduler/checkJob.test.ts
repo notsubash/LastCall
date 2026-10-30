@@ -88,7 +88,7 @@ describe('link checks', () => {
 
       const verdict = await checkLink(deps, link(TEE));
 
-      expect(verdict).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1 });
+      expect(verdict).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: [] });
       expect(fetched).toEqual([TEE_FEED]);
       expect(count('evidence')).toBe(1);
       expect(count('verdicts')).toBe(1);
@@ -103,7 +103,7 @@ describe('link checks', () => {
       });
       const evidenceId = (db.prepare('SELECT id FROM evidence').get() as { id: number }).id;
       expect(db.prepare('SELECT evidence_ids FROM verdicts').get()).toEqual({ evidence_ids: JSON.stringify([evidenceId]) });
-      expect(latestVerdict(db, TEE)).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, decidedAt: clock });
+      expect(latestVerdict(db, TEE)).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: [], decidedAt: clock });
       expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
       expect(kinds(alice)).toEqual(['check']);
       expect(listActivity(db, alice, 1)[0]).toMatchObject({
@@ -126,7 +126,7 @@ describe('link checks', () => {
       clock = new Date(clock.getTime() + 15 * MINUTE);
       const verdict = await checkLink(deps, link(TEE));
 
-      expect(verdict).toEqual({ verdict: 'fresh', reason: 'in stock', tierUsed: 1 });
+      expect(verdict).toEqual({ verdict: 'fresh', reason: 'in stock', tierUsed: 1, conflicts: [] });
       expect(kinds(alice)).toEqual(['check', 'check', 'check', 'verdict_changed']);
       expect(latestVerdict(db, TEE)).toMatchObject({ verdict: 'fresh', decidedAt: clock });
       expect(ledger()).toBe(0);
@@ -166,7 +166,7 @@ describe('link checks', () => {
     it("is Can't check with the error as detail when the fetch fails", async () => {
       pages.set(TEE_FEED, { ok: false, error: 'timeout', redirects: [] });
 
-      expect(await checkLink(deps, link(TEE))).toEqual({ verdict: 'cant_check', reason: 'timeout', tierUsed: null });
+      expect(await checkLink(deps, link(TEE))).toEqual({ verdict: 'cant_check', reason: 'timeout', tierUsed: null, conflicts: [] });
       expect(db.prepare('SELECT says, detail FROM evidence').get()).toEqual({ says: 'none', detail: 'timeout' });
       expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
     });
@@ -183,7 +183,7 @@ describe('link checks', () => {
 
       const verdict = await checkLink(deps, link(walled, 'walled'));
 
-      expect(verdict).toEqual({ verdict: 'cant_check', reason: "this site doesn't allow automated checks", tierUsed: null });
+      expect(verdict).toEqual({ verdict: 'cant_check', reason: "this site doesn't allow automated checks", tierUsed: null, conflicts: [] });
       expect(fetched).toEqual([]);
       expect(db.prepare('SELECT tier, source, says, detail FROM evidence').get()).toEqual({
         tier: 4,

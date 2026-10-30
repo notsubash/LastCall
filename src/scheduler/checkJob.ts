@@ -14,7 +14,7 @@ const RECHECK_MS = 15 * 60_000;
 const LINKS_PER_CALL = 20;
 /** The product path after any locale (`/en-gb`) and collection (`/collections/x`) prefix. */
 const PRODUCT_HANDLE = /\/products\/([^/.]+)\/?$/;
-const LABEL: Record<VerdictValue, string> = { fresh: 'Fresh', stale: 'Stale', cant_check: "Can't check" };
+const LABEL: Record<VerdictValue, string> = { fresh: 'Fresh', stale: 'Stale', cant_check: "Can't check", checking: 'Checking' };
 
 export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict> {
   const { db } = deps;
