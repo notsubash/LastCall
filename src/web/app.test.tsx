@@ -22,6 +22,10 @@ describe('GET /health', () => {
 
 const accountFixture = readFileSync(new URL('../../test/fixtures/buffer/account.json', import.meta.url), 'utf8');
 const channelsFixture = readFileSync(new URL('../../test/fixtures/buffer/channels.json', import.meta.url), 'utf8');
+/** A Sync answer with no posts and no channels. */
+const EMPTY_SYNC_PAGE = JSON.stringify({
+  data: { channels: [], upcoming: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+});
 
 const config: Config = {
   clientId: 'client-test-id',
@@ -71,6 +75,7 @@ describe('OAuth sign-in and pages', () => {
   let db: Database;
   let accountStatus: number;
   let channelsStatus: number;
+  let syncStatus: number;
   let accountBody: string;
   let channelsBody: string;
   let bufferCalls: number;
@@ -84,6 +89,7 @@ describe('OAuth sign-in and pages', () => {
     db = openDb(':memory:');
     accountStatus = 200;
     channelsStatus = 200;
+    syncStatus = 200;
     accountBody = accountFixture;
     channelsBody = channelsFixture;
     bufferCalls = 0;
@@ -103,7 +109,9 @@ describe('OAuth sign-in and pages', () => {
         ? [accountStatus, accountBody]
         : query.startsWith('query Channels')
           ? [channelsStatus, channelsBody]
-          : [400, '{"errors":[{"message":"unknown document"}]}'];
+          : query.startsWith('query Sync')
+            ? [syncStatus, EMPTY_SYNC_PAGE]
+            : [400, '{"errors":[{"message":"unknown document"}]}'];
       return status === 200
         ? new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })
         : new Response('{"errors":[{"message":"boom"}]}', { status });
@@ -287,7 +295,12 @@ describe('OAuth sign-in and pages', () => {
     expect(open(grants[0]!.access_enc, config.tokenKey)).toMatch(new RegExp(`^${MOCK_ACCESS_PREFIX}`));
     expect(open(grants[0]!.refresh_enc, config.tokenKey)).toMatch(new RegExp(`^${MOCK_REFRESH_PREFIX}`));
 
-    expect(db.prepare('SELECT purpose, status FROM buffer_requests').all()).toEqual([{ purpose: 'sign-in', status: 200 }]);
+    // The account read, then the first sync: one Sync per organization in the fixture.
+    expect(db.prepare('SELECT purpose, status FROM buffer_requests ORDER BY id').all()).toEqual([
+      { purpose: 'sign-in', status: 200 },
+      { purpose: 'sync', status: 200 },
+      { purpose: 'sync', status: 200 },
+    ]);
 
     const cleared = setCookieFor(res, 'lc_oauth')!;
     expect(cleared).toMatch(/Max-Age=0/);
@@ -315,6 +328,42 @@ describe('OAuth sign-in and pages', () => {
     expect(replay.status).toBe(400);
     expect(tokenServer.calls).toBe(1);
     expect(count(db, 'grants')).toBe(1);
+  });
+
+  it('sign-in saves organizations from the account read and runs the first sync', async () => {
+    const { jar, state, verifier } = await login();
+
+    const res = await callback(jar, { code: issue(challengeFor(verifier)), state });
+
+    expect(res.status).toBe(302);
+    expect(db.prepare('SELECT id, name FROM organizations ORDER BY id').all()).toEqual([
+      { id: 'org_fake_0001', name: 'Fake Org One' },
+      { id: 'org_fake_0002', name: 'Fake Org Two' },
+    ]);
+    expect(db.prepare('SELECT orgs_synced_at, last_sync_at FROM users').get()).toEqual({
+      orgs_synced_at: now.toISOString(),
+      last_sync_at: now.toISOString(),
+    });
+    const activity = db.prepare('SELECT kind, refs FROM activity_log ORDER BY id').all();
+    expect(activity[0]).toEqual({ kind: 'sync_started', refs: JSON.stringify({ trigger: 'sign-in' }) });
+    expect(activity.at(-1)).toMatchObject({ kind: 'sync_finished' });
+  });
+
+  it('a failed first sync still signs in and redirects to /', async () => {
+    syncStatus = 500;
+    const { jar, state, verifier } = await login();
+
+    const res = await callback(jar, { code: issue(challengeFor(verifier)), state });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/');
+    expect(setCookieFor(res, 'lc_session')).toBeDefined();
+    expect(count(db, 'grants')).toBe(1);
+    expect(db.prepare('SELECT kind FROM activity_log ORDER BY id').all()).toEqual([
+      { kind: 'sync_started' },
+      { kind: 'sync_failed' },
+    ]);
+    expect(consoleLines).toContain('First sync failed: BufferError HTTP 500');
   });
 
   it('Buffer account read fails → 502 and the pending grant is deleted', async () => {
@@ -375,11 +424,8 @@ describe('OAuth sign-in and pages', () => {
       expect(html).not.toMatch(/fake\.bsky\.social · bluesky[^<]*disconnected/);
       expect(count(db, 'buffer_requests') - before).toBe(2);
       expect(bufferCalls - callsBefore).toBe(2);
-      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual([
-        { status: 200 },
-        { status: 200 },
-        { status: 200 },
-      ]);
+      // Sign-in (account read and a Sync per organization), then this page's two reads.
+      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual(Array(5).fill({ status: 200 }));
     });
 
     it('two loads within 5 minutes → 2 Buffer requests in total', async () => {

@@ -1,7 +1,7 @@
 /** Buffer's budget windows, named by length: 15 minutes, 24 hours, 30 days. */
 export type Window = 'm15' | 'h24' | 'd30';
 
-const WINDOW_SECONDS: Record<Window, number> = { m15: 900, h24: 86_400, d30: 2_592_000 };
+export const WINDOW_SECONDS: Record<Window, number> = { m15: 900, h24: 86_400, d30: 2_592_000 };
 const WINDOWS = Object.keys(WINDOW_SECONDS) as Window[];
 
 /** Requests Lastcall may send in a window, as a function of the connected user count. */

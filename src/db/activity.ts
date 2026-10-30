@@ -28,3 +28,8 @@ export function listActivity(db: Database, userId: number, limit: number): Activ
     .all(userId, limit) as { at: string; kind: string; message: string; refs: string | null }[];
   return rows.map((row) => ({ ...row, refs: row.refs === null ? null : (JSON.parse(row.refs) as Record<string, unknown>) }));
 }
+
+/** Shared housekeeping (P1-12): deletes every user's rows older than `before`. Returns the count deleted. */
+export function pruneActivity(db: Database, before: Date): number {
+  return db.prepare('DELETE FROM activity_log WHERE at < ?').run(before.toISOString()).changes;
+}

@@ -5,6 +5,7 @@ import { serve } from '@hono/node-server';
 import { createTokenOwner } from './auth/tokenOwner';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { startScheduler } from './scheduler/tick';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -32,3 +33,6 @@ const tls = config.appBaseUrl.startsWith('https://localhost')
 serve({ fetch: app.fetch, port: config.port, ...tls }, (info) => {
   console.log(`Lastcall listening on port ${info.port}`);
 });
+
+// Scheduled syncs and housekeeping, in this process only (there is exactly one app container).
+startScheduler({ db, gateway: { db, fetch, now, tokens, sleep }, now });

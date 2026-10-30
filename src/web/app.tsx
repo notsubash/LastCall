@@ -10,6 +10,8 @@ import type { TokenOwner } from '../auth/tokenOwner';
 import { ACCOUNT, channelsDocument } from '../buffer/documents';
 import { BufferError, request, SignInAgainError } from '../buffer/gateway';
 import { attachGrant, deleteGrant, getGrantForUser, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { saveOrganizations } from '../db/queue';
+import { syncUser } from '../sync/sync';
 import {
   AboutCheckerPage,
   AccountPage,
@@ -156,7 +158,7 @@ export function createApp(deps: AppDeps): Hono {
     // 6–7. Read the account through the gateway, then attach the grant. Any failure drops the pending grant.
     let userId: number;
     try {
-      const data = await request<{ account?: { id?: unknown; email?: unknown } }>(
+      const data = await request<{ account?: { id?: unknown; email?: unknown; organizations?: unknown } }>(
         gateway,
         grantId,
         ACCOUNT,
@@ -165,8 +167,13 @@ export function createApp(deps: AppDeps): Hono {
       );
       const id = data?.account?.id;
       const email = data?.account?.email;
-      if (typeof id !== 'string' || !id || typeof email !== 'string') throw new Error('account response is malformed');
+      const orgs = data?.account?.organizations;
+      if (typeof id !== 'string' || !id || typeof email !== 'string' || !Array.isArray(orgs)) {
+        throw new Error('account response is malformed');
+      }
       userId = attachGrant(db, grantId, { id, email }, now());
+      // The same read stamps orgs_synced_at, so the first sync does not read the account again.
+      saveOrganizations(db, userId, orgs as { id: string; name: string }[], now());
     } catch (err) {
       deleteGrant(db, grantId);
       console.error(`Sign-in failed at account read: ${errorLabel(err)}`);
@@ -183,7 +190,14 @@ export function createApp(deps: AppDeps): Hono {
       maxAge: SESSION_MAX_AGE,
     });
 
-    // 9.
+    // 9. First sync. A failure still lands on `/`: the timeline shows it.
+    try {
+      await syncUser({ db, gateway, now }, userId, 'sign-in');
+    } catch (err) {
+      console.error(`First sync failed: ${errorLabel(err)}`);
+    }
+
+    // 10.
     return c.redirect('/', 302);
   });
 
