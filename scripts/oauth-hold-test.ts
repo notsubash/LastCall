@@ -71,6 +71,12 @@ export async function main(deps: HoldTestDeps): Promise<boolean> {
       },
     });
     postId = succeeded('1. createPost', created.createPost).id;
+    // Lets the guard allow the final deletePost: this run created the post, so it is a sample.
+    db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(
+      users[0]!.id,
+      postId,
+      deps.now().toISOString(),
+    );
 
     // 2. Read it back: text0 and dueAt0 are what every later step must preserve.
     const read0 = await readPost(postId);

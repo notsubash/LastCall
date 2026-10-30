@@ -22,6 +22,13 @@ export class BufferError extends Error {
   }
 }
 
+/** Posts this user's sign-in created. A pending grant (no user yet) has none. */
+function sampleIds(db: Database, userId: number | null): Set<string> {
+  if (userId === null) return new Set();
+  const rows = db.prepare('SELECT post_id FROM sample_posts WHERE user_id = ?').all(userId) as { post_id: string }[];
+  return new Set(rows.map((row) => row.post_id));
+}
+
 /** The one door for every Buffer API request: guard, grant check, ledger row before send, reconcile after. */
 export async function request<T>(
   deps: GatewayDeps,
@@ -31,11 +38,11 @@ export async function request<T>(
   purpose: string,
 ): Promise<T> {
   const { db } = deps;
-  assertSafe(document, variables);
-
   const grant = db.prepare('SELECT user_id, access_enc, expires_at, status FROM grants WHERE id = ?').get(grantId) as
     | { user_id: number | null; access_enc: string; expires_at: string; status: string }
     | undefined;
+  assertSafe(document, variables, { now: deps.now(), deletableIds: sampleIds(db, grant?.user_id ?? null) });
+
   if (!grant || grant.status !== 'active' || new Date(grant.expires_at).getTime() <= deps.now().getTime()) {
     throw new SignInAgainError('Sign in again');
   }

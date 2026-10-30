@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
-import { insertPendingGrant } from '../db/accounts';
-import { ACCOUNT, channelsDocument } from './documents';
+import { attachGrant, insertPendingGrant } from '../db/accounts';
+import { ACCOUNT, channelsDocument, DELETE_POST } from './documents';
 import { BufferError, request, SignInAgainError } from './gateway';
 import { UnsafeRequestError } from './guards';
 
@@ -206,6 +206,46 @@ describe('gateway request', () => {
     expect((err as BufferError).status).toBe(500);
     expect((err as BufferError).message).not.toContain('AT-plain');
     expect(db.prepare('SELECT status FROM buffer_requests').all()).toEqual([{ status: 500 }]);
+  });
+
+  describe('deletePost', () => {
+    const deleted = () =>
+      new Response(JSON.stringify({ data: { deletePost: { __typename: 'DeletePostSuccess', id: 'p1' } } }), {
+        status: 200,
+        headers,
+      });
+    const sample = (userId: number, postId: string) =>
+      db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, postId, issuedAt.toISOString());
+
+    it('sends a deletePost for a post this user sampled, and logs it', async () => {
+      sample(attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt), 'p1');
+      const fake = fakeFetch(deleted);
+
+      await request(deps(fake.fn), grantId, DELETE_POST, { id: 'p1' }, 'cleanup');
+
+      expect(fake.calls).toHaveLength(1);
+      expect(ledgerCount(db)).toBe(1);
+    });
+
+    it('refuses a deletePost for any other post, before fetching or logging', async () => {
+      sample(attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt), 'p1');
+      const fake = fakeFetch(deleted);
+
+      await expect(request(deps(fake.fn), grantId, DELETE_POST, { id: 'p2' }, 'cleanup')).rejects.toBeInstanceOf(UnsafeRequestError);
+      expect(fake.calls).toHaveLength(0);
+      expect(ledgerCount(db)).toBe(0);
+    });
+
+    it('does not let a user delete a post another user sampled', async () => {
+      const otherGrant = insertPendingGrant(db, pair, tokenKey, issuedAt);
+      sample(attachGrant(db, otherGrant, { id: 'acct_2', email: 'other@example.com' }, issuedAt), 'p1');
+      attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt);
+      const fake = fakeFetch(deleted);
+
+      await expect(request(deps(fake.fn), grantId, DELETE_POST, { id: 'p1' }, 'cleanup')).rejects.toBeInstanceOf(UnsafeRequestError);
+      expect(fake.calls).toHaveLength(0);
+      expect(ledgerCount(db)).toBe(0);
+    });
   });
 });
 

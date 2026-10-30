@@ -101,6 +101,7 @@ describe('oauth-hold-test main', () => {
       'DeletePost',
     ]);
     expect(ledgerRows()).toBe(7);
+    expect(db.prepare('SELECT post_id FROM sample_posts').all()).toEqual([{ post_id: 'post_1' }]);
     expect(lines.filter((l) => l.startsWith('PASS'))).toHaveLength(7);
     expect(lines.some((l) => l.startsWith('FAIL'))).toBe(false);
     expect(lines.at(-1)).toBe('ledger rows for this run: 7');
