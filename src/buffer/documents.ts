@@ -3,17 +3,37 @@ const MAX_ALIASES = 30;
 
 export const ACCOUNT = 'query Account { account { id email organizations { id name } } }';
 
-/** One query listing channels for every organization, aliased o0…oN. Variables are `{ o0: orgIds[0], … }`. */
-export function channelsDocument(orgIds: string[]): string {
-  if (orgIds.length > MAX_ALIASES) {
-    throw new Error(`channelsDocument: ${orgIds.length} organizations exceeds ${MAX_ALIASES} aliases`);
+/** Posts per sync page. Provisional: Buffer documents no maximum `first` (Q9). */
+export const PAGE_SIZE = 50;
+
+/**
+ * Link-carrying fields per PostMetadata union member. Only BlueskyPostMetadata.linkAttachment is verified
+ * (docs reference); add a member here once the reference lists it.
+ */
+const METADATA_LINKS = '__typename ... on BlueskyPostMetadata { linkAttachment { url } }';
+
+const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id name } metadata { ${METADATA_LINKS} }`;
+const SYNC_CONNECTION = `{ edges { node { ${SYNC_NODE} } } pageInfo { hasNextPage endCursor } }`;
+
+/**
+ * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels
+ * and held drafts when asked. Without held tags there is no `held` alias (an empty tagIds list is unverified).
+ */
+export function syncDocument(opts: { channels: boolean; held: boolean }): string {
+  const params = ['$org: OrganizationId!', '$start: DateTime!', '$end: DateTime!', '$first: Int!', '$after: String'];
+  if (opts.held) params.push('$heldTags: [TagId!]!');
+  const fields = [
+    `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
+  ];
+  if (opts.channels) {
+    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected }');
   }
-  const aliases = orgIds.map((_, i) => `o${i}`);
-  const params = aliases.map((a) => `$${a}: OrganizationId!`).join(', ');
-  const fields = aliases
-    .map((a) => `  ${a}: channels(input: {organizationId: $${a}}) { id name service isDisconnected }`)
-    .join('\n');
-  return `query Channels(${params}) {\n${fields}\n}`;
+  if (opts.held) {
+    fields.push(
+      `  held: posts(first: $first, input: {organizationId: $org, filter: {status: [draft], tagIds: $heldTags}}) ${SYNC_CONNECTION}`,
+    );
+  }
+  return `query Sync(${params.join(', ')}) {\n${fields.join('\n')}\n}`;
 }
 
 /** Post fields read back after a write or a re-read. */
@@ -34,3 +54,38 @@ export const EDIT_POST = `mutation EditPost($input: EditPostInput!) { editPost(i
 
 export const DELETE_POST =
   'mutation DeletePost($id: PostId!) { deletePost(input: { id: $id }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } } }';
+
+/** `$p0: PostId!, $p1: PostId!, …` for aliases `prefix0…prefix(n−1)`, refusing more than MAX_ALIASES. */
+function aliasesFor(name: string, prefix: string, n: number): string[] {
+  if (n > MAX_ALIASES) throw new Error(`${name}: ${n} posts exceeds ${MAX_ALIASES} aliases`);
+  return Array.from({ length: n }, (_, i) => `${prefix}${i}`);
+}
+
+/** The batched re-read before a write, aliased p0…p(n−1). Variables are `{ p0: postIds[0], … }`. */
+export function readPostsDocument(n: number): string {
+  const aliases = aliasesFor('readPostsDocument', 'p', n);
+  const params = aliases.map((a) => `$${a}: PostId!`).join(', ');
+  const fields = aliases
+    .map((a) => `  ${a}: post(input: { id: $${a} }) { id status dueAt text shareMode tags { id } }`)
+    .join('\n');
+  return `query ReadPosts(${params}) {\n${fields}\n}`;
+}
+
+/** Fields of an edited post, read only from a PostActionSuccess. */
+const EDIT_RESULT =
+  '__typename ... on PostActionSuccess { post { id status dueAt tags { id } } } ... on MutationError { message } ... on InvalidInputError { message }';
+
+/** The batched hold or restore, aliased e0…e(n−1). Variables are `{ e0: EditPostInput, … }`. */
+export function editPostsDocument(n: number): string {
+  const aliases = aliasesFor('editPostsDocument', 'e', n);
+  const params = aliases.map((a) => `$${a}: EditPostInput!`).join(', ');
+  const fields = aliases.map((a) => `  ${a}: editPost(input: $${a}) { ${EDIT_RESULT} }`).join('\n');
+  return `mutation EditPosts(${params}) {\n${fields}\n}`;
+}
+
+/** Colour of every held tag Lastcall creates. */
+export const HELD_TAG_COLOR = '#B45309';
+
+/** CreateTagPayload is TagActionSuccess or a MutationError member; it has no InvalidInputError (docs reference). */
+export const CREATE_TAG =
+  'mutation CreateTag($org: OrganizationId!, $name: String!, $color: String!) { createTag(input: { organizationId: $org, tag: { name: $name, color: $color } }) { __typename ... on TagActionSuccess { tag { id name } } ... on MutationError { message } } }';

@@ -7,7 +7,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 |---|---|
 | App client ID (public) | qvc0k6j8tQgExL5nsnXdaA5SErKVZNIFarGCOQHV9JK |
 | `APP_HOST` (app) | `lastcall.subash-pandey.com`. Vercel DNS A record → Hetzner server `91.99.103.47` (2026-10-30) |
-| `SHOP_HOST` (demo shop) | _pick when the demo shop lands, e.g. `lastcall-shop.subash-pandey.com` (A record to the same IP + a Caddyfile site block)_ |
+| `SHOP_HOST` (demo shop) | `lastcall-shop.subash-pandey.com` (chosen 2026-10-30). A record → `91.99.103.47` and a Caddyfile site block: _todo in phase 1, Task 12_ |
 | DNS | `subash-pandey.com` uses Vercel DNS (`ns1/ns2.vercel-dns.com`), checked 2026-10-28. an A record to the server is free and don't touch the portfolio |
 | `Account` fields | `id email backupEmail avatar createdAt organizations timezone name preferences connectedApps`. **`email` exists**, so emails need no extra prompt (reference, 2026-10-28) |
 | `Organization` fields | `id channelCount limits members name ownerEmail shouldEnforce2FASetup`. **No nested `channels`** (reference, 2026-10-28) |
@@ -28,7 +28,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | Q8 | `createTag` requires organization admin. Does *attaching* an existing tag (`tagIds` on `editPost`) also require admin? | Tagless fallback; agency persona | High | Open |
 | Q9 | What's the maximum `first` for `posts`? | Sync cost (P1-02) | Med | Not in the reference. Test in W0.4 |
 | Q10 | Can channels come in the same request as organizations? | Judge path budget | Low | **Answered 2026-10-28:** no nested field, but `channels` can be aliased with the first `posts` query per organization. Judge path = 8 requests |
-| Q11 | Do `RateLimit` and `RateLimit-Policy` headers report the **app client's** shared pool? | Governor accuracy | Med | Observe in W0.4 |
+| Q11 | Do `RateLimit` and `RateLimit-Policy` headers report the **app client's** shared pool? | Governor accuracy | Med | **Answered 2026-10-30 (observed):** yes. Quotas 110 / 525 / 15100 = the app-client formula for 1 user. Format in the API reference |
 | Q12 | On channels requiring approval, `needsApproval` conflicts with `saveToDraft: false`. How should an app restore a held post there? | Restore failures on approval channels | Med | Open |
 
 ## Decisions
@@ -36,7 +36,7 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | # | Decision | Result | Status |
 |---|---|---|---|
 | D1 | Stack and hosting | Node 22 + Hono (JSX, htmx, SSE) + SQLite + Vitest + Resend on one Hetzner server (Docker Compose) (ADR-0002) | **Decided** Oct 28 |
-| D2 | Marketplaces and other major platforms | Maximise coverage: each platform gets its strongest legitimate signal (official API, feed, oEmbed, JSON-LD). Only hosts with none go on the walled-host list → Can't check. Which platforms, at which tier and in which phase: the link-coverage review | **Reopened** Oct 28: decide from [the review](research/link-coverage.md) |
+| D2 | Marketplaces and other major platforms | Maximise coverage: each platform gets its strongest legitimate signal (official API, feed, oEmbed, JSON-LD). Only hosts with none go on the walled-host list → Can't check. Which platforms, at which tier and in which phase: the link-coverage review | **Decided** Oct 30 for phase 1: the review's walled list (Etsy, eBay, Walmart, Depop, Payhip, Ko-fi, Redbubble, Stan, Facebook, Instagram, LinkedIn) **plus Amazon** (its terms bar robots). Moving Amazon to a 404-only check would need an ADR |
 | D3 | How the judge sees "Held" | Pre-ticked "hold automatically if this sample goes stale", scoped to `SHOP_HOST` | **Decided** Oct 28 |
 | D4 | Checker User-Agent | Always the Lastcall UA. Accept the coverage it gives; never spoof. Measure from Hetzner after the first deploy | **Decided** Oct 28 |
 | D5 | Name and domain | Lastcall. Two subdomains of `subash-pandey.com`, no purchase. Exact names: see Facts | **Decided**. `APP_HOST` live 2026-10-30, `SHOP_HOST` pending |
@@ -50,6 +50,8 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | D13 | Build order | Tracer bullet first (roadmap) | **Decided** Oct 28 |
 | D14 | Gate process | Lean gates: audited at G2, G4, G5, G6 | **Decided** Oct 28 |
 | D15 | Restore strength | Restore evidence ≥ the hold's causing tier (ADR-0006) | **Decided** Oct 28 |
+| D16 | Sync cadence | Every 3 hours, 6 under budget pressure; app opens reset the timer (ADR-0007) | **Decided** Oct 30 |
+| D17 | Tracer post date (P1-14) | About 3 weeks ahead, inside the 30-day sync window, on the throwaway channel, deleted after the run. Phase 4 must handle +6-month sample posts | **Decided** Oct 30 |
 
 ## Cheap experiments still to run
 

@@ -1,5 +1,5 @@
 # Production: the app plus Caddy (automatic HTTPS). Run on the server from /opt/lastcall.
-# Reads .env in this folder for the app's secrets and for APP_HOST.
+# Reads .env in this folder for the app's secrets and for APP_HOST and SHOP_HOST.
 services:
   app:
     build: .
@@ -19,6 +19,7 @@ services:
       - "443:443"
     environment:
       APP_HOST: ${APP_HOST:?set APP_HOST in .env}
+      SHOP_HOST: ${SHOP_HOST:?set SHOP_HOST in .env}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

@@ -11,6 +11,7 @@ const validEnv = (): Record<string, string | undefined> => ({
   SESSION_SECRET: 'x'.repeat(48),
   TOKEN_ENC_KEY: Buffer.alloc(32, 7).toString('base64'),
   DATABASE_PATH: './data/lastcall.sqlite',
+  SHOP_HOST: 'shop.example.com',
 });
 
 describe('loadConfig', () => {
@@ -37,6 +38,24 @@ describe('loadConfig', () => {
       name: 'short SESSION_SECRET',
       patch: { SESSION_SECRET: SENTINEL },
       message: 'SESSION_SECRET',
+      leaked: SENTINEL,
+    },
+    {
+      name: 'missing SHOP_HOST',
+      patch: { SHOP_HOST: undefined },
+      message: 'SHOP_HOST is required',
+      leaked: undefined,
+    },
+    {
+      name: 'SHOP_HOST with a scheme',
+      patch: { SHOP_HOST: `https://${SENTINEL}.example.com` },
+      message: 'SHOP_HOST must be a bare host',
+      leaked: SENTINEL,
+    },
+    {
+      name: 'SHOP_HOST with a port',
+      patch: { SHOP_HOST: `${SENTINEL}.example.com:443` },
+      message: 'SHOP_HOST must be a bare host',
       leaked: SENTINEL,
     },
     {
@@ -78,7 +97,21 @@ describe('loadConfig', () => {
       redirectUri: 'https://localhost:3443/auth/callback',
       appBaseUrl: 'https://localhost:3443',
       databasePath: './data/lastcall.sqlite',
+      shopHost: 'shop.example.com',
+      operatorAccountId: undefined,
     });
+  });
+
+  it('lowercases SHOP_HOST', () => {
+    expect(loadConfig({ ...validEnv(), SHOP_HOST: 'Shop.Example.COM' }).shopHost).toBe('shop.example.com');
+  });
+
+  it.each([
+    { value: undefined, expected: undefined },
+    { value: '', expected: undefined },
+    { value: 'acct-123', expected: 'acct-123' },
+  ])('OPERATOR_BUFFER_ACCOUNT_ID=$value → operatorAccountId $expected', ({ value, expected }) => {
+    expect(loadConfig({ ...validEnv(), OPERATOR_BUFFER_ACCOUNT_ID: value }).operatorAccountId).toBe(expected);
   });
 
   it('uses PORT when set', () => {

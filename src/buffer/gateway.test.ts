@@ -1,29 +1,48 @@
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
+import type { Config } from '../config';
 import { openDb } from '../db/db';
-import { insertPendingGrant } from '../db/accounts';
-import { ACCOUNT, channelsDocument } from './documents';
-import { BufferError, request, SignInAgainError } from './gateway';
+import { attachGrant, insertPendingGrant } from '../db/accounts';
+import { createTokenOwner, type TokenOwner } from '../auth/tokenOwner';
+import { createMockTokenServer } from '../../test/support/mockTokenServer';
+import { ACCOUNT, DELETE_POST, EDIT_POST } from './documents';
+import { BufferError, RateLimitedError, request, SignInAgainError, toResult } from './gateway';
 import { UnsafeRequestError } from './guards';
 
 const accountFixture = readFileSync(new URL('../../test/fixtures/buffer/account.json', import.meta.url), 'utf8');
 const tokenKey = Buffer.alloc(32, 9);
+const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
 const issuedAt = new Date('2026-10-29T12:00:00Z');
 const pair = { access_token: 'AT-plain', refresh_token: 'RT-plain', expires_in: 3600 };
+/** A mutation the guard lets through: no dueAt, no publish mode, not a delete. */
+const HOLD = { input: { id: 'p1', text: 'hello', saveToDraft: true } };
 const headers = { 'content-type': 'application/json', RateLimit: 'limit=100, remaining=99, reset=900', 'RateLimit-Policy': '100;w=900' };
 
 type Call = { url: string; init: RequestInit | undefined };
 
-function fakeFetch(respond: () => Response, onCall?: () => void) {
+function fakeFetch(respond: (n: number) => Response, onCall?: () => void) {
   const calls: Call[] = [];
   const fn = (async (input: string | URL | Request, init?: RequestInit) => {
     onCall?.();
     calls.push({ url: String(input), init });
-    return respond();
+    return respond(calls.length);
   }) as typeof fetch;
   return { fn, calls };
 }
+
+/** Answers each Buffer request in turn with the next scripted response. */
+function scripted(...responses: (() => Response)[]) {
+  return fakeFetch((n) => {
+    const next = responses[n - 1];
+    if (!next) throw new Error(`unexpected Buffer request ${n}`);
+    return next();
+  });
+}
+
+const status = (code: number, extra: Record<string, string> = {}) => () =>
+  new Response('{"errors":[{"message":"no"}]}', { status: code, headers: { ...headers, ...extra } });
+const bearer = (call: Call | undefined) => new Headers(call?.init?.headers).get('authorization');
 
 const ok = () => new Response(accountFixture, { status: 200, headers });
 const ledgerCount = (db: Database) => (db.prepare('SELECT count(*) AS n FROM buffer_requests').get() as { n: number }).n;
@@ -31,13 +50,37 @@ const ledgerCount = (db: Database) => (db.prepare('SELECT count(*) AS n FROM buf
 describe('gateway request', () => {
   let db: Database;
   let grantId: number;
+  let server: ReturnType<typeof createMockTokenServer>;
+  let tokens: TokenOwner;
+  let sleeps: number[];
   beforeEach(() => {
     db = openDb(':memory:');
+    server = createMockTokenServer();
+    tokens = createTokenOwner({
+      db,
+      fetch: server.fetch,
+      now: () => issuedAt,
+      tokenKey,
+      config,
+      sleep: async () => {},
+      ownerId: 'test-owner',
+    });
+    sleeps = [];
     grantId = insertPendingGrant(db, pair, tokenKey, issuedAt);
   });
   afterEach(() => db.close());
 
-  const deps = (fetch: typeof globalThis.fetch, now = issuedAt) => ({ db, fetch, now: () => now, tokenKey });
+  const deps = (fetch: typeof globalThis.fetch) => ({
+    db,
+    fetch,
+    now: () => issuedAt,
+    tokens,
+    sleep: async (ms: number) => {
+      sleeps.push(ms);
+    },
+  });
+  /** A grant the mock token server issued, so a refresh rotates it for real. */
+  const seededGrant = () => insertPendingGrant(db, server.seedGrant(), tokenKey, issuedAt);
 
   it('writes the ledger row before sending and reconciles it after', async () => {
     let seenInFlight: unknown[] = [];
@@ -49,9 +92,10 @@ describe('gateway request', () => {
 
     expect(seenInFlight).toEqual([{ status: null }]);
     expect(data.account.email).toBe('user@example.com');
-    expect(db.prepare('SELECT user_id, purpose, status, ratelimit, ratelimit_policy, at FROM buffer_requests').all()).toEqual([
+    expect(db.prepare('SELECT user_id, grant_id, purpose, status, ratelimit, ratelimit_policy, at FROM buffer_requests').all()).toEqual([
       {
         user_id: null,
+        grant_id: grantId,
         purpose: 'sign-in account',
         status: 200,
         ratelimit: 'limit=100, remaining=99, reset=900',
@@ -82,16 +126,6 @@ describe('gateway request', () => {
     await expect(
       request(deps(fake.fn), grantId, 'mutation M($i: X!) { m(input: $i) }', { i: { mode: 'shareNow' } }, 'bad'),
     ).rejects.toBeInstanceOf(UnsafeRequestError);
-    expect(fake.calls).toHaveLength(0);
-    expect(ledgerCount(db)).toBe(0);
-  });
-
-  it('asks to sign in again when the grant has expired, without fetching or logging', async () => {
-    const fake = fakeFetch(ok);
-
-    await expect(
-      request(deps(fake.fn, new Date('2026-10-29T12:59:00.000Z')), grantId, ACCOUNT, {}, 'sign-in account'),
-    ).rejects.toBeInstanceOf(SignInAgainError);
     expect(fake.calls).toHaveLength(0);
     expect(ledgerCount(db)).toBe(0);
   });
@@ -178,13 +212,6 @@ describe('gateway request', () => {
     expect((err as BufferError).message).toBe('no data');
   });
 
-  it('HTTP 401 → SignInAgainError, ledger status 401', async () => {
-    const fake = fakeFetch(() => new Response('{"errors":[{"message":"Unauthorized"}]}', { status: 401, headers }));
-
-    await expect(request(deps(fake.fn), grantId, ACCOUNT, {}, 'x')).rejects.toBeInstanceOf(SignInAgainError);
-    expect(db.prepare('SELECT status FROM buffer_requests').all()).toEqual([{ status: 401 }]);
-  });
-
   it('throws BufferError on a GraphQL errors array, without the token in the message', async () => {
     const body = JSON.stringify({ errors: [{ message: 'Not authorized' }], data: null });
     const fake = fakeFetch(() => new Response(body, { status: 200, headers }));
@@ -207,19 +234,226 @@ describe('gateway request', () => {
     expect((err as BufferError).message).not.toContain('AT-plain');
     expect(db.prepare('SELECT status FROM buffer_requests').all()).toEqual([{ status: 500 }]);
   });
-});
 
-describe('channelsDocument', () => {
-  it('aliases one channels query per organization', () => {
-    const doc = channelsDocument(['a', 'b']);
-    expect(doc).toContain('o0: channels');
-    expect(doc).toContain('o1: channels');
-    expect(doc).toContain('$o0: OrganizationId!');
-    expect(doc).toContain('isDisconnected');
+  it('attachGrant backfills user_id on the ledger rows of that grant only', async () => {
+    const otherGrant = insertPendingGrant(db, pair, tokenKey, issuedAt);
+    await request(deps(fakeFetch(ok).fn), grantId, ACCOUNT, {}, 'sign-in');
+    await request(deps(fakeFetch(ok).fn), otherGrant, ACCOUNT, {}, 'sign-in');
+
+    const userId = attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt);
+
+    expect(db.prepare('SELECT grant_id, user_id FROM buffer_requests ORDER BY id').all()).toEqual([
+      { grant_id: grantId, user_id: userId },
+      { grant_id: otherGrant, user_id: null },
+    ]);
   });
 
-  it('refuses more than 30 organizations', () => {
-    expect(() => channelsDocument(Array.from({ length: 30 }, (_, i) => `org${i}`))).not.toThrow();
-    expect(() => channelsDocument(Array.from({ length: 31 }, (_, i) => `org${i}`))).toThrow();
+  describe('429', () => {
+    it('a query with Retry-After: 3 sleeps 3 s once, retries with a new ledger row and returns the data', async () => {
+      const fake = scripted(status(429, { 'Retry-After': '3' }), ok);
+
+      const data = await request<{ account: { email: string } }>(deps(fake.fn), grantId, ACCOUNT, {}, 'x');
+
+      expect(data.account.email).toBe('user@example.com');
+      expect(sleeps).toEqual([3000]);
+      expect(fake.calls).toHaveLength(2);
+      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual([{ status: 429 }, { status: 200 }]);
+    });
+
+    it('a query with Retry-After: 30 → RateLimitedError(30), 1 row, no sleep', async () => {
+      const fake = scripted(status(429, { 'Retry-After': '30' }));
+
+      const err = await request(deps(fake.fn), grantId, ACCOUNT, {}, 'x').catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(RateLimitedError);
+      expect((err as RateLimitedError).retryAfterSec).toBe(30);
+      expect(sleeps).toEqual([]);
+      expect(ledgerCount(db)).toBe(1);
+    });
+
+    it('a mutation with Retry-After: 1 → RateLimitedError, 1 row, no sleep', async () => {
+      const fake = scripted(status(429, { 'Retry-After': '1' }));
+
+      const err = await request(deps(fake.fn), grantId, EDIT_POST, HOLD, 'hold').catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(RateLimitedError);
+      expect((err as RateLimitedError).retryAfterSec).toBe(1);
+      expect(sleeps).toEqual([]);
+      expect(ledgerCount(db)).toBe(1);
+    });
+
+    it('a second 429 after the retry → RateLimitedError, 2 rows, one sleep', async () => {
+      const fake = scripted(status(429, { 'Retry-After': '2' }), status(429, { 'Retry-After': '4' }));
+
+      const err = await request(deps(fake.fn), grantId, ACCOUNT, {}, 'x').catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(RateLimitedError);
+      expect((err as RateLimitedError).retryAfterSec).toBe(4);
+      expect(sleeps).toEqual([2000]);
+      expect(ledgerCount(db)).toBe(2);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['not a number of seconds', 'Wed, 21 Oct 2026 07:28:00 GMT'],
+    ])('a query with Retry-After %s → RateLimitedError, no sleep, no retry', async (_label, value) => {
+      const fake = scripted(status(429, value === undefined ? {} : { 'Retry-After': value }));
+
+      await expect(request(deps(fake.fn), grantId, ACCOUNT, {}, 'x')).rejects.toBeInstanceOf(RateLimitedError);
+      expect(sleeps).toEqual([]);
+      expect(ledgerCount(db)).toBe(1);
+    });
+  });
+
+  describe('401', () => {
+    it('a query: reports the version used, retries once with the refreshed token, 2 rows, returns data', async () => {
+      const seeded = seededGrant();
+      const report = vi.spyOn(tokens, 'reportUnauthorized');
+      const fake = scripted(status(401), ok);
+
+      const data = await request<{ account: { email: string } }>(deps(fake.fn), seeded, ACCOUNT, {}, 'x');
+
+      expect(data.account.email).toBe('user@example.com');
+      expect(report).toHaveBeenCalledExactlyOnceWith(seeded, 1);
+      expect(server.refreshCalls).toBe(1);
+      expect(bearer(fake.calls[1])).not.toBe(bearer(fake.calls[0]));
+      expect(server.isAccessTokenValid(bearer(fake.calls[1])!.slice('Bearer '.length))).toBe(true);
+      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual([{ status: 401 }, { status: 200 }]);
+    });
+
+    it('a query: 401 again after the refresh → needs_reconnect and SignInAgainError, 2 rows', async () => {
+      const seeded = seededGrant();
+      const fake = scripted(status(401), status(401));
+
+      await expect(request(deps(fake.fn), seeded, ACCOUNT, {}, 'x')).rejects.toBeInstanceOf(SignInAgainError);
+      expect(db.prepare('SELECT status FROM grants WHERE id = ?').get(seeded)).toEqual({ status: 'needs_reconnect' });
+      expect(ledgerCount(db)).toBe(2);
+    });
+
+    it('a mutation: reports the 401, then SignInAgainError, 1 row, never retried', async () => {
+      const seeded = seededGrant();
+      const report = vi.spyOn(tokens, 'reportUnauthorized');
+      const fake = scripted(status(401));
+
+      await expect(request(deps(fake.fn), seeded, EDIT_POST, HOLD, 'hold')).rejects.toBeInstanceOf(SignInAgainError);
+      expect(report).toHaveBeenCalledExactlyOnceWith(seeded, 1);
+      expect(fake.calls).toHaveLength(1);
+      expect(ledgerCount(db)).toBe(1);
+    });
+  });
+
+  describe('partial', () => {
+    const body = JSON.stringify({
+      data: { p0: null, p1: { id: 'post_1' } },
+      errors: [{ message: 'Post not found', path: ['p0'] }],
+    });
+
+    it('an error on one alias returns every alias, that one as null', async () => {
+      const fake = scripted(() => new Response(body, { status: 200, headers }));
+
+      const data = await request<Record<string, unknown>>(deps(fake.fn), grantId, ACCOUNT, {}, 'x', { partial: true });
+
+      expect(data).toEqual({ p0: null, p1: { id: 'post_1' } });
+    });
+
+    it('without partial the same answer throws', async () => {
+      const fake = scripted(() => new Response(body, { status: 200, headers }));
+
+      await expect(request(deps(fake.fn), grantId, ACCOUNT, {}, 'x')).rejects.toBeInstanceOf(BufferError);
+    });
+
+    const answer = (error: Record<string, unknown>) => () =>
+      new Response(JSON.stringify({ data: { p0: null, p1: { id: 'post_1' } }, errors: [error] }), { status: 200, headers });
+
+    it.each([
+      ['a NOT_FOUND code', { message: 'Resource missing', path: ['p0'], extensions: { code: 'NOT_FOUND' } }],
+      ['a "not found" message', { message: 'Post Not Found', path: ['p0'] }],
+    ])('only a recognised not-found nulls the alias: %s', async (_, error) => {
+      const fake = scripted(answer(error));
+
+      const data = await request<Record<string, unknown>>(deps(fake.fn), grantId, ACCOUNT, {}, 'x', { partial: true });
+
+      expect(data).toEqual({ p0: null, p1: { id: 'post_1' } });
+    });
+
+    it.each([
+      ['an internal error', { message: 'Internal error', path: ['p0'] }],
+      ['a permission error', { message: 'Forbidden', path: ['p0'], extensions: { code: 'FORBIDDEN' } }],
+      ['a not-found on a nested field', { message: 'Post not found', path: ['p0', 'tags', 0], extensions: { code: 'NOT_FOUND' } }],
+      ['a not-found for another entity', { message: 'Organization not found', path: ['p0'] }],
+      ['a code that only contains NOT_FOUND', { message: 'Channel missing', path: ['p0'], extensions: { code: 'CHANNEL_NOT_FOUND' } }],
+    ])('any other alias error throws, naming the alias but not the message: %s', async (_, error) => {
+      const fake = scripted(answer(error));
+
+      const thrown = await request(deps(fake.fn), grantId, ACCOUNT, {}, 'x', { partial: true }).catch((err: unknown) => err);
+
+      expect(thrown).toBeInstanceOf(BufferError);
+      expect((thrown as BufferError).status).toBe(200);
+      expect((thrown as BufferError).message).toContain('p0');
+      expect((thrown as BufferError).message).not.toContain(error.message);
+    });
+
+    it('an error without a path still throws', async () => {
+      const noPath = JSON.stringify({ data: { p1: { id: 'post_1' } }, errors: [{ message: 'boom' }] });
+      const fake = scripted(() => new Response(noPath, { status: 200, headers }));
+
+      await expect(request(deps(fake.fn), grantId, ACCOUNT, {}, 'x', { partial: true })).rejects.toBeInstanceOf(BufferError);
+    });
+  });
+
+  describe('deletePost', () => {
+    const deleted = () =>
+      new Response(JSON.stringify({ data: { deletePost: { __typename: 'DeletePostSuccess', id: 'p1' } } }), {
+        status: 200,
+        headers,
+      });
+    const sample = (userId: number, postId: string) =>
+      db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, postId, issuedAt.toISOString());
+
+    it('sends a deletePost for a post this user sampled, and logs it', async () => {
+      sample(attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt), 'p1');
+      const fake = fakeFetch(deleted);
+
+      await request(deps(fake.fn), grantId, DELETE_POST, { id: 'p1' }, 'cleanup');
+
+      expect(fake.calls).toHaveLength(1);
+      expect(ledgerCount(db)).toBe(1);
+    });
+
+    it('refuses a deletePost for any other post, before fetching or logging', async () => {
+      sample(attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt), 'p1');
+      const fake = fakeFetch(deleted);
+
+      await expect(request(deps(fake.fn), grantId, DELETE_POST, { id: 'p2' }, 'cleanup')).rejects.toBeInstanceOf(UnsafeRequestError);
+      expect(fake.calls).toHaveLength(0);
+      expect(ledgerCount(db)).toBe(0);
+    });
+
+    it('does not let a user delete a post another user sampled', async () => {
+      const otherGrant = insertPendingGrant(db, pair, tokenKey, issuedAt);
+      sample(attachGrant(db, otherGrant, { id: 'acct_2', email: 'other@example.com' }, issuedAt), 'p1');
+      attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, issuedAt);
+      const fake = fakeFetch(deleted);
+
+      await expect(request(deps(fake.fn), grantId, DELETE_POST, { id: 'p1' }, 'cleanup')).rejects.toBeInstanceOf(UnsafeRequestError);
+      expect(fake.calls).toHaveLength(0);
+      expect(ledgerCount(db)).toBe(0);
+    });
+  });
+});
+
+describe('toResult', () => {
+  it.each([
+    ['success', { __typename: 'PostActionSuccess', post: { id: 'p1' } }, { ok: true, value: { id: 'p1' } }],
+    [
+      'InvalidInputError with message',
+      { __typename: 'InvalidInputError', message: 'text is required' },
+      { ok: false, type: 'InvalidInputError', message: 'text is required' },
+    ],
+    ['missing __typename', { post: { id: 'p1' } }, { ok: false, type: 'missing', message: '' }],
+    ['PostActionSuccess without post', { __typename: 'PostActionSuccess' }, { ok: false, type: 'PostActionSuccess', message: '' }],
+    ['a null alias', null, { ok: false, type: 'missing', message: '' }],
+  ])('%s', (_label, node, expected) => {
+    expect(toResult(node, 'PostActionSuccess', 'post')).toEqual(expected);
   });
 });

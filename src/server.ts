@@ -1,15 +1,29 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
+import { reconcile } from './actions/holdEngine';
+import { createTokenOwner } from './auth/tokenOwner';
+import { checkDueLinks } from './checkers/check';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
+import { createFetcher } from './fetcher/fetcher';
+import { startScheduler } from './scheduler/tick';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
 
 const db = openDb(config.databasePath);
 
-const app = createApp({ config, db, fetch, now: () => new Date() });
+const now = () => new Date();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+// One token owner per process; the owner ID names this process in a grant's refresh lease.
+const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
+
+// Link checks fetch the linked sites only, never Buffer.
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: `Lastcall/1.0 (+${config.appBaseUrl}/about-checker)` });
+
+const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage });
 
 // Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')
@@ -24,4 +38,20 @@ const tls = config.appBaseUrl.startsWith('https://localhost')
 
 serve({ fetch: app.fetch, port: config.port, ...tls }, (info) => {
   console.log(`Lastcall listening on port ${info.port}`);
+});
+
+const holdDeps = { db, gateway: { db, fetch, now, tokens, sleep }, now };
+
+// A write interrupted by the last shutdown is resolved before anything else writes (reconcile never throws).
+await reconcile(holdDeps, { olderThanMs: 0 });
+
+// Scheduled syncs, link checks, reconcile and housekeeping, in this process only (there is exactly one app container).
+startScheduler({
+  ...holdDeps,
+  checkDueLinks: async () => {
+    await checkDueLinks({ db, fetchPage, now });
+  },
+  reconcile: async () => {
+    await reconcile(holdDeps, { olderThanMs: 60_000 });
+  },
 });

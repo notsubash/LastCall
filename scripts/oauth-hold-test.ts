@@ -2,7 +2,9 @@
 // in exactly 7 Buffer requests through the gateway. Real API: run only with the user's go-ahead.
 //
 //   npx tsx --env-file=.env scripts/oauth-hold-test.ts      (needs CHANNEL_ID = the throwaway Bluesky channel)
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { createTokenOwner } from '../src/auth/tokenOwner';
 import { loadConfig } from '../src/config';
 import { getGrantForUser } from '../src/db/accounts';
 import { openDb } from '../src/db/db';
@@ -71,6 +73,12 @@ export async function main(deps: HoldTestDeps): Promise<boolean> {
       },
     });
     postId = succeeded('1. createPost', created.createPost).id;
+    // Lets the guard allow the final deletePost: this run created the post, so it is a sample.
+    db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(
+      users[0]!.id,
+      postId,
+      deps.now().toISOString(),
+    );
 
     // 2. Read it back: text0 and dueAt0 are what every later step must preserve.
     const read0 = await readPost(postId);
@@ -141,7 +149,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   const config = loadConfig(process.env);
   const db = openDb(config.databasePath);
-  const ok = await main({ db, fetch, now: () => new Date(), tokenKey: config.tokenKey, channelId, log: console.log });
+  const now = () => new Date();
+  const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+  // Its own token owner: the grant's refresh lease keeps it from racing a running server.
+  const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
+  const ok = await main({ db, fetch, now, tokens, sleep, channelId, log: console.log });
   db.close();
   process.exitCode = ok ? 0 : 1;
 }

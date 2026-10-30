@@ -30,6 +30,7 @@ Verified facts only, each with its source. Spec §9 is the narrative; this page 
 | Per **app client**; grows with the number of authorized users. 15 minutes: 100 + 10/user · 24 hours: 500 + 25/user · 30 days: 15,000 + 100/user (users counted up to 1,000) | discord (Oct 27) |
 | Counts **HTTP requests, not operations**. An aliased document counts once (max 30 aliases; mind query complexity) | discord |
 | Every response carries **`RateLimit`** (remaining, seconds to reset) and **`RateLimit-Policy`** (quota and window) headers | docs (building-apps) |
+| Observed format (OAuth app token, 1 authorized user): `RateLimit: "110-in-15min"; r=96; t=139, "525-in-1day"; r=511; t=85639, "15100-in-30days"; r=15086; t=2591239` and `RateLimit-Policy: "110-in-15min"; q=110; w=900; pk=:…:, "525-in-1day"; q=525; w=86400; pk=:…:, "15100-in-30days"; q=15100; w=2592000; pk=:…:`. Quotas equal 100+10, 500+25 and 15000+100 for 1 user, so the headers report the **app client's** shared pool (Q11) | local ledger, 2026-10-30 |
 | 429 comes with `Retry-After` (seconds) | docs |
 | Buffer offered to reset limits for contest builders | discord |
 

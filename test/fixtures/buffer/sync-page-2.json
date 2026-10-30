@@ -1,0 +1,23 @@
+{
+  "data": {
+    "upcoming": {
+      "edges": [
+        {
+          "cursor": "cur_fake_0004",
+          "node": {
+            "id": "post_fake_0004",
+            "status": "scheduled",
+            "dueAt": "2026-11-20T10:00:00.000Z",
+            "text": "Last post of the window.",
+            "channelId": "chan_fake_0001",
+            "shareMode": "customScheduled",
+            "updatedAt": "2026-10-29T12:15:00.000Z",
+            "tags": [],
+            "metadata": { "__typename": "BlueskyPostMetadata", "linkAttachment": null }
+          }
+        }
+      ],
+      "pageInfo": { "hasNextPage": false, "endCursor": "cur_fake_0004" }
+    }
+  }
+}

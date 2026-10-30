@@ -23,7 +23,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 0 (Prove the risky bits) → closing.** Live at `https://lastcall.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). G0 evidence is in the [phase file](docs/phases/phase-0-prove.md#self-check-notes-g0). The last open item is the deployed grant-row check after one production sign-in. After merge: `start-phase 1` (branch `phase-1-tracer`). Plan: [phase 0 plan](docs/implementation/2026-10-29-phase-0-prove.md). Update this line when a phase gate passes.
+**Current phase: 1 (One post, end to end), started 2026-10-30.** Branch `phase-1-tracer`. Plan: [phase 1 plan](docs/implementation/2026-10-30-phase-1-tracer.md). Gate G1 (self-checked): tracer run passed on 2026-10-30 (hold and restore verified on the live site, grant row checked, P0-04 closed); PR #2 open, awaiting merge. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Update this line when a phase gate passes.
 
 ## Non-negotiables
 
@@ -73,7 +73,7 @@ Node 22.x. Run from the repo root (Windows: Git Bash).
 |---|---|---|
 | `npm test` / `npm run typecheck` | Vitest suite (fakes only) / `tsc --noEmit` | 0 |
 | `npm run certs` | Self-signed `certs/localhost.{crt,key}` for `https://localhost:3443` (once) | 0 |
-| `npm run dev` | Watch mode with `.env`. HTTPS when `APP_BASE_URL` starts with `https://localhost` | 1 per sign-in; `/` costs 2 per load (cached per grant for 5 min) |
+| `npm run dev` | Watch mode with `.env`. HTTPS when `APP_BASE_URL` starts with `https://localhost` | 1 per sign-in; `/` costs 0 if the last sync attempt was under 5 min ago, otherwise 1 per organization |
 | `npm start` | `tsx src/server.ts`. No build step. The Docker image runs the same entry (`node --import tsx src/server.ts`, plain HTTP, Caddy terminates TLS) | as `dev` |
 | `npx tsx --env-file=.env scripts/oauth-hold-test.ts` | **Real API, OAuth token.** Create → hold → restore → delete on `CHANNEL_ID`, using the single local grant. Prints the ledger count | **7** (ask first) |
 | `bash scripts/deploy.sh root@<server-ip>` | Ships committed HEAD to the Hetzner server and runs `docker compose up -d --build` (app + Caddy HTTPS). Logs: `ssh root@<ip> "cd /opt/lastcall && docker compose logs -f app"`. Steps and the safe DB check are in README → Deploy. Exactly one app container | 0 |

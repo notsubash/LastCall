@@ -1,0 +1,156 @@
+import { postVerdict } from '../core/verdict/decide';
+import type { TimelineRow } from '../db/queue';
+import { Layout, utcTime } from './pages';
+
+export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Held';
+export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
+export type Summary = { counts: Record<Badge, number>; lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
+
+export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Not checked yet', 'Fresh', 'No link'];
+
+const VERDICT_BADGE: Record<ReturnType<typeof postVerdict>, Badge> = {
+  no_link: 'No link',
+  unchecked: 'Not checked yet',
+  fresh: 'Fresh',
+  stale: 'Stale',
+  cant_check: "Can't check",
+};
+
+/** The `?notice=` codes the hold and restore routes redirect with. Any other value shows nothing. */
+const NOTICES = {
+  held: "Held. It's in your Buffer drafts.",
+  restored: 'Restored to its original time.',
+  released: 'Changed by you in Buffer, so Lastcall let it go.',
+  too_soon: "Can't restore yet: the original time is less than 10 minutes away or has passed.",
+  changed: 'This post changed in Buffer since the last sync. Reload and try again.',
+  not_stale: 'Only Stale posts can be held.',
+  already_held: 'This post is already held.',
+  not_held: "This post isn't held any more. Reload to see its current state.",
+  failed: "Buffer didn't confirm the change. Lastcall will check it again in a minute.",
+} as const;
+export type NoticeCode = keyof typeof NOTICES;
+
+/** A live hold in `held` wins; otherwise the post verdict. A failed hold shows the verdict. */
+export function badgeFor(row: TimelineRow): Badge {
+  if (row.hold?.state === 'held') return 'Held';
+  return VERDICT_BADGE[postVerdict(row.linkVerdicts)];
+}
+
+/** A formatter in `timeZone`, or in UTC if Buffer sent a zone this runtime doesn't know. */
+function formatter(timeZone: string, options: Intl.DateTimeFormatOptions, locale = 'en-GB'): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone });
+  } catch {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
+  }
+}
+
+const HH_MM: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
+const YMD: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit' };
+
+/** Rows grouped by their day in each row's channel timezone; days in order, rows in `dueAt` order within a day. */
+export function groupByDay(rows: TimelineRow[]): DayGroup[] {
+  const groups = new Map<string, TimelineRow[]>();
+  const sorted = [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+  for (const row of sorted) {
+    const day = formatter(row.timezone, YMD, 'en-CA').format(new Date(row.dueAt));
+    groups.set(day, [...(groups.get(day) ?? []), row]);
+  }
+  const label = formatter('UTC', { weekday: 'long', day: 'numeric', month: 'long' });
+  return [...groups]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([day, dayRows]) => ({ day, label: label.format(new Date(`${day}T12:00:00Z`)), rows: dayRows }));
+}
+
+function badgeText(row: TimelineRow, badge: Badge): string {
+  if (badge === 'Stale') return `Stale: ${row.staleReason ?? ''}`;
+  if (badge === 'Held' && row.hold) {
+    const was = formatter(row.timezone, { day: 'numeric', month: 'short', ...HH_MM }).format(new Date(row.hold.originalDueAt));
+    return `Held: ${row.hold.reason}, was ${was}`;
+  }
+  return badge;
+}
+
+function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
+  const badge = badgeFor(row);
+  const error = row.hold?.lastError;
+  return (
+    <li>
+      <div class="row-head">
+        <span>
+          {row.channelName} · {row.service}
+          {row.channelDisconnected ? ' (disconnected)' : ''}
+        </span>
+        <span>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
+        <span class={`badge badge-${badge === 'Stale' ? 'stale' : badge === 'Held' ? 'held' : 'other'}`}>
+          {badgeText(row, badge)}
+        </span>
+      </div>
+      <p class="excerpt">{row.excerpt}</p>
+      {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
+      {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
+        <p>
+          {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
+        </p>
+      )}
+      {badge === 'Stale' && (
+        <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <button type="submit">Hold</button>
+        </form>
+      )}
+      {badge === 'Held' && (
+        <form method="post" action={`/holds/${row.hold!.id}/restore`}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <button type="submit">Restore</button>
+        </form>
+      )}
+    </li>
+  );
+}
+
+export function TimelinePage(props: { email: string; groups: DayGroup[]; summary: Summary; csrf: string; notice?: string }) {
+  const { email, groups, summary, csrf } = props;
+  const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
+  const notice = known ? NOTICES[props.notice as NoticeCode] : undefined;
+  return (
+    <Layout title="Timeline · Lastcall">
+      <nav>
+        <span>Signed in as {email}</span>
+        <a href="/activity">Activity</a>
+      </nav>
+      {notice && (
+        <p class="notice" role="status">
+          {notice}
+        </p>
+      )}
+      <h2>Upcoming posts</h2>
+      <p class="summary">
+        {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
+          <span>
+            {summary.counts[b]} {b}
+          </span>
+        ))}
+      </p>
+      <p class="summary">
+        <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
+        {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
+      </p>
+      {summary.lastSyncFailed && <p>Last sync failed. This is what Lastcall saw before it.</p>}
+      {groups.length === 0 ? (
+        <p>No upcoming posts in the next 30 days.</p>
+      ) : (
+        groups.map((group) => (
+          <section>
+            <h3>{group.label}</h3>
+            <ul class="posts">
+              {group.rows.map((row) => (
+                <PostRow row={row} csrf={csrf} />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+    </Layout>
+  );
+}

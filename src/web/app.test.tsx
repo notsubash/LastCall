@@ -5,8 +5,16 @@ import type { Config } from '../config';
 import { openDb } from '../db/db';
 import { open } from '../auth/seal';
 import { challengeFor } from '../auth/pkce';
+import { createTokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer, MOCK_ACCESS_PREFIX, MOCK_REFRESH_PREFIX } from '../../test/support/mockTokenServer';
+import { Hono } from 'hono';
+import { setSignedCookie } from 'hono/cookie';
+import { attachGrant, insertPendingGrant } from '../db/accounts';
+import { saveOrganizations } from '../db/queue';
+import { matchKey } from '../core/url/links';
+import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createApp, type AppDeps } from './app';
+import { csrfToken } from './session';
 
 describe('GET /health', () => {
   it('returns 200 and { ok: true }', async () => {
@@ -20,7 +28,10 @@ describe('GET /health', () => {
 });
 
 const accountFixture = readFileSync(new URL('../../test/fixtures/buffer/account.json', import.meta.url), 'utf8');
-const channelsFixture = readFileSync(new URL('../../test/fixtures/buffer/channels.json', import.meta.url), 'utf8');
+/** A Sync answer with no posts and no channels. */
+const EMPTY_SYNC_PAGE = JSON.stringify({
+  data: { channels: [], upcoming: { edges: [], pageInfo: { hasNextPage: false, endCursor: null } } },
+});
 
 const config: Config = {
   clientId: 'client-test-id',
@@ -31,9 +42,18 @@ const config: Config = {
   sessionSecret: 'session-secret-for-tests-0123456789abcdef',
   tokenKey: Buffer.alloc(32, 7),
   databasePath: ':memory:',
+  shopHost: 'shop.example.com',
+  operatorAccountId: undefined,
 };
 const now = new Date('2026-10-29T12:00:00Z');
 const BASE = 'https://localhost:3443';
+
+/** Full app deps around one fetch: the token owner and the gateway share it, as in server.ts. */
+function appDeps(db: Database, fetch: typeof globalThis.fetch, clock: () => Date): AppDeps {
+  const sleep = async () => {};
+  const tokens = createTokenOwner({ db, fetch, now: clock, tokenKey: config.tokenKey, config, sleep, ownerId: 'test-owner' });
+  return { config, db, fetch, now: clock, tokens, sleep, fetchPage: async () => ({ ok: false, error: 'network' }) };
+}
 
 /** The cookies a browser would hold: applies each Set-Cookie (Max-Age=0 deletes). Paths are ignored; every cookie here is sent to /auth/*. */
 class CookieJar {
@@ -62,9 +82,8 @@ const count = (db: Database, table: string) =>
 describe('OAuth sign-in and pages', () => {
   let db: Database;
   let accountStatus: number;
-  let channelsStatus: number;
+  let syncStatus: number;
   let accountBody: string;
-  let channelsBody: string;
   let bufferCalls: number;
   let clock: Date;
   let tokenServer: ReturnType<typeof createMockTokenServer>;
@@ -75,9 +94,8 @@ describe('OAuth sign-in and pages', () => {
   beforeEach(() => {
     db = openDb(':memory:');
     accountStatus = 200;
-    channelsStatus = 200;
+    syncStatus = 200;
     accountBody = accountFixture;
-    channelsBody = channelsFixture;
     bufferCalls = 0;
     clock = now;
     issuedCodes = [];
@@ -93,15 +111,15 @@ describe('OAuth sign-in and pages', () => {
       const { query } = JSON.parse(String(init?.body)) as { query: string };
       const [status, body] = query.startsWith('query Account')
         ? [accountStatus, accountBody]
-        : query.startsWith('query Channels')
-          ? [channelsStatus, channelsBody]
+        : query.startsWith('query Sync')
+          ? [syncStatus, EMPTY_SYNC_PAGE]
           : [400, '{"errors":[{"message":"unknown document"}]}'];
       return status === 200
         ? new Response(body, { status: 200, headers: { 'content-type': 'application/json' } })
         : new Response('{"errors":[{"message":"boom"}]}', { status });
     }) as typeof fetch;
     tokenServer = createMockTokenServer(bufferFake);
-    app = createApp({ config, db, fetch: tokenServer.fetch, now: () => clock });
+    app = createApp(appDeps(db, tokenServer.fetch, () => clock));
   });
 
   afterEach(() => {
@@ -163,6 +181,14 @@ describe('OAuth sign-in and pages', () => {
     expect(`${location.origin}${location.pathname}`).toBe('https://auth.buffer.com/auth');
     expect(location.searchParams.get('code_challenge')).toBe(challengeFor(verifier));
     expect(location.searchParams.get('state')).toBe(state);
+  });
+
+  it('/auth/login on another host → 302 to the same path on the REDIRECT_URI host, no state cookie', async () => {
+    const res = await app.request('https://127.0.0.1:3443/auth/login');
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('https://localhost:3443/auth/login');
+    expect(setCookieFor(res, 'lc_oauth')).toBeUndefined();
   });
 
   it('wrong state → 400 and nothing stored', async () => {
@@ -233,14 +259,15 @@ describe('OAuth sign-in and pages', () => {
   it('token endpoint unreachable → 502, nothing stored, logged by error name only', async () => {
     const { jar, state, verifier } = await login();
     const code = issue(challengeFor(verifier));
-    const offline = createApp({
-      config,
-      db,
-      fetch: (async () => {
-        throw new TypeError(`fetch failed for ${code}`);
-      }) as typeof fetch,
-      now: () => clock,
-    });
+    const offline = createApp(
+      appDeps(
+        db,
+        (async () => {
+          throw new TypeError(`fetch failed for ${code}`);
+        }) as typeof fetch,
+        () => clock,
+      ),
+    );
 
     const res = await offline.request(`${BASE}/auth/callback?${new URLSearchParams({ code, state })}`, {
       headers: { cookie: jar.header() },
@@ -278,7 +305,12 @@ describe('OAuth sign-in and pages', () => {
     expect(open(grants[0]!.access_enc, config.tokenKey)).toMatch(new RegExp(`^${MOCK_ACCESS_PREFIX}`));
     expect(open(grants[0]!.refresh_enc, config.tokenKey)).toMatch(new RegExp(`^${MOCK_REFRESH_PREFIX}`));
 
-    expect(db.prepare('SELECT purpose, status FROM buffer_requests').all()).toEqual([{ purpose: 'sign-in', status: 200 }]);
+    // The account read, then the first sync: one Sync per organization in the fixture.
+    expect(db.prepare('SELECT purpose, status FROM buffer_requests ORDER BY id').all()).toEqual([
+      { purpose: 'sign-in', status: 200 },
+      { purpose: 'sync', status: 200 },
+      { purpose: 'sync', status: 200 },
+    ]);
 
     const cleared = setCookieFor(res, 'lc_oauth')!;
     expect(cleared).toMatch(/Max-Age=0/);
@@ -306,6 +338,42 @@ describe('OAuth sign-in and pages', () => {
     expect(replay.status).toBe(400);
     expect(tokenServer.calls).toBe(1);
     expect(count(db, 'grants')).toBe(1);
+  });
+
+  it('sign-in saves organizations from the account read and runs the first sync', async () => {
+    const { jar, state, verifier } = await login();
+
+    const res = await callback(jar, { code: issue(challengeFor(verifier)), state });
+
+    expect(res.status).toBe(302);
+    expect(db.prepare('SELECT id, name FROM organizations ORDER BY id').all()).toEqual([
+      { id: 'org_fake_0001', name: 'Fake Org One' },
+      { id: 'org_fake_0002', name: 'Fake Org Two' },
+    ]);
+    expect(db.prepare('SELECT orgs_synced_at, last_sync_at FROM users').get()).toEqual({
+      orgs_synced_at: now.toISOString(),
+      last_sync_at: now.toISOString(),
+    });
+    const activity = db.prepare('SELECT kind, refs FROM activity_log ORDER BY id').all();
+    expect(activity[0]).toEqual({ kind: 'sync_started', refs: JSON.stringify({ trigger: 'sign-in' }) });
+    expect(activity.at(-1)).toMatchObject({ kind: 'sync_finished' });
+  });
+
+  it('a failed first sync still signs in and redirects to /', async () => {
+    syncStatus = 500;
+    const { jar, state, verifier } = await login();
+
+    const res = await callback(jar, { code: issue(challengeFor(verifier)), state });
+
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('/');
+    expect(setCookieFor(res, 'lc_session')).toBeDefined();
+    expect(count(db, 'grants')).toBe(1);
+    expect(db.prepare('SELECT kind FROM activity_log ORDER BY id').all()).toEqual([
+      { kind: 'sync_started' },
+      { kind: 'sync_failed' },
+    ]);
+    expect(consoleLines).toContain('First sync failed: BufferError HTTP 500');
   });
 
   it('Buffer account read fails → 502 and the pending grant is deleted', async () => {
@@ -348,63 +416,24 @@ describe('OAuth sign-in and pages', () => {
       expect(count(db, 'buffer_requests')).toBe(0);
     });
 
-    it('signed in → email, organizations and channels in exactly 2 requests', async () => {
+    it('signed in → the timeline from the DB, with no Buffer request right after sign-in', async () => {
       const jar = await signIn();
-      const before = count(db, 'buffer_requests');
       const callsBefore = bufferCalls;
 
       const res = await home(jar.header());
 
       expect(res.status).toBe(200);
       const html = await res.text();
+      expect(html.startsWith('<!doctype html>')).toBe(true);
       expect(html).toContain('user@example.com');
-      expect(html).toContain('Fake Org One');
-      expect(html).toContain('Fake Org Two');
-      expect(html).toContain('fake.bsky.social · bluesky');
-      expect(html).toContain('fake-two.bsky.social · bluesky');
-      expect(html).toMatch(/fake@mastodon\.example · mastodon[^<]*disconnected/);
-      expect(html).not.toMatch(/fake\.bsky\.social · bluesky[^<]*disconnected/);
-      expect(count(db, 'buffer_requests') - before).toBe(2);
-      expect(bufferCalls - callsBefore).toBe(2);
-      expect(db.prepare('SELECT status FROM buffer_requests ORDER BY id').all()).toEqual([
-        { status: 200 },
-        { status: 200 },
-        { status: 200 },
-      ]);
+      expect(html).toContain('No upcoming posts');
+      expect(bufferCalls).toBe(callsBefore);
     });
 
-    it('two loads within 5 minutes → 2 Buffer requests in total', async () => {
+    it('a grant that needs reconnecting → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const callsBefore = bufferCalls;
-
-      const first = await home(jar.header());
-      clock = new Date(now.getTime() + 4 * 60_000);
-      const second = await home(jar.header());
-
-      expect(first.status).toBe(200);
-      expect(second.status).toBe(200);
-      expect(await second.text()).toContain('Fake Org Two');
-      expect(bufferCalls - callsBefore).toBe(2);
-    });
-
-    it('a load after 5 minutes fetches again → 4 Buffer requests in total', async () => {
-      const jar = await signIn();
-      const callsBefore = bufferCalls;
-
-      await home(jar.header());
-      clock = new Date(now.getTime() + 5 * 60_000 + 1);
-      const res = await home(jar.header());
-
-      expect(res.status).toBe(200);
-      expect(bufferCalls - callsBefore).toBe(4);
-    });
-
-    it('the cache does not hide an expired grant', async () => {
-      const jar = await signIn();
-      clock = new Date(now.getTime() + 57 * 60_000);
-      expect((await home(jar.header())).status).toBe(200);
-      const callsBefore = bufferCalls;
-      clock = new Date(now.getTime() + 59 * 60_000 + 1); // past expires_at (issue + 3600 s − 60 s), cache still fresh
+      db.prepare("UPDATE grants SET status = 'needs_reconnect'").run();
 
       const res = await home(jar.header());
 
@@ -412,48 +441,23 @@ describe('OAuth sign-in and pages', () => {
       expect(bufferCalls).toBe(callsBefore);
     });
 
-    it('does not cache an error', async () => {
+    it('a failed app-open sync still renders the timeline, marked "last sync failed"', async () => {
       const jar = await signIn();
-      channelsStatus = 500;
-      expect((await home(jar.header())).status).toBe(502);
-      channelsStatus = 200;
-      const callsBefore = bufferCalls;
+      clock = new Date(now.getTime() + 6 * 60_000);
+      syncStatus = 500;
 
       const res = await home(jar.header());
 
       expect(res.status).toBe(200);
-      expect(bufferCalls - callsBefore).toBe(2);
+      expect(await res.text()).toContain('Last sync failed');
     });
 
-    it('escapes channel names from Buffer', async () => {
-      const jar = await signIn();
-      const data = JSON.parse(channelsFixture) as { data: { o0: { name: string }[] } };
-      data.data.o0[0]!.name = '<script>alert(1)</script>';
-      channelsBody = JSON.stringify(data);
-
-      const html = await (await home(jar.header())).text();
-
-      expect(html).toContain('&lt;script&gt;');
-      expect(html).not.toContain('<script>alert');
-    });
-
-    it('zero organizations → "No organizations" and only the account request', async () => {
-      const jar = await signIn();
-      accountBody = JSON.stringify({ data: { account: { id: 'acct_fake_0001', email: 'user@example.com', organizations: [] } } });
-      const before = count(db, 'buffer_requests');
-
-      const res = await home(jar.header());
-
-      expect(res.status).toBe(200);
-      expect(await res.text()).toContain('No organizations');
-      expect(count(db, 'buffer_requests') - before).toBe(1);
-    });
-
-    it('expired grant → "Sign in again" and no Buffer request', async () => {
+    it('expired grant whose refresh is refused → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const before = count(db, 'buffer_requests');
       const callsBefore = bufferCalls;
       clock = new Date(now.getTime() + 2 * 3600 * 1000);
+      tokenServer.failNext('invalid_grant');
 
       const res = await home(jar.header());
 
@@ -463,18 +467,6 @@ describe('OAuth sign-in and pages', () => {
       expect(html).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
       expect(count(db, 'buffer_requests')).toBe(before);
       expect(bufferCalls).toBe(callsBefore);
-    });
-
-    it('Buffer error → 502, logged by name and status only', async () => {
-      const jar = await signIn();
-      channelsStatus = 500;
-
-      const res = await home(jar.header());
-
-      expect(res.status).toBe(502);
-      expect(await res.text()).toMatch(/Couldn(&#39;|')t reach Buffer, try again in a minute/);
-      expect(consoleLines).toContain('Account page failed: BufferError HTTP 500');
-      expect(consoleLines.join('\n')).not.toContain('Buffer API returned');
     });
 
     it('tampered lc_session → signed-out view', async () => {
@@ -518,6 +510,8 @@ describe('static pages', () => {
     const html = await res.text();
     expect(html).toContain('encrypted');
     expect(html).toContain('No trackers');
+    expect(html).toContain('80 characters');
+    expect(html).toContain('30 days');
   });
 
   it('/about-checker → 200 and names Lastcall and Retry-After', async () => {
@@ -529,3 +523,216 @@ describe('static pages', () => {
     expect(html).toContain('Retry-After');
   });
 });
+
+describe('timeline, hold and restore', () => {
+  const ORG = 'org_fake_0001';
+  const SHOP_URL = 'https://shop.example.com/products/lastcall-tee';
+  const channel: MockChannel = {
+    id: 'chan_fake_0001',
+    orgId: ORG,
+    name: 'fake.bsky.social',
+    service: 'bluesky',
+    timezone: 'America/New_York',
+    isDisconnected: false,
+  };
+  const DUE = '2026-11-02T03:30:00.000Z'; // 1 November, 22:30 in New York
+  let db: Database;
+  let clock: Date;
+  let buffer: ReturnType<typeof createMockBuffer>;
+  let app: ReturnType<typeof createApp>;
+  let userId: number;
+  let cookie: string;
+
+  const ledger = () => count(db, 'buffer_requests');
+  const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
+  const post = (id: string, text: string, over: Partial<MockPost> = {}): MockPost => ({
+    id,
+    orgId: ORG,
+    channelId: channel.id,
+    status: 'scheduled',
+    dueAt: DUE,
+    shareMode: 'customScheduled',
+    text,
+    tags: [],
+    metadata: { __typename: 'BlueskyPostMetadata', linkAttachment: null },
+    assets: [],
+    updatedAt: clock.toISOString(),
+    ...over,
+  });
+  const home = (path = '/') => app.request(`${BASE}${path}`, { headers: { cookie } });
+  const submit = (path: string, form: Record<string, string>) =>
+    app.request(`${BASE}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie },
+      body: new URLSearchParams(form).toString(),
+    });
+  const csrf = () => csrfToken(config.sessionSecret, userId, 0);
+  const seedStale = () => {
+    db.prepare(
+      `INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at)
+       VALUES (?, 'stale', 'sold out', 1, '[]', ?)`,
+    ).run(matchKey(SHOP_URL), clock.toISOString());
+  };
+
+  beforeEach(async () => {
+    db = openDb(':memory:');
+    clock = new Date('2026-10-30T12:00:00Z');
+    const server = createMockTokenServer();
+    buffer = createMockBuffer(server);
+    const sleep = async () => {};
+    const { tokenKey } = config;
+    const tokens = createTokenOwner({ db, fetch: buffer.fetch, now: () => clock, tokenKey, config, sleep, ownerId: 'test' });
+    userId = attachGrant(db, insertPendingGrant(db, server.seedGrant(), config.tokenKey, clock), buffer.state.account, clock);
+    buffer.state.organizations = [{ id: ORG, name: 'Fake Org One' }];
+    buffer.state.channels = [{ ...channel }];
+    buffer.state.posts = [
+      post('post_stale', `Last few tees left ${SHOP_URL}`),
+      post('post_plain', 'Thanks for coming <script>alert(1)</script>', { dueAt: '2026-11-03T15:00:00.000Z' }),
+    ];
+    saveOrganizations(db, userId, buffer.state.organizations, clock);
+    const fetchPage = async () => ({ ok: false as const, error: 'network' as const });
+    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage });
+    cookie = await sessionCookie(userId);
+  });
+  afterEach(() => db.close());
+
+  it('GET / syncs on open, then lists the synced posts by day with text badges and no script', async () => {
+    const res = await home();
+
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html).not.toContain('<script');
+    expect(html).toContain('&lt;script&gt;');
+    expect(html).toContain('Sunday 1 November');
+    expect(html).toContain('22:30');
+    expect(html).toContain('Last few tees left');
+    expect(html).toContain('>Not checked yet<');
+    expect(html).toContain('>No link<');
+    expect(html).toContain('href="/activity"');
+    expect(buffer.requests.map((r) => r.operation)).toEqual(['Sync']);
+  });
+
+  it('a reload within 5 minutes adds 0 ledger rows', async () => {
+    await home();
+    const before = ledger();
+    clock = new Date(clock.getTime() + 4 * 60_000);
+
+    const res = await home();
+
+    expect(res.status).toBe(200);
+    expect(ledger()).toBe(before);
+  });
+
+  it('Hold on a Stale row → held notice and a draft in Buffer; Restore → restored at the original time', async () => {
+    await home();
+    seedStale();
+    const page = await (await home()).text();
+    expect(page).toContain('>Stale: sold out<');
+    expect(page).toContain('action="/posts/post_stale/hold"');
+
+    const held = await submit('/posts/post_stale/hold', { csrf: csrf() });
+
+    expect(held.status).toBe(303);
+    expect(held.headers.get('location')).toBe('/?notice=held');
+    expect(mockPost('post_stale').status).toBe('draft');
+    const after = await (await home('/?notice=held')).text();
+    expect(after).toMatch(/Held\. It(&#39;|')s in your Buffer drafts\./);
+    expect(after).toMatch(/>Held: sold out, was 1 Nov, 22:30</);
+    const holdId = /action="\/holds\/(\d+)\/restore"/.exec(after)![1]!;
+
+    const restored = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
+
+    expect(restored.status).toBe(303);
+    expect(restored.headers.get('location')).toBe('/?notice=restored');
+    expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+  });
+
+  it.each<{ name: string; form: Record<string, string> }>([
+    { name: 'missing', form: {} },
+    { name: 'wrong', form: { csrf: 'not-the-token' } },
+  ])('$name CSRF → 403 and 0 requests', async ({ form }) => {
+    await home();
+    seedStale();
+    const before = ledger();
+
+    expect((await submit('/posts/post_stale/hold', form)).status).toBe(403);
+    expect((await submit('/holds/1/restore', form)).status).toBe(403);
+    expect(ledger()).toBe(before);
+    expect(mockPost('post_stale').status).toBe('scheduled');
+  });
+
+  it('no session → 403', async () => {
+    const res = await app.request(`${BASE}/posts/post_stale/hold`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf: csrf() }).toString(),
+    });
+
+    expect(res.status).toBe(403);
+  });
+
+  it('an unknown post or hold → 404 and 0 requests', async () => {
+    await home();
+    const before = ledger();
+
+    expect((await submit('/posts/nope/hold', { csrf: csrf() })).status).toBe(404);
+    expect((await submit('/holds/999/restore', { csrf: csrf() })).status).toBe(404);
+    expect(ledger()).toBe(before);
+  });
+
+  it('Hold on a post that is not Stale → "Only Stale posts can be held." and 0 requests', async () => {
+    await home();
+    const before = ledger();
+
+    const res = await submit('/posts/post_plain/hold', { csrf: csrf() });
+
+    expect(res.headers.get('location')).toBe('/?notice=not_stale');
+    expect(await (await home('/?notice=not_stale')).text()).toContain('Only Stale posts can be held.');
+    expect(ledger()).toBe(before);
+  });
+
+  it("a second Hold → already held; a second Restore → isn't held any more", async () => {
+    await home();
+    seedStale();
+    await submit('/posts/post_stale/hold', { csrf: csrf() });
+    const again = await submit('/posts/post_stale/hold', { csrf: csrf() });
+    expect(again.headers.get('location')).toBe('/?notice=already_held');
+    expect(await (await home('/?notice=already_held')).text()).toContain('This post is already held.');
+
+    const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
+    await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
+    const twice = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
+
+    expect(twice.headers.get('location')).toBe('/?notice=not_held');
+    expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|')t held any more\./);
+  });
+
+  it('GET /activity lists the activity log, newest first', async () => {
+    await home();
+
+    const res = await home('/activity');
+
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html.startsWith('<!doctype html>')).toBe(true);
+    expect(html.indexOf('Sync finished')).toBeGreaterThan(-1);
+    expect(html.indexOf('Sync finished')).toBeLessThan(html.indexOf('Sync started'));
+  });
+
+  it('GET /activity signed out → signed-out page', async () => {
+    const html = await (await app.request(`${BASE}/activity`)).text();
+
+    expect(html).toContain('Sign in with Buffer');
+    expect(html).not.toContain('Sync started');
+  });
+});
+
+/** The `lc_session` cookie header the app would have set for this user at epoch 0. */
+async function sessionCookie(userId: number): Promise<string> {
+  const signer = new Hono().get('/', async (c) => {
+    await setSignedCookie(c, 'lc_session', `${userId}.0`, config.sessionSecret);
+    return c.text('');
+  });
+  return (await signer.request('/')).headers.getSetCookie()[0]!.split(';')[0]!;
+}

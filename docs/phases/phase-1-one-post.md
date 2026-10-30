@@ -1,7 +1,7 @@
 # Phase 1: One post, end to end (tracer bullet)
 
 **Dates:** Oct 30 – Nov 2 · **Gate:** G1, Nov 2 (self-checked) · **Spec:** §6 A, B, C, F2–F3 (single post), F7; §8.2 rules 1, 2, 8; §9; §10 (TS-1 to TS-4, TS-6, TS-7); §11 privacy and invariants 1, 3, 4, 5
-**Outcome:** a signed-in user sees every upcoming post across all organizations and channels, with links extracted. Hourly syncs refresh tokens safely and stay within budget. **One real post linking to the demo shop goes Stale when the demo product is set to sold out, is held from the timeline, and is restored to its original time, with its content unchanged.**
+**Outcome:** a signed-in user sees every upcoming post across all organizations and channels, with links extracted. Scheduled syncs (every 3 hours, ADR-0007) refresh tokens safely and stay within budget. **One real post linking to the demo shop goes Stale when the demo product is set to sold out, is held from the timeline, and is restored to its original time, with its content unchanged.**
 
 ## Entry criteria
 - G0 passed: OAuth works on deployed HTTPS, and the token row is encrypted and versioned.
@@ -37,12 +37,12 @@ Tables are listed in [architecture.md](../architecture.md#data-model). Required 
 ### W1.4 Budget governor v1 (spec §9.4)
 - `budgetState(ledgerCounts, headers, users, now)` → per window `{used, limit, ratio}`. The more conservative of ledger and header wins.
 - Limits: `100 + 10·users` per 15 minutes, `500 + 25·users` per 24 hours, `15000 + 100·min(users, 1000)` per 30 days.
-- `syncIntervalFor(state)`: hourly as the base, widened above 70%, scheduled syncs paused above 90%. Holds and restores are always allowed. App-open syncs are allowed below 90%.
+- `syncIntervalFor(state)`: every 3 hours as the base ([ADR-0007](../decisions/0007-sync-cadence.md)), 6 hours above 70%, scheduled syncs paused above 90%. Holds and restores are always allowed. App-open syncs are allowed below 90%.
 
 ### W1.5 Sync (FR-B1 to FR-B4)
 - On sign-in: **1 request** `account { id email organizations { id name } }`.
 - Per organization, **one document**: `channels` (cached daily) + `upcoming` (`status: [scheduled]`, `dueAt` now → +30 days, sorted asc, `first: <max page>`) + `held` (`status: [draft]`, `tagIds: <held tag ids>`, omitted when none exist). Paginate `upcoming` with `after` only while `hasNextPage`.
-- Cadence: on sign-in; on app open at most once per 5 minutes per user; scheduled hourly via the governor.
+- Cadence: on sign-in; on app open at most once per 5 minutes per user (resets the timer); scheduled every 3 hours via the governor. Organizations and channels refresh once a day.
 - Change detection against the cache: new, text edited (hash changed), links changed, `dueAt` moved, channel disconnected, and **left the queue** (no longer returned). Lastcall doesn't spend requests telling "published" from "deleted" for posts that left the queue, except for held posts, which are tracked through the hold log.
 
 ### W1.6 Link extraction and normalisation (FR-C1 to FR-C3, FR-C5)
@@ -78,7 +78,7 @@ Tables are listed in [architecture.md](../architecture.md#data-model). Required 
 | ID | Criterion | Verified by | Mandatory |
 |---|---|---|---|
 | P1-01 | For your own account (≥ 2 channels, ≥ 10 upcoming posts), the synced post count and times match Buffer's UI for the 30-day window, in each channel's timezone | Manual comparison, noted below | |
-| P1-02 | A steady-state sync for a user with ≤ 50 upcoming posts in one organization costs ≤ 2 HTTP requests. A simulated day at hourly cadence plus 3 app opens stays ≤ 12 requests per user | Ledger integration test with mock Buffer | ✅ |
+| P1-02 | A steady-state sync for a user with ≤ 50 upcoming posts in one organization costs ≤ 2 HTTP requests. A simulated day at the governed cadence (ADR-0007) plus 3 app opens stays ≤ 12 requests per user | Ledger integration test with mock Buffer | ✅ |
 | P1-03 | Change detection tests: new, text edited, link changed, `dueAt` moved, left the queue, channel disconnected | Unit tests | |
 | P1-04 | Extraction tests: trailing punctuation, parentheses, multiple links, duplicates, `www.` without a scheme, `metadata` link fields per network, no-link posts | Unit tests (table-driven) | |
 | P1-05 | Normalisation tests: tracking parameters stripped from the key but kept for display; `?variant=` kept; host case; default port; fragment; trailing slash | Unit tests | |
@@ -90,7 +90,7 @@ Tables are listed in [architecture.md](../architecture.md#data-model). Required 
 | P1-11 | 429 handling: a read retried once at `Retry-After: 3`, not retried at `Retry-After: 30`; a mutation never retried | Unit tests with mock transport | |
 | P1-12 | Activity log: a sync writes started and finished rows (with the request count), each detected change, token refreshes and grant status changes. Rows older than 30 days are deleted by the retention job | Integration test with a fake clock | |
 | P1-13 | Privacy (§11): `posts` stores only the excerpt (≤ 80 characters) and a text hash. No analytics scripts on any page. `/privacy` and `/about-checker` are live | Schema test plus a manual check | |
-| P1-14 | **Tracer run (real API, ≤ 8 requests):** a post created by hand in Buffer on the throwaway Bluesky channel, 6+ months ahead, linking to the demo product. Sync shows it. Demo product set to sold out → the badge shows Stale (tier 1, "sold out"). Hold → Buffer shows it in Drafts with `held: sold out`. Demo product back in stock → Fresh. Restore → scheduled at the exact original time, tag gone, text and image identical. The ledger count equals Buffer's usage counter change | Manual run, noted below with the ledger output | ✅ |
+| P1-14 | **Tracer run (real API, ≤ 8 requests):** a post created by hand in Buffer on the throwaway Bluesky channel, about 3 weeks ahead (inside the 30-day sync window; amended 2026-10-30), with an image, linking to the demo product, and deleted after the run. Sync shows it. Demo product set to sold out → the badge shows Stale (tier 1, "sold out"). Hold → Buffer shows it in Drafts with `held: sold out`. Demo product back in stock → Fresh. Restore → scheduled at the exact original time, tag gone, text and image identical. The ledger count equals Buffer's usage counter change | Manual run, noted below with the ledger output | ✅ |
 | P1-15 | **Single-post engine (mock Buffer):** WAL and hold rows exist before the edit is sent; the edit resends exactly the just-read text and never `assets` or `metadata`; a changed post (status, `dueAt` or text hash) is not held; restore releases the post with "changed by you in Buffer" when it's no longer a draft, lost its tag, or was deleted (0 edit requests); a failed alias (`InvalidInputError`) leaves the hold `failed`, not `held`; the startup reconciler resolves a sent-but-unreconciled row | Integration tests | ✅ |
 | P1-16 | Shopify feed parser contract tests on probe responses: in stock, sold out, variant named in the URL sold out while the product is in stock, custom storefront 404 → `none`. Verdict v0 table: rules 1, 2, 8 and the walled-host rule | Unit tests | |
 

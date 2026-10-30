@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../src/db/db';
 import { attachGrant, insertPendingGrant } from '../src/db/accounts';
+import type { Config } from '../src/config';
+import { createTokenOwner } from '../src/auth/tokenOwner';
 import { main } from './oauth-hold-test';
 
 const tokenKey = Buffer.alloc(32, 5);
 const now = new Date('2026-10-29T12:00:30.000Z');
 const TEN_YEARS_S = 10 * 365 * 24 * 3600;
 const CHANNEL = 'chan_bsky_test';
+const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
+const sleep = async () => {};
 
 type Sent = { operation: string; variables: Record<string, any> };
 type Options = {
@@ -80,8 +84,11 @@ describe('oauth-hold-test main', () => {
     );
     attachGrant(db, grantId, { id: 'acct_1', email: 'user@example.com' }, now);
   };
-  const run = (fetch: typeof globalThis.fetch) =>
-    main({ db, fetch, now: () => now, tokenKey, channelId: CHANNEL, log: (l) => lines.push(l) });
+  // The grant lasts ten years, so the token owner never refreshes and `fetch` only ever sees Buffer API calls.
+  const run = (fetch: typeof globalThis.fetch) => {
+    const tokens = createTokenOwner({ db, fetch, now: () => now, tokenKey, config, sleep, ownerId: 'test-owner' });
+    return main({ db, fetch, now: () => now, tokens, sleep, channelId: CHANNEL, log: (l) => lines.push(l) });
+  };
   const ledgerRows = () =>
     (db.prepare("SELECT count(*) AS n FROM buffer_requests WHERE purpose = 'oauth-hold-test'").get() as { n: number }).n;
 
@@ -101,6 +108,7 @@ describe('oauth-hold-test main', () => {
       'DeletePost',
     ]);
     expect(ledgerRows()).toBe(7);
+    expect(db.prepare('SELECT post_id FROM sample_posts').all()).toEqual([{ post_id: 'post_1' }]);
     expect(lines.filter((l) => l.startsWith('PASS'))).toHaveLength(7);
     expect(lines.some((l) => l.startsWith('FAIL'))).toBe(false);
     expect(lines.at(-1)).toBe('ledger rows for this run: 7');

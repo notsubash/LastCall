@@ -1,0 +1,259 @@
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Database } from 'better-sqlite3';
+import { Hono } from 'hono';
+import { setSignedCookie } from 'hono/cookie';
+import type { Config } from '../config';
+import { openDb } from './db';
+import { attachGrant, insertPendingGrant } from './accounts';
+import { listActivity } from './activity';
+import { getPostForHold, liveHold } from './holds';
+import { cachedPosts, heldTagIds, listTimeline, saveOrganizations, upsertChannels } from './queue';
+import { matchKey } from '../core/url/links';
+import { createTokenOwner } from '../auth/tokenOwner';
+import { hold, type HoldDeps } from '../actions/holdEngine';
+import { syncUser } from '../sync/sync';
+import { createMockTokenServer } from '../../test/support/mockTokenServer';
+import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
+import { createApp } from '../web/app';
+import { csrfToken } from '../web/session';
+
+const ORG = 'org_fake_0001';
+const SHOP_URL = 'https://shop.example.com/products/lastcall-tee';
+const BASE = 'https://localhost:3443';
+const DAY = 24 * 60 * 60_000;
+const channel: MockChannel = {
+  id: 'chan_fake_0001',
+  orgId: ORG,
+  name: 'fake.bsky.social',
+  service: 'bluesky',
+  timezone: 'Europe/London',
+  isDisconnected: false,
+};
+const config: Config = {
+  clientId: 'client-test-id',
+  clientSecret: 'client-secret-test',
+  redirectUri: 'https://localhost:3443/auth/callback',
+  appBaseUrl: BASE,
+  port: 3443,
+  sessionSecret: 'session-secret-for-tests-0123456789abcdef',
+  tokenKey: Buffer.alloc(32, 7),
+  databasePath: ':memory:',
+  shopHost: 'shop.example.com',
+  operatorAccountId: undefined,
+};
+
+describe('two users whose Buffer views share post p1 and its URL', () => {
+  let db: Database;
+  let clock: Date;
+  let buffer: ReturnType<typeof createMockBuffer>;
+  let deps: HoldDeps;
+  let app: ReturnType<typeof createApp>;
+  let aId: number;
+  let bId: number;
+
+  const ledger = () => (db.prepare('SELECT count(*) AS n FROM buffer_requests').get() as { n: number }).n;
+  const post = (id: string, text: string): MockPost => ({
+    id,
+    orgId: ORG,
+    channelId: channel.id,
+    status: 'scheduled',
+    dueAt: new Date(clock.getTime() + DAY).toISOString(),
+    shareMode: 'customScheduled',
+    text,
+    tags: [],
+    metadata: { __typename: 'BlueskyPostMetadata', linkAttachment: null },
+    assets: [],
+    updatedAt: clock.toISOString(),
+  });
+  const postRow = (userId: number, id: string) =>
+    db.prepare('SELECT status, due_at, text_excerpt, left_queue_at FROM posts WHERE user_id = ? AND id = ?').get(userId, id);
+  const seedStale = () => {
+    db.prepare(
+      `INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at)
+       VALUES (?, 'stale', 'sold out', 1, '[]', ?)`,
+    ).run(matchKey(SHOP_URL), clock.toISOString());
+  };
+
+  /**
+   * A's Buffer view has p1 and p2 (A only, so B's later sync never returns it). A holds p2. Then B's view has p1 with
+   * B's own text and A's cache is left as it was.
+   */
+  async function syncBoth() {
+    buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (A)`), post('p2', `Only A's post ${SHOP_URL}`)];
+    await syncUser(deps, aId, 'scheduled');
+    seedStale();
+    expect(await hold(deps, aId, 'p2')).toMatchObject({ kind: 'held' });
+
+    buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (B)`)];
+    await syncUser(deps, bId, 'scheduled');
+  }
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    clock = new Date('2026-10-30T12:00:00Z');
+    const now = () => clock;
+    const server = createMockTokenServer();
+    buffer = createMockBuffer(server);
+    const tokens = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey: config.tokenKey, config, sleep: async () => {}, ownerId: 'test' });
+    const grant = (accountId: string, email: string) =>
+      attachGrant(db, insertPendingGrant(db, server.seedGrant(), config.tokenKey, clock), { id: accountId, email }, clock);
+    aId = grant('acct_fake_a', 'a@example.com');
+    bId = grant('acct_fake_b', 'b@example.com');
+
+    buffer.state.organizations = [{ id: ORG, name: 'Fake Org One' }];
+    buffer.state.channels = [{ ...channel }];
+    for (const userId of [aId, bId]) {
+      saveOrganizations(db, userId, buffer.state.organizations, clock);
+      upsertChannels(db, userId, ORG, [channel], clock);
+    }
+    deps = { db, gateway: { db, fetch: buffer.fetch, now, tokens, sleep: async () => {} }, now };
+    app = createApp({
+      config,
+      db,
+      fetch: buffer.fetch,
+      now,
+      tokens,
+      sleep: async () => {},
+      fetchPage: async () => ({ ok: false, error: 'network' }),
+    });
+  });
+  afterEach(() => db.close());
+
+  it('each user sees only their own rows in the timeline, cache and activity', async () => {
+    await syncBoth();
+    const activityA = listActivity(db, aId, 100);
+
+    const timelineA = listTimeline(db, aId);
+    expect(timelineA.map((row) => row.postId)).toEqual(['p1', 'p2']);
+    expect(timelineA[0]!.excerpt).toContain('(A)');
+    const timelineB = listTimeline(db, bId);
+    expect(timelineB.map((row) => row.postId)).toEqual(['p1']);
+    expect(timelineB[0]!.excerpt).toContain('(B)');
+
+    expect(cachedPosts(db, aId, ORG).map((p) => p.id)).toEqual(['p1', 'p2']);
+    const [cachedB] = cachedPosts(db, bId, ORG);
+    expect(cachedB!.id).toBe('p1');
+    expect(cachedB!.textHash).not.toBe(cachedPosts(db, aId, ORG)[0]!.textHash);
+
+    expect(listActivity(db, bId, 100).some((row) => (row.refs as { postId?: string } | null)?.postId === 'p2')).toBe(false);
+    expect(listActivity(db, aId, 100)).toEqual(activityA);
+  });
+
+  it('getPostForHold, liveHold and heldTagIds return nothing across users', async () => {
+    await syncBoth();
+
+    expect(getPostForHold(db, bId, 'p2')).toBeUndefined();
+    expect(liveHold(db, bId, 'p2')).toBeUndefined();
+    expect(getPostForHold(db, aId, 'p1')?.textHash).not.toBe(getPostForHold(db, bId, 'p1')?.textHash);
+    expect(liveHold(db, aId, 'p2')?.state).toBe('held');
+    expect(heldTagIds(db, bId, ORG)).toEqual([]);
+    expect(heldTagIds(db, aId, ORG)).toHaveLength(1);
+  });
+
+  it("a hold by B acts on B's row only; A's post and hold are untouched", async () => {
+    await syncBoth();
+    const aTimeline = listTimeline(db, aId);
+    const aActivity = listActivity(db, aId, 100);
+    const aHold = liveHold(db, aId, 'p2');
+    const aTags = heldTagIds(db, aId, ORG);
+    const aPostBefore = postRow(aId, 'p1');
+    const editsBefore = buffer.requests.filter((r) => r.operation === 'EditPosts').length;
+
+    expect(await hold(deps, bId, 'p1')).toMatchObject({ kind: 'held' });
+
+    expect(buffer.requests.filter((r) => r.operation === 'EditPosts')).toHaveLength(editsBefore + 1);
+    expect(liveHold(db, bId, 'p1')?.state).toBe('held');
+    expect(liveHold(db, aId, 'p2')).toEqual(aHold);
+    expect(listTimeline(db, aId)).toEqual(aTimeline);
+    expect(listActivity(db, aId, 100)).toEqual(aActivity);
+    expect(heldTagIds(db, aId, ORG)).toEqual(aTags);
+    expect(heldTagIds(db, bId, ORG)).toHaveLength(1);
+    expect(heldTagIds(db, bId, ORG)[0]).not.toBe(aTags[0]);
+    expect(postRow(aId, 'p1')).toEqual(aPostBefore);
+    expect(liveHold(db, aId, 'p1')).toBeUndefined();
+  });
+
+  it("B can't hold A's post, and the attempt makes no request", async () => {
+    await syncBoth();
+    const before = ledger();
+
+    expect(await hold(deps, bId, 'p2')).toEqual({ kind: 'skipped', why: 'not found' });
+
+    expect(ledger()).toBe(before);
+  });
+
+  it("B's session can't restore A's hold: 404, no request, A's hold untouched", async () => {
+    await syncBoth();
+    const aHoldId = liveHold(db, aId, 'p2')!.id;
+    const before = ledger();
+    const requests = buffer.requests.length;
+
+    const res = await app.request(`${BASE}/holds/${aHoldId}/restore`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: await sessionCookie(bId) },
+      body: new URLSearchParams({ csrf: csrfToken(config.sessionSecret, bId, 0) }).toString(),
+    });
+
+    expect(res.status).toBe(404);
+    expect(ledger()).toBe(before);
+    expect(buffer.requests).toHaveLength(requests);
+    expect(liveHold(db, aId, 'p2')?.state).toBe('held');
+  });
+});
+
+describe('repository signatures (P1-07)', () => {
+  /** Functions with no user to scope by. */
+  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity']);
+  const FILES = ['queue.ts', 'holds.ts', 'activity.ts'];
+
+  /** The top-level parameter declarations of the parameter list that opens at `open`, whitespace collapsed. */
+  function parameters(src: string, open: number): string[] {
+    const params: string[] = [];
+    let depth = 0;
+    let current = '';
+    for (let i = open + 1; ; i++) {
+      const ch = src[i];
+      if (ch === undefined) throw new Error('unclosed parameter list');
+      if (depth === 0 && ch === ')') {
+        if (current.trim()) params.push(current.trim());
+        return params.map((p) => p.replace(/\s+/g, ' '));
+      }
+      if ('([{<'.includes(ch)) depth++;
+      else if (')]}>'.includes(ch)) depth--;
+      if (depth === 0 && ch === ',') {
+        params.push(current.trim());
+        current = '';
+      } else current += ch;
+    }
+  }
+
+  it('every exported function in queue.ts, holds.ts and activity.ts takes (db, userId) first, or is allowlisted', () => {
+    const names: string[] = [];
+    const offenders: string[] = [];
+    for (const file of FILES) {
+      const src = readFileSync(new URL(`./${file}`, import.meta.url), 'utf8');
+      for (const match of src.matchAll(/export\s+(?:async\s+)?function\s+(\w+)\s*\(/g)) {
+        const name = match[1]!;
+        names.push(name);
+        if (ALLOWLIST.has(name)) continue;
+        const params = parameters(src, match.index! + match[0].length - 1);
+        if (params[0] !== 'db: Database' || params[1] !== 'userId: number') offenders.push(`${file}: ${name}`);
+      }
+    }
+
+    // Guards against an empty or mis-parsed scan passing by accident.
+    expect(names).toEqual(expect.arrayContaining(['listTimeline', 'getPostForHold', 'listActivity', 'startWrite']));
+    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'unreconciledWrites']);
+    expect(offenders).toEqual([]);
+  });
+});
+
+/** The `lc_session` cookie header the app would have set for this user at epoch 0. */
+async function sessionCookie(userId: number): Promise<string> {
+  const signer = new Hono().get('/', async (c) => {
+    await setSignedCookie(c, 'lc_session', `${userId}.0`, config.sessionSecret);
+    return c.text('');
+  });
+  return (await signer.request('/')).headers.getSetCookie()[0]!.split(';')[0]!;
+}
