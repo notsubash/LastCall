@@ -109,12 +109,12 @@ In the Hetzner Console, go to your project → **Security → SSH keys → Add S
 
 **2. Create the server.** Hetzner Console → **Create Server**:
 - **Location:** any. Ashburn (US) sits closest to Buffer and the judges; an EU location is cheaper.
-- **Image:** Ubuntu 24.04.
+- **Image:** Ubuntu 24.04 or 26.04 LTS.
 - **Type:** the smallest *Shared vCPU* option. Check the monthly price it shows against your credit.
 - **Networking:** keep Public IPv4 on.
 - **SSH keys:** tick the key from step 1.
 - **Cloud config:** paste the whole of `deploy/cloud-init.yaml`.
-- **Create**, then copy the server's **IPv4** address. Give it 2–3 minutes to finish its first-boot setup.
+- **Create**, then copy the server's **IPv4** address. Give it 2–3 minutes to finish its first-boot setup (`ssh root@<ip> cloud-init status` says `done`).
 
 Check it from Git Bash:
 

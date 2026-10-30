@@ -43,7 +43,7 @@ After the first deploy, run `plans/probe/probe.mjs` with Lastcall's User-Agent f
 ## Amendment, 2026-10-30: hosting moves from Railway to Hetzner Cloud
 **Why:** Railway paused all new signups after its October 21 security incident, with no reopening date, and Lastcall had no Railway account. Fly.io was tried next, but it declined the available debit card. The user already has a Hetzner Cloud account with prepaid credit.
 
-**Choice:** one small Hetzner Cloud server (Ubuntu 24.04) running Docker Compose with two containers:
+**Choice:** one small Hetzner Cloud server (Ubuntu LTS) running Docker Compose with two containers:
 - `app`: built from the repo `Dockerfile`, runs `node --import tsx src/server.ts` and serves plain HTTP on 8080, with SQLite on the named volume `lastcall_data` at `/data`;
 - `caddy`: terminates TLS for `APP_HOST`, with automatic Let's Encrypt certificates, and proxies to `app`.
 

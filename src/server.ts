@@ -11,7 +11,7 @@ const db = openDb(config.databasePath);
 
 const app = createApp({ config, db, fetch, now: () => new Date() });
 
-// Local dev needs HTTPS for the OAuth redirect URI; on Railway TLS ends at the edge.
+// Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')
   ? {
       createServer,

@@ -1,0 +1,30 @@
+# Production: the app plus Caddy (automatic HTTPS). Run on the server from /opt/lastcall.
+# Reads .env in this folder for the app's secrets and for APP_HOST.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8080"
+      DATABASE_PATH: /data/lastcall.sqlite
+    volumes:
+      - lastcall_data:/data
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_HOST: ${APP_HOST:?set APP_HOST in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  lastcall_data:
+  caddy_data:
+  caddy_config:

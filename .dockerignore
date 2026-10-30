@@ -1,0 +1,27 @@
+# Secrets never enter the image
+.env
+.env.*
+certs/
+*.pem
+*.key
+*.crt
+
+# Local state and tooling
+.git/
+node_modules/
+data/
+*.sqlite*
+.superpowers/
+.claude/
+coverage/
+
+# Not needed at runtime
+docs/
+plans/
+test/
+scripts/
+**/*.test.ts
+**/*.test.tsx
+deploy/
+compose.yaml
+Caddyfile
