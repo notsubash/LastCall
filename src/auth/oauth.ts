@@ -39,17 +39,35 @@ export async function exchangeCode(
   code: string,
   verifier: string,
 ): Promise<TokenPair> {
+  return postToken(fetch, {
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: config.redirectUri,
+    code_verifier: verifier,
+  });
+}
+
+/** Spends `refreshToken` for a new pair. Only the token owner may call this (TS-1). */
+export async function refreshTokens(
+  config: Pick<Config, 'clientId' | 'clientSecret'>,
+  fetch: typeof globalThis.fetch,
+  refreshToken: string,
+): Promise<TokenPair> {
+  return postToken(fetch, {
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+  });
+}
+
+async function postToken(fetch: typeof globalThis.fetch, form: Record<string, string>): Promise<TokenPair> {
   const res = await fetch(TOKEN_URL, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      client_id: config.clientId,
-      client_secret: config.clientSecret,
-      grant_type: 'authorization_code',
-      code,
-      redirect_uri: config.redirectUri,
-      code_verifier: verifier,
-    }).toString(),
+    body: new URLSearchParams(form).toString(),
     signal: AbortSignal.timeout(10_000),
   });
 

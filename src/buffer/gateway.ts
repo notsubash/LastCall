@@ -1,15 +1,13 @@
 import type { Database } from 'better-sqlite3';
 import { open } from '../auth/seal';
+import { SignInAgainError } from '../auth/tokenOwner';
 import { assertSafe } from './guards';
 
 const ENDPOINT = 'https://api.buffer.com';
 
 export type GatewayDeps = { db: Database; fetch: typeof fetch; now: () => Date; tokenKey: Buffer };
 
-/** The grant is expired, missing or not active: the user must sign in again. */
-export class SignInAgainError extends Error {
-  override name = 'SignInAgainError';
-}
+export { SignInAgainError };
 
 /** Buffer answered with a non-2xx status or GraphQL errors. Never carries headers or tokens. */
 export class BufferError extends Error {
