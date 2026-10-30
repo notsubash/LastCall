@@ -1,0 +1,95 @@
+import { BufferError } from '../buffer/gateway';
+
+export type SyncedPost = {
+  id: string;
+  channelId: string;
+  status: 'scheduled' | 'draft';
+  dueAt: string;
+  shareMode: string;
+  text: string;
+  tagIds: string[];
+  metadata: unknown;
+};
+export type SyncedChannel = { id: string; name: string; service: string; timezone: string; isDisconnected: boolean };
+export type SyncPage = { channels?: SyncedChannel[]; upcoming: SyncedPost[]; held: SyncedPost[]; next: string | null };
+
+type Obj = Record<string, unknown>;
+
+function malformed(path: string): never {
+  throw new BufferError(200, `malformed sync response: ${path}`);
+}
+
+function obj(value: unknown, path: string): Obj {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) malformed(path);
+  return value as Obj;
+}
+
+function arr(value: unknown, path: string): unknown[] {
+  if (!Array.isArray(value)) malformed(path);
+  return value;
+}
+
+function str(o: Obj, key: string, path: string): string {
+  const value = o[key];
+  if (typeof value !== 'string') malformed(`${path}.${key}`);
+  return value;
+}
+
+function bool(o: Obj, key: string, path: string): boolean {
+  const value = o[key];
+  if (typeof value !== 'boolean') malformed(`${path}.${key}`);
+  return value;
+}
+
+function post(value: unknown, path: string): SyncedPost {
+  const node = obj(value, path);
+  const status = node.status;
+  if (status !== 'scheduled' && status !== 'draft') malformed(`${path}.status`);
+  const dueAt = str(node, 'dueAt', path);
+  if (Number.isNaN(Date.parse(dueAt))) malformed(`${path}.dueAt`);
+  return {
+    id: str(node, 'id', path),
+    channelId: str(node, 'channelId', path),
+    status,
+    dueAt,
+    shareMode: str(node, 'shareMode', path),
+    // A media-only post has no text: Buffer sends null.
+    text: node.text === null ? '' : str(node, 'text', path),
+    tagIds: arr(node.tags, `${path}.tags`).map((tag, i) => str(obj(tag, `${path}.tags[${i}]`), 'id', `${path}.tags[${i}]`)),
+    metadata: node.metadata ?? null,
+  };
+}
+
+function connection(value: unknown, path: string): { posts: SyncedPost[]; next: string | null } {
+  const conn = obj(value, path);
+  const posts = arr(conn.edges, `${path}.edges`).map((edge, i) =>
+    post(obj(edge, `${path}.edges[${i}]`).node, `${path}.edges[${i}].node`),
+  );
+  const pageInfo = obj(conn.pageInfo, `${path}.pageInfo`);
+  const next = bool(pageInfo, 'hasNextPage', `${path}.pageInfo`) ? str(pageInfo, 'endCursor', `${path}.pageInfo`) : null;
+  return { posts, next };
+}
+
+function channel(value: unknown, path: string): SyncedChannel {
+  const c = obj(value, path);
+  return {
+    id: str(c, 'id', path),
+    name: str(c, 'name', path),
+    service: str(c, 'service', path),
+    timezone: str(c, 'timezone', path),
+    isDisconnected: bool(c, 'isDisconnected', path),
+  };
+}
+
+/** Validates one Sync response's `data`. Any shape mismatch throws BufferError naming the path. */
+export function parseSyncPage(data: unknown): SyncPage {
+  const root = obj(data, 'data');
+  const upcoming = connection(root.upcoming, 'upcoming');
+  const page: SyncPage = {
+    upcoming: upcoming.posts,
+    held: root.held === undefined ? [] : connection(root.held, 'held').posts,
+    next: upcoming.next,
+  };
+  if (root.channels !== undefined) page.channels = arr(root.channels, 'channels').map((c, i) => channel(c, `channels[${i}]`));
+  return page;
+}

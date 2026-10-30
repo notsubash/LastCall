@@ -1,0 +1,55 @@
+{
+  "data": {
+    "channels": [
+      { "id": "chan_fake_0001", "name": "fake.bsky.social", "service": "bluesky", "timezone": "Europe/London", "isDisconnected": false },
+      { "id": "chan_fake_0002", "name": "fake@mastodon.example", "service": "mastodon", "timezone": "America/New_York", "isDisconnected": true }
+    ],
+    "upcoming": {
+      "edges": [
+        {
+          "cursor": "cur_fake_0001",
+          "node": {
+            "id": "post_fake_0001",
+            "status": "scheduled",
+            "dueAt": "2026-11-02T09:00:00.000Z",
+            "text": "Good morning, no link today.",
+            "channelId": "chan_fake_0001",
+            "shareMode": "customScheduled",
+            "updatedAt": "2026-10-29T12:00:00.000Z",
+            "tags": [],
+            "metadata": { "__typename": "BlueskyPostMetadata", "linkAttachment": null }
+          }
+        },
+        {
+          "cursor": "cur_fake_0002",
+          "node": {
+            "id": "post_fake_0002",
+            "status": "scheduled",
+            "dueAt": "2026-11-03T15:30:00.000Z",
+            "text": "Tickets are live: https://shop.example.com/products/tee",
+            "channelId": "chan_fake_0002",
+            "shareMode": "addToQueue",
+            "updatedAt": "2026-10-29T12:05:00.000Z",
+            "tags": [{ "id": "tag_fake_0001", "name": "launch" }],
+            "metadata": null
+          }
+        },
+        {
+          "cursor": "cur_fake_0003",
+          "node": {
+            "id": "post_fake_0003",
+            "status": "scheduled",
+            "dueAt": "2026-11-05T18:00:00.000Z",
+            "text": "Our new drop is out",
+            "channelId": "chan_fake_0001",
+            "shareMode": "customScheduled",
+            "updatedAt": "2026-10-29T12:10:00.000Z",
+            "tags": [],
+            "metadata": { "__typename": "BlueskyPostMetadata", "linkAttachment": { "url": "https://shop.example.com/products/hoodie" } }
+          }
+        }
+      ],
+      "pageInfo": { "hasNextPage": true, "endCursor": "cur_fake_0003" }
+    }
+  }
+}

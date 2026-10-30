@@ -16,6 +16,39 @@ export function channelsDocument(orgIds: string[]): string {
   return `query Channels(${params}) {\n${fields}\n}`;
 }
 
+/** Posts per sync page. Provisional: Buffer documents no maximum `first` (Q9). */
+export const PAGE_SIZE = 50;
+
+/**
+ * Link-carrying fields per PostMetadata union member. Only BlueskyPostMetadata.linkAttachment is verified
+ * (docs reference); add a member here once the reference lists it.
+ */
+const METADATA_LINKS = '__typename ... on BlueskyPostMetadata { linkAttachment { url } }';
+
+const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id name } metadata { ${METADATA_LINKS} }`;
+const SYNC_CONNECTION = `{ edges { node { ${SYNC_NODE} } } pageInfo { hasNextPage endCursor } }`;
+
+/**
+ * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels
+ * and held drafts when asked. Without held tags there is no `held` alias (an empty tagIds list is unverified).
+ */
+export function syncDocument(opts: { channels: boolean; held: boolean }): string {
+  const params = ['$org: OrganizationId!', '$start: DateTime!', '$end: DateTime!', '$first: Int!', '$after: String'];
+  if (opts.held) params.push('$heldTags: [TagId!]!');
+  const fields = [
+    `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
+  ];
+  if (opts.channels) {
+    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected }');
+  }
+  if (opts.held) {
+    fields.push(
+      `  held: posts(first: $first, input: {organizationId: $org, filter: {status: [draft], tagIds: $heldTags}}) ${SYNC_CONNECTION}`,
+    );
+  }
+  return `query Sync(${params.join(', ')}) {\n${fields.join('\n')}\n}`;
+}
+
 /** Post fields read back after a write or a re-read. */
 const POST_FIELDS = 'id status dueAt text shareMode';
 
