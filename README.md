@@ -59,6 +59,8 @@ The app checks its config at boot and refuses to start if anything is missing or
 | `npm run certs` | Makes the localhost certificate | 0 |
 | `npm run dev` | Runs the app with reload on change, reading `.env` | 1 per sign-in, 2 per load of `/` (cached 5 min) |
 | `npm start` | Runs the app the way production does (`tsx src/server.ts`, no build step) | same as `dev` |
+| `npx tsx harness/corpus.ts` | Rebuilds `harness/corpus.json`: real public URLs with known truth (Shopify `products.json`, ATS job lists, `harness/own-items.json`). About 24 polite fetches | 0 |
+| `npx tsx harness/run.ts` | Accuracy harness: every corpus URL through the real fetcher, checkers and verdict engine. Writes `harness/reports/report-<date>.{json,md}`; exits 1 if Stale precision is below 100%. About 2 minutes | 0 |
 
 **Before you push:** `npm test && npm run typecheck`. Both must be clean, and so must every commit on its own.
 
@@ -164,6 +166,11 @@ The first build takes a few minutes. If `curl` fails at first, Caddy may still b
 | Restart | `ssh root@<ip> "cd /opt/lastcall && docker compose restart app"` |
 | Change a secret | Edit `.env.production`, `scp` it again, then run `docker compose up -d` on the server |
 | Backup | Hetzner Console → the server → **Snapshots** (take one before risky changes) |
+| Nightly accuracy harness | Once, on the server: `crontab -e` and add the line below. It rebuilds the corpus first (stock changes daily, so an old corpus would show false "false Stales"), runs the harness from the server's own network (L11: blocked share by host), and copies the reports out of the container |
+
+```cron
+0 3 * * * cd /opt/lastcall && docker compose exec -T app sh -c 'npx tsx harness/corpus.ts && npx tsx harness/run.ts' >> /opt/lastcall/harness.log 2>&1; docker compose cp app:/app/harness/reports/. /opt/lastcall/harness-reports/
+```
 
 **Checking stored tokens safely.** This shows the grant row without printing token material:
 
