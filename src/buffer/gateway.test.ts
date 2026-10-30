@@ -6,7 +6,7 @@ import { openDb } from '../db/db';
 import { attachGrant, insertPendingGrant } from '../db/accounts';
 import { createTokenOwner, type TokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
-import { ACCOUNT, channelsDocument, DELETE_POST, EDIT_POST } from './documents';
+import { ACCOUNT, DELETE_POST, EDIT_POST } from './documents';
 import { BufferError, RateLimitedError, request, SignInAgainError, toResult } from './gateway';
 import { UnsafeRequestError } from './guards';
 
@@ -455,20 +455,5 @@ describe('toResult', () => {
     ['a null alias', null, { ok: false, type: 'missing', message: '' }],
   ])('%s', (_label, node, expected) => {
     expect(toResult(node, 'PostActionSuccess', 'post')).toEqual(expected);
-  });
-});
-
-describe('channelsDocument', () => {
-  it('aliases one channels query per organization', () => {
-    const doc = channelsDocument(['a', 'b']);
-    expect(doc).toContain('o0: channels');
-    expect(doc).toContain('o1: channels');
-    expect(doc).toContain('$o0: OrganizationId!');
-    expect(doc).toContain('isDisconnected');
-  });
-
-  it('refuses more than 30 organizations', () => {
-    expect(() => channelsDocument(Array.from({ length: 30 }, (_, i) => `org${i}`))).not.toThrow();
-    expect(() => channelsDocument(Array.from({ length: 31 }, (_, i) => `org${i}`))).toThrow();
   });
 });

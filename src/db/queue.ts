@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import { matchKey, route, type ExtractedLink } from '../core/url/links';
+import type { VerdictValue } from '../core/verdict/decide';
 import type { CachedPost, FreshPost } from '../sync/diff';
 import type { SyncedChannel } from '../sync/parse';
 
@@ -137,4 +138,86 @@ export function heldTagIds(db: Database, userId: number, orgId: string): string[
     tag_id: string;
   }[];
   return rows.map((row) => row.tag_id);
+}
+
+export type TimelineRow = {
+  postId: string;
+  channelName: string;
+  service: string;
+  timezone: string;
+  channelDisconnected: boolean;
+  dueAt: string;
+  excerpt: string;
+  hosts: string[];
+  /** One per link, in match-key order; undefined means the link has no check yet. */
+  linkVerdicts: (VerdictValue | undefined)[];
+  /** The first Stale link's reason. */
+  staleReason?: string;
+  /** The post's latest hold, in any state. */
+  hold?: { id: number; state: string; reason: string; originalDueAt: string; lastError?: string };
+};
+
+/** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
+export function listTimeline(db: Database, userId: number): TimelineRow[] {
+  const posts = db
+    .prepare(
+      `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected
+       FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
+       WHERE p.user_id = ? AND p.left_queue_at IS NULL
+       ORDER BY p.due_at, p.id`,
+    )
+    .all(userId) as {
+    id: string;
+    due_at: string;
+    text_excerpt: string;
+    name: string | null;
+    service: string | null;
+    timezone: string | null;
+    is_disconnected: number | null;
+  }[];
+  const links = db.prepare(
+    `SELECT l.display_url,
+       (SELECT json_object('verdict', v.verdict, 'reason', v.reason) FROM verdicts v
+        WHERE v.match_key = pl.match_key ORDER BY v.decided_at DESC, v.id DESC LIMIT 1) AS latest
+     FROM post_links pl JOIN links l ON l.match_key = pl.match_key
+     WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
+  );
+  const latestHold = db.prepare(
+    'SELECT id, state, reason, original_due_at, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
+  );
+
+  return posts.map((p) => {
+    const rows = links.all(userId, p.id) as { display_url: string; latest: string | null }[];
+    type Latest = { verdict: VerdictValue; reason: string | null };
+    const verdicts = rows.map((r) => (r.latest === null ? undefined : (JSON.parse(r.latest) as Latest)));
+    const row: TimelineRow = {
+      postId: p.id,
+      channelName: p.name ?? 'Unknown channel',
+      service: p.service ?? '',
+      timezone: p.timezone ?? 'UTC',
+      channelDisconnected: p.is_disconnected === 1,
+      dueAt: p.due_at,
+      excerpt: p.text_excerpt,
+      hosts: [...new Set(rows.map((r) => hostOf(r.display_url)))],
+      linkVerdicts: verdicts.map((v) => v?.verdict),
+    };
+    const stale = verdicts.find((v) => v?.verdict === 'stale');
+    if (stale) row.staleReason = stale.reason ?? '';
+    const hold = latestHold.get(userId, p.id) as
+      | { id: number; state: string; reason: string; original_due_at: string; last_error: string | null }
+      | undefined;
+    if (hold) {
+      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at };
+      if (hold.last_error !== null) row.hold.lastError = hold.last_error;
+    }
+    return row;
+  });
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return url;
+  }
 }

@@ -1,31 +1,34 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
-import { ACCOUNT, channelsDocument } from '../buffer/documents';
-import { BufferError, request, SignInAgainError } from '../buffer/gateway';
+import { hold, restore, type HoldDeps } from '../actions/holdEngine';
+import { ACCOUNT } from '../buffer/documents';
+import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
+import { syncIntervalFor } from '../core/budget/budget';
 import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
-import { saveOrganizations } from '../db/queue';
+import { listActivity } from '../db/activity';
+import { listTimeline, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import type { FetchResult } from '../fetcher/fetcher';
+import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { syncUser } from '../sync/sync';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
-  AccountPage,
+  ActivityPage,
   BufferUnavailablePage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
-  type Channel,
-  type Organization,
 } from './pages';
-import { readSession, SESSION_COOKIE } from './session';
+import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
+import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 
 export type AppDeps = {
   config: Config;
@@ -41,7 +44,7 @@ export type AppDeps = {
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
 const SESSION_MAX_AGE = 2_592_000; // 30 days
-const PAGE_CACHE_TTL_MS = 5 * 60_000;
+const ACTIVITY_PAGE_ROWS = 100;
 
 const SIGN_IN_EXPIRED = 'Sign-in expired, try again';
 const SIGN_IN_CANCELLED = 'Sign-in cancelled';
@@ -77,58 +80,103 @@ export function createApp(deps: AppDeps): Hono {
     await next();
   });
   const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
-  /** Account page data per grant ID, so reloads within the TTL cost no Buffer requests. Only successes are cached. */
-  const pageCache = new Map<number, { email: string; organizations: Organization[]; at: number }>();
+  const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
   app.get('/health', (c) => c.json({ ok: true }));
   app.get('/privacy', (c) => c.html(<PrivacyPage />));
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
 
   app.get('/', async (c) => {
-    const { now } = deps;
-
+    const { db, now } = deps;
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     const { user, grant } = session;
+    if (grant.status === 'needs_reconnect') return c.html(<SignInAgainPage />);
 
-    // The cache is consulted only for a live, active grant: an expired one still shows "Sign in again".
-    const at = now().getTime();
-    const cached = pageCache.get(grant.id);
-    if (cached && grant.status === 'active' && grant.expiresAt.getTime() > at && at - cached.at < PAGE_CACHE_TTL_MS) {
-      return c.html(<AccountPage email={cached.email} organizations={cached.organizations} />);
-    }
-
+    // An app open syncs at most every 5 minutes; a failure still shows the cached timeline.
+    let syncFailed = false;
     try {
-      const data = await request<{ account?: { organizations?: { id: string; name: string }[] } }>(
-        gateway,
-        grant.id,
-        ACCOUNT,
-        {},
-        'account-page',
-      );
-      const orgs = data?.account?.organizations ?? [];
-      // Zero organizations: skip the channels query (channelsDocument([]) is not valid GraphQL).
-      let channels: Record<string, Channel[] | undefined> = {};
-      if (orgs.length > 0) {
-        const variables = Object.fromEntries(orgs.map((org, i) => [`o${i}`, org.id]));
-        channels = await request(gateway, grant.id, channelsDocument(orgs.map((o) => o.id)), variables, 'account-page');
-      }
-      const organizations: Organization[] = orgs.map((org, i) => ({ ...org, channels: channels?.[`o${i}`] ?? [] }));
-      pageCache.set(grant.id, { email: user.email, organizations, at });
-      return c.html(<AccountPage email={user.email} organizations={organizations} />);
+      await maybeAppOpenSync({ db, gateway, now }, user.id);
     } catch (err) {
       if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
-      if (err instanceof BufferError) {
-        console.error(`Account page failed: ${err.name} HTTP ${err.status}`);
+      console.error(`App-open sync failed: ${errorLabel(err)}`);
+      syncFailed = true;
+    }
+
+    const rows = listTimeline(db, user.id);
+    const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
+    for (const row of rows) counts[badgeFor(row)] += 1;
+    const sync = syncTimes(db, user.id, now());
+    return c.html(
+      <TimelinePage
+        email={user.email}
+        groups={groupByDay(rows)}
+        summary={{ counts, ...sync, lastSyncFailed: syncFailed || sync.lastSyncFailed }}
+        csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
+        notice={c.req.query('notice')}
+      />,
+    );
+  });
+
+  app.get('/activity', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(<ActivityPage rows={listActivity(deps.db, session.user.id, ACTIVITY_PAGE_ROWS)} />);
+  });
+
+  /** The session behind a form with a valid CSRF token, or the 403 to send. */
+  const formSession = async (c: Context) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.text('Forbidden', 403);
+    const form = await c.req.parseBody();
+    const csrf = typeof form.csrf === 'string' ? form.csrf : undefined;
+    const { id, sessionEpoch } = session.user;
+    if (!verifyCsrf(deps.config.sessionSecret, id, sessionEpoch, csrf)) return c.text('Forbidden', 403);
+    return session;
+  };
+
+  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
+  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    let notice: NoticeCode | 'not_found';
+    try {
+      notice = await run(session.user.id);
+    } catch (err) {
+      if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
+      if (err instanceof BufferError || err instanceof RateLimitedError) {
+        console.error(`Hold or restore failed: ${errorLabel(err)}`);
         return c.html(<BufferUnavailablePage />, 502);
       }
       throw err;
     }
-  });
+    if (notice === 'not_found') return c.notFound();
+    return c.redirect(`/?notice=${notice}`, 303);
+  };
+
+  app.post('/posts/:id/hold', (c) =>
+    act(c, async (userId) => {
+      const outcome = await hold(holdDeps, userId, c.req.param('id'));
+      if (outcome.kind === 'held') return 'held';
+      if (outcome.kind !== 'skipped') return 'failed';
+      return outcome.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome.why];
+    }),
+  );
+
+  app.post('/holds/:id{[0-9]+}/restore', (c) =>
+    act(c, async (userId) => {
+      const outcome = await restore(holdDeps, userId, Number(c.req.param('id')));
+      if (outcome.kind === 'failed') return outcome.message === NOT_HELD ? 'not_held' : 'failed';
+      return outcome.kind === 'uncertain' ? 'failed' : outcome.kind;
+    }),
+  );
 
   app.route('/operator', createOperatorApp(deps));
 
   app.get('/auth/login', (c) => {
     const { config } = deps;
+    // The state cookie must be set on the host Buffer redirects back to.
+    const home = new URL(config.redirectUri);
+    if (new URL(c.req.url).host !== home.host) return c.redirect(`${home.origin}${c.req.path}`, 302);
     const state = createState();
     const verifier = createVerifier();
     setCookie(c, OAUTH_COOKIE, seal(JSON.stringify({ state, verifier }), config.tokenKey), {
@@ -213,6 +261,34 @@ export function createApp(deps: AppDeps): Hono {
   });
 
   return app;
+}
+
+const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
+/** The message restore() gives for a hold that exists but isn't `held`. */
+const NOT_HELD = 'This post is not held';
+
+type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
+
+/**
+ * The last successful sync, whether the latest sync failed, and the next scheduled one: the last attempt plus the
+ * governor's current interval (none while syncs are paused).
+ */
+function syncTimes(db: Database, userId: number, now: Date): SyncTimes {
+  const row = db
+    .prepare(
+      `SELECT u.last_sync_at,
+         (SELECT max(a.at) FROM activity_log a WHERE a.user_id = u.id AND a.kind = 'sync_started') AS started,
+         (SELECT a.kind FROM activity_log a WHERE a.user_id = u.id AND a.kind IN ('sync_finished', 'sync_failed')
+          ORDER BY a.at DESC, a.id DESC LIMIT 1) AS outcome
+       FROM users u WHERE u.id = ?`,
+    )
+    .get(userId) as { last_sync_at: string | null; started: string | null; outcome: string | null };
+  const result: SyncTimes = { lastSyncFailed: row.outcome === 'sync_failed' };
+  if (row.last_sync_at !== null) result.lastSyncAt = new Date(row.last_sync_at);
+  const attempts = [row.last_sync_at, row.started].filter((at) => at !== null).map((at) => Date.parse(at));
+  const { scheduledEveryMs } = syncIntervalFor(currentBudget(db, now));
+  if (attempts.length > 0 && scheduledEveryMs !== null) result.nextSyncAt = new Date(Math.max(...attempts) + scheduledEveryMs);
+  return result;
 }
 
 /** Error name plus, for our own error types, their message. Never a token, code or response body. */
