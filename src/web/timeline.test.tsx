@@ -108,7 +108,30 @@ describe('TimelinePage markup', () => {
     expect(html.match(/<form method="post"/g)).toHaveLength(2);
     expect(html.match(/name="csrf" value="token-123"/g)).toHaveLength(2);
     const buttons = [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!.trim());
-    expect(buttons).toEqual(['Hold', 'Restore']);
+    expect(buttons).toEqual(['Hold', 'Restore now']);
+  });
+
+  const page = async (rows: TimelineRow[]) =>
+    String(
+      await (
+        <TimelinePage email="user@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="token-123" />
+      ).toString(),
+    );
+  const REFRESH = '<meta http-equiv="refresh" content="3;url=/?live=1"/>';
+
+  it.each<{ name: string; rows: TimelineRow[]; refresh: boolean }>([
+    { name: 'a sample post (the judge is watching the toggle)', rows: [row({ sample: true, linkVerdicts: ['fresh'] })], refresh: true },
+    { name: 'a link not checked yet', rows: [row({ linkVerdicts: ['fresh', undefined] })], refresh: true },
+    { name: 'everything checked and no sample', rows: [stale, held], refresh: false },
+  ])('reloads itself every 3 s from the cache while there is $name: $refresh', async ({ rows, refresh }) => {
+    expect((await page(rows)).includes(REFRESH)).toBe(refresh);
+  });
+
+  it('an empty queue leads straight to the sample-post path', async () => {
+    const html = await page([]);
+
+    expect(html).toContain('Your queue has no upcoming posts in the next 30 days.');
+    expect(html).toMatch(/<a href="\/try"[^>]*>Try it with a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {

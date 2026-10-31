@@ -428,7 +428,7 @@ describe('OAuth sign-in and pages', () => {
       const html = await res.text();
       expect(html.startsWith('<!doctype html>')).toBe(true);
       expect(html).toContain('user@example.com');
-      expect(html).toContain('No upcoming posts');
+      expect(html).toContain('Your queue has no upcoming posts');
       expect(bufferCalls).toBe(callsBefore);
     });
 
@@ -678,6 +678,17 @@ describe('timeline, hold and restore', () => {
     it('signed out → the signed-out page', async () => {
       const html = await (await app.request(`${BASE}/try`)).text();
       expect(html).toContain('Sign in with Buffer');
+    });
+
+    it('a live reload (/?live=1) never syncs, even past the 5-minute debounce', async () => {
+      await home();
+      clock = new Date(clock.getTime() + 6 * 60_000);
+      const before = ledger();
+
+      expect((await home('/?live=1')).status).toBe(200);
+      expect(ledger()).toBe(before);
+      await home();
+      expect(ledger()).toBe(before + 1);
     });
 
     it('the timeline links to the try page', async () => {

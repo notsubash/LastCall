@@ -130,14 +130,17 @@ export function createApp(deps: AppDeps): Hono {
     const { user, grant } = session;
     if (grant.status === 'needs_reconnect') return c.html(<SignInAgainPage />);
 
-    // An app open syncs at most every 5 minutes; a failure still shows the cached timeline.
+    // An app open syncs at most every 5 minutes; a failure still shows the cached timeline. A live reload (the page
+    // refreshing itself) never syncs: it costs 0 Buffer requests however long the tab stays open.
     let syncFailed = false;
-    try {
-      await maybeAppOpenSync({ db, gateway, now }, user.id);
-    } catch (err) {
-      if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
-      console.error(`App-open sync failed: ${errorLabel(err)}`);
-      syncFailed = true;
+    if (c.req.query('live') !== '1') {
+      try {
+        await maybeAppOpenSync({ db, gateway, now }, user.id);
+      } catch (err) {
+        if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
+        console.error(`App-open sync failed: ${errorLabel(err)}`);
+        syncFailed = true;
+      }
     }
 
     const rows = listTimeline(db, user.id);

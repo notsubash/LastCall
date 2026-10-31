@@ -19,8 +19,8 @@ form { margin: 0.5rem 0 0; }
 button { min-height: 44px; padding: 0.5rem 1rem; font: inherit; }
 a:focus-visible, button:focus-visible { outline: 3px solid #1e40af; outline-offset: 2px; }`;
 
-/** Every page: a doctype, `lang`, one `<h1>`, and no script. */
-export function Layout({ title, children }: { title: string; children?: Child }) {
+/** Every page: a doctype, `lang`, one `<h1>`, and no script. `refresh` reloads the page (`<seconds>;url=<path>`). */
+export function Layout({ title, children, refresh }: { title: string; children?: Child; refresh?: string }) {
   return (
     <>
       {raw('<!doctype html>')}
@@ -29,6 +29,7 @@ export function Layout({ title, children }: { title: string; children?: Child })
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title}</title>
+          {refresh && <meta http-equiv="refresh" content={refresh} />}
           <style>{STYLE}</style>
         </head>
         <body>

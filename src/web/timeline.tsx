@@ -186,19 +186,24 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
       {badge === 'Held' && (
         <form method="post" action={`/holds/${row.hold!.id}/restore`}>
           <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Restore</button>
+          <button type="submit">Restore now</button>
         </form>
       )}
     </li>
   );
 }
 
+const LIVE_REFRESH = '3;url=/?live=1';
+
 export function TimelinePage(props: { email: string; groups: DayGroup[]; summary: Summary; csrf: string; notice?: string }) {
   const { email, groups, summary, csrf } = props;
   const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
   const notice = known ? NOTICES[props.notice as NoticeCode] : undefined;
+  // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
+  const rows = groups.flatMap((g) => g.rows);
+  const live = rows.some((r) => r.sample || r.linkVerdicts.includes(undefined));
   return (
-    <Layout title="Timeline · Lastcall">
+    <Layout title="Timeline · Lastcall" {...(live && { refresh: LIVE_REFRESH })}>
       <nav>
         <span>Signed in as {email}</span>
         <a href="/try">Try it with a sample post</a>
@@ -226,7 +231,9 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
       </p>
       {summary.lastSyncFailed && <p>Last sync failed. This is what Lastcall saw before it.</p>}
       {groups.length === 0 ? (
-        <p>No upcoming posts in the next 30 days.</p>
+        <p>
+          Your queue has no upcoming posts in the next 30 days. <a href="/try">Try it with a sample post</a>
+        </p>
       ) : (
         groups.map((group) => (
           <section>
