@@ -1,0 +1,161 @@
+import { raw } from 'hono/html';
+
+// One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
+// open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
+
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up';
+
+/** One post as an email shows it. Times are already in the channel's zone. */
+export type PostLine = {
+  network: string;
+  channelName: string;
+  dueAtLocal: string;
+  excerpt: string;
+  link: string;
+  reason: string;
+  evidenceLine: string;
+  postId: string;
+  holdId?: number;
+  matchKey?: string;
+};
+
+export type EmailData = {
+  post?: PostLine;
+  restoredAtLocal?: string;
+  slot?: boolean;
+  why?: string;
+  tagless?: boolean;
+  /** Buffer refused an automatic hold, so this is a stale email instead of a held one. */
+  couldNotHold?: string;
+  heldPosts?: PostLine[];
+};
+
+type Action = { label: string; url: string };
+type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[] };
+
+const confirm = (appBaseUrl: string, query: Record<string, string>) => `${appBaseUrl}/confirm?${new URLSearchParams(query).toString()}`;
+
+function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Content {
+  const post = data.post;
+  const channel = post?.channelName ?? 'your queue';
+  const hold = post?.holdId === undefined ? [] : [{ label: 'Restore this post', url: confirm(appBaseUrl, { action: 'restore', hold: String(post.holdId) }) }];
+  switch (event) {
+    case 'stale': {
+      const actions: Action[] = post ? [{ label: 'Hold this post', url: confirm(appBaseUrl, { action: 'hold', post: post.postId }) }] : [];
+      if (post?.matchKey) actions.push({ label: 'Ignore this link', url: confirm(appBaseUrl, { action: 'ignore', post: post.postId, link: post.matchKey }) });
+      const lead = ['A link in this scheduled post is no longer true. Lastcall changed nothing in Buffer.'];
+      if (data.couldNotHold) lead.push(`Lastcall tried to hold it automatically, but Buffer refused: ${data.couldNotHold}`);
+      return { subject: `Stale: ${post?.reason ?? 'link'} · ${channel}`, lead, actions };
+    }
+    case 'held': {
+      const lead = ['Lastcall moved this post to your Buffer drafts, so it will not publish while its link is stale.'];
+      if (data.tagless) lead.push("Buffer didn't let Lastcall add the held: tag, so look for this post in Drafts.");
+      lead.push('Lastcall puts it back at its time when the link is fresh again.');
+      return { subject: `Held: ${post?.reason ?? 'link'} · ${channel}`, lead, actions: hold };
+    }
+    case 'restored': {
+      const at = data.restoredAtLocal ?? post?.dueAtLocal ?? '';
+      const lead = [`Lastcall put this post back in your Buffer queue for ${at}.`];
+      if (data.slot) lead.push('Its original time had passed, so it took the next free slot in the channel’s posting schedule.');
+      return { subject: `Restored · ${channel}`, lead, actions: [] };
+    }
+    case 'cant_restore':
+      return {
+        subject: `Can't restore · ${channel}`,
+        lead: [
+          `Lastcall can't put this post back: ${data.why ?? 'Buffer refused the change'}.`,
+          'It stays in your Buffer drafts. You can set a time for it by hand in Buffer, or try again here.',
+        ],
+        actions: hold,
+      };
+    case 'heads_up':
+      return {
+        subject: `Can't check a post due soon · ${channel}`,
+        lead: ["Lastcall couldn't check a link in this post twice in a row, and it's due within 2 hours. Lastcall won't act on it."],
+        actions: [],
+      };
+    case 'reconnect':
+      return {
+        subject: 'Reconnect Lastcall to Buffer',
+        lead: [
+          'Lastcall lost its connection to your Buffer account, so it has stopped checking and acting for you.',
+          `Sign in again to resume: ${appBaseUrl}/auth/login`,
+          ...(data.heldPosts?.length ? ['These posts stay in your Buffer drafts until you restore them, here or in Buffer:'] : []),
+        ],
+        actions: [{ label: 'Sign in again', url: `${appBaseUrl}/auth/login` }],
+        list: data.heldPosts ?? [],
+      };
+  }
+}
+
+const postFields = (p: PostLine): [string, string][] => [
+  ['Post', `${p.network} · ${p.channelName}, scheduled ${p.dueAtLocal}`],
+  ['Text', p.excerpt],
+  ['Link', p.link],
+  ['Why', p.reason],
+  ['Evidence', p.evidenceLine],
+];
+
+const LINK = 'color:#1e40af';
+
+function PostBlock({ post }: { post: PostLine }) {
+  return (
+    <dl>
+      {postFields(post).map(([label, value]) => (
+        <>
+          <dt style="font-weight:600">{label}</dt>
+          <dd style="margin:0 0 0.5rem 0">{label === 'Link' ? <a href={value} style={LINK}>{value}</a> : value}</dd>
+        </>
+      ))}
+    </dl>
+  );
+}
+
+function Html({ c, post }: { c: Content; post?: PostLine | undefined }) {
+  return (
+    <>
+      {raw('<!doctype html>')}
+      <html lang="en">
+        <body style="font:16px/1.5 system-ui,sans-serif;color:#222;background:#fff;max-width:36rem;margin:0 auto;padding:1rem">
+          <h1 style="font-size:1.25rem">{c.subject}</h1>
+          {c.lead.map((line) => (
+            <p>{line}</p>
+          ))}
+          {post && <PostBlock post={post} />}
+          {c.list?.map((p) => <PostBlock post={p} />)}
+          {c.actions.map((a) => (
+            <p>
+              <a href={a.url} style={LINK}>
+                {a.label}
+              </a>
+            </p>
+          ))}
+          <p style="color:#555;font-size:0.875rem">Lastcall · Built on the Buffer API</p>
+        </body>
+      </html>
+    </>
+  );
+}
+
+function text(c: Content, post: PostLine | undefined): string {
+  const block = (p: PostLine) => postFields(p).map(([label, value]) => `${label}: ${value}`).join('\n');
+  return [
+    c.subject,
+    '',
+    ...c.lead,
+    ...(post ? ['', block(post)] : []),
+    ...(c.list ?? []).flatMap((p) => ['', block(p)]),
+    ...c.actions.flatMap((a) => ['', `${a.label}: ${a.url}`]),
+    '',
+    'Lastcall · Built on the Buffer API',
+  ].join('\n');
+}
+
+/** Subject, accessible HTML and a plain-text alternative for one event. */
+export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: string): { subject: string; html: string; text: string } {
+  const c = content(event, data, appBaseUrl);
+  // No header injection: a channel name or reason never carries a line break into the subject.
+  c.subject = c.subject.replace(/[\r\n]+/g, ' ');
+  const post = event === 'reconnect' ? undefined : data.post;
+  return { subject: c.subject, html: String(<Html c={c} post={post} />), text: text(c, post) };
+}

@@ -41,6 +41,8 @@ const config: Config = {
   databasePath: ':memory:',
   shopHost: 'shop.example.com',
   operatorAccountId: undefined,
+  resendApiKey: undefined,
+  emailFrom: undefined,
 };
 
 describe('two users whose Buffer views share post p1 and its URL', () => {

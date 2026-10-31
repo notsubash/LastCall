@@ -12,6 +12,9 @@ export type Config = {
   shopHost: string;
   /** The Buffer account ID allowed on /operator. Unset: every operator route 404s. */
   operatorAccountId: string | undefined;
+  /** Resend API key and sender. Both or neither; unset, emails stay queued (local dev). Never logged. */
+  resendApiKey: string | undefined;
+  emailFrom: string | undefined;
 };
 
 type Env = Record<string, string | undefined>;
@@ -41,6 +44,11 @@ export function loadConfig(env: Env): Config {
   const databasePath = required('DATABASE_PATH');
   const shopHost = required('SHOP_HOST').toLowerCase();
   const operatorAccountId = env.OPERATOR_BUFFER_ACCOUNT_ID?.trim() || undefined;
+  const resendApiKey = env.RESEND_API_KEY?.trim() || undefined;
+  const emailFrom = env.EMAIL_FROM?.trim() || undefined;
+  if ((resendApiKey === undefined) !== (emailFrom === undefined)) {
+    errors.push('RESEND_API_KEY and EMAIL_FROM must be set together');
+  }
 
   if (redirectUri && !redirectUri.startsWith('https://')) {
     errors.push('REDIRECT_URI must start with https://');
@@ -80,6 +88,8 @@ export function loadConfig(env: Env): Config {
     databasePath,
     shopHost,
     operatorAccountId,
+    resendApiKey,
+    emailFrom,
   };
 }
 

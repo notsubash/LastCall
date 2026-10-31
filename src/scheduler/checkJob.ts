@@ -69,13 +69,13 @@ export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict
     link.matchKey,
   );
 
-  // Rule 8: one heads-up per post, sent in phase 3.
+  // Rule 8: one heads-up email per post.
   const headsUp = db.prepare(
-    "INSERT OR IGNORE INTO notifications (user_id, event, dedupe_key, created_at) VALUES (?, 'heads_up', ?, ?)",
+    "INSERT OR IGNORE INTO notifications (user_id, event, dedupe_key, post_id, refs, created_at) VALUES (?, 'heads_up', ?, ?, ?, ?)",
   );
   for (const post of posts) {
     if (post.dueAt && headsUpDue(previous?.verdict, verdict.verdict, post.dueAt, now)) {
-      headsUp.run(post.userId, `heads-up:${post.userId}:${post.postId}`, now.toISOString());
+      headsUp.run(post.userId, `heads-up:${post.userId}:${post.postId}`, post.postId, JSON.stringify({ matchKey: link.matchKey }), now.toISOString());
     }
   }
 

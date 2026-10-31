@@ -44,6 +44,8 @@ const config: Config = {
   databasePath: ':memory:',
   shopHost: 'shop.example.com',
   operatorAccountId: undefined,
+  resendApiKey: undefined,
+  emailFrom: undefined,
 };
 const now = new Date('2026-10-29T12:00:00Z');
 const BASE = 'https://localhost:3443';
