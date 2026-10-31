@@ -140,17 +140,10 @@ export function cachedPosts(db: Database, userId: number, orgId: string): Cached
 }
 
 /**
- * One transaction: upserts this sync's posts and their links (new links are due for a check now), then marks cached
- * posts this sync did not return as left the queue, except posts with a live hold. Returns the IDs it marked.
+ * Upserts posts and their links (new links are due for a check now), stamped with `syncId`. Never marks other posts
+ * as left the queue: the end-to-end script caches its own test posts this way, outside the sync window.
  */
-export function applyPosts(
-  db: Database,
-  userId: number,
-  orgId: string,
-  posts: QueuePost[],
-  syncId: string,
-  now: Date,
-): { leftQueue: string[] } {
+export function upsertPosts(db: Database, userId: number, orgId: string, posts: QueuePost[], syncId: string, now: Date): void {
   const at = now.toISOString();
   const upsertPost = db.prepare(
     `INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, share_mode, text_excerpt, text_hash, tag_ids,
@@ -167,15 +160,7 @@ export function applyPosts(
     `INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (match_key) DO UPDATE SET checker_id = excluded.checker_id`,
   );
-  const markLeft = db.prepare(
-    `UPDATE posts SET left_queue_at = ?
-     WHERE user_id = ? AND org_id = ? AND left_queue_at IS NULL AND last_seen_sync IS NOT ?
-       AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = posts.user_id AND h.post_id = posts.id
-                       AND h.state IN ('holding', 'held', 'restoring'))
-     RETURNING id`,
-  );
-
-  return db.transaction(() => {
+  db.transaction(() => {
     for (const p of posts) {
       const tagIds = JSON.stringify(p.tagIds);
       upsertPost.run(userId, p.id, orgId, p.channelId, p.status, p.dueAt, p.shareMode, p.excerpt, p.textHash, tagIds, at, syncId);
@@ -186,7 +171,31 @@ export function applyPosts(
         insertLink.run(key, link.url, route(link.url), at);
       }
     }
-    const left = markLeft.all(at, userId, orgId, syncId) as { id: string }[];
+  })();
+}
+
+/**
+ * One transaction: upserts this sync's posts and their links, then marks cached posts this sync did not return as
+ * left the queue, except posts with a live hold. Returns the IDs it marked.
+ */
+export function applyPosts(
+  db: Database,
+  userId: number,
+  orgId: string,
+  posts: QueuePost[],
+  syncId: string,
+  now: Date,
+): { leftQueue: string[] } {
+  const markLeft = db.prepare(
+    `UPDATE posts SET left_queue_at = ?
+     WHERE user_id = ? AND org_id = ? AND left_queue_at IS NULL AND last_seen_sync IS NOT ?
+       AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = posts.user_id AND h.post_id = posts.id
+                       AND h.state IN ('holding', 'held', 'restoring'))
+     RETURNING id`,
+  );
+  return db.transaction(() => {
+    upsertPosts(db, userId, orgId, posts, syncId, now);
+    const left = markLeft.all(now.toISOString(), userId, orgId, syncId) as { id: string }[];
     return { leftQueue: left.map((row) => row.id) };
   })();
 }

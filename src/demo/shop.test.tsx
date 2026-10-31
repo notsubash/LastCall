@@ -89,9 +89,11 @@ describe('demo shop catalogue', () => {
   const OUT = 'https://schema.org/OutOfStock';
   const day = 86_400_000;
   let shop: ReturnType<typeof createShopApp>;
+  let db: Database;
 
   beforeEach(() => {
-    shop = createShopApp({ db: openDb(':memory:'), now });
+    db = openDb(':memory:');
+    shop = createShopApp({ db, now });
   });
 
   /** A 200 HTML page with the banner and exactly one JSON-LD block, which it returns. */
@@ -190,6 +192,14 @@ describe('demo shop catalogue', () => {
     { path: '/jobs/night-manager', validThrough: new Date(now().getTime() - day).toISOString() },
   ])('$path → a JobPosting valid through $validThrough', async ({ path, validThrough }) => {
     expect(await page(path)).toMatchObject({ '@type': 'JobPosting', title: expect.any(String), validThrough });
+  });
+
+  it('barista closed in demo_items → its page says the job closed yesterday', async () => {
+    db.prepare("UPDATE demo_items SET state = 'closed' WHERE id = 'barista'").run();
+
+    const ld = await page('/jobs/barista');
+
+    expect(Date.parse(String(ld.validThrough))).toBeLessThan(now().getTime());
   });
 
   it('/jobs.json lists open jobs only, Greenhouse-style', async () => {

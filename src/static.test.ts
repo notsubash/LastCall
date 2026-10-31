@@ -24,3 +24,14 @@ describe('one door per Buffer host', () => {
     expect(filesContaining('auth.buffer.com/token')).toEqual(['src/auth/oauth.ts']);
   });
 });
+
+describe('P3-17 deletePost (FR-F8)', () => {
+  it('the deletePost mutation is written only in the documents module', () => {
+    expect(filesContaining('deletePost(')).toEqual(['src/buffer/documents.ts']);
+  });
+
+  it('only the client sends a delete document, through the gateway and its guard', () => {
+    const users = [...new Set([...filesContaining('deletePostsDocument'), ...filesContaining('DELETE_POST')])].sort();
+    expect(users).toEqual(['src/buffer/client.ts', 'src/buffer/documents.ts']);
+  });
+});

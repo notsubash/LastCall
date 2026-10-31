@@ -83,6 +83,24 @@ export function editPostsDocument(n: number): string {
   return `mutation EditPosts(${params}) {\n${fields}\n}`;
 }
 
+/** The end-to-end script's test posts in one request, aliased c0…c(n−1). Variables are `{ c0: CreatePostInput, … }`. */
+export function createPostsDocument(n: number): string {
+  const aliases = aliasesFor('createPostsDocument', 'c', n);
+  const params = aliases.map((a) => `$${a}: CreatePostInput!`).join(', ');
+  const fields = aliases.map((a) => `  ${a}: createPost(input: $${a}) { ${POST_ACTION_RESULT} }`).join('\n');
+  return `mutation CreatePosts(${params}) {\n${fields}\n}`;
+}
+
+/** Deletes posts Lastcall created, aliased d0…d(n−1). DeletePostPayload has no InvalidInputError member. */
+export function deletePostsDocument(n: number): string {
+  const aliases = aliasesFor('deletePostsDocument', 'd', n);
+  const params = aliases.map((a) => `$${a}: PostId!`).join(', ');
+  const fields = aliases
+    .map((a) => `  ${a}: deletePost(input: { id: $${a} }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } }`)
+    .join('\n');
+  return `mutation DeletePosts(${params}) {\n${fields}\n}`;
+}
+
 /** Colour of every held tag Lastcall creates. */
 export const HELD_TAG_COLOR = '#B45309';
 

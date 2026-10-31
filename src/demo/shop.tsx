@@ -147,8 +147,12 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
   });
 
   shop.get('/jobs/:slug', (c) => {
-    const job = JOBS[c.req.param('slug')];
-    if (!job) return c.notFound();
+    const slug = c.req.param('slug');
+    const found = JOBS[slug];
+    if (!found) return c.notFound();
+    // A job with a demo_items row takes its state from it: closed reads as closed yesterday.
+    const row = deps.db.prepare("SELECT state FROM demo_items WHERE id = ? AND kind = 'job'").get(slug) as { state: string } | undefined;
+    const job = row?.state === 'closed' ? { ...found, openDays: -1 } : found;
     const validThrough = fromNow(job.openDays);
     return c.html(
       render(

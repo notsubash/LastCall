@@ -129,7 +129,8 @@ async function syncOrganization(deps: SyncDeps, grantId: number, userId: number,
   return applied.length;
 }
 
-function toQueuePost(p: SyncedPost): QueuePost {
+/** A synced post as the cache keeps it: an excerpt and a hash, never the full text, plus its links. */
+export function toQueuePost(p: SyncedPost): QueuePost {
   const links = extractLinks(p.text, p.metadata);
   return {
     id: p.id,

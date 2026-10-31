@@ -1,5 +1,8 @@
 import type { EditPostInput, ReadPost } from '../core/edits/edits';
-import { CREATE_TAG, editPostsDocument, HELD_TAG_COLOR, readPostsDocument } from './documents';
+import { logActivity } from '../db/activity';
+import { finishLoggedWrite, logWrite } from '../db/holds';
+import { CREATE_TAG, createPostsDocument, deletePostsDocument, editPostsDocument, HELD_TAG_COLOR, readPostsDocument } from './documents';
+import { UnsafeRequestError } from './guards';
 import { type AliasResult, BufferError, type GatewayDeps, request, toResult } from './gateway';
 
 type EditedPost = { id: string; status: string; dueAt: string; tagIds: string[] };
@@ -77,4 +80,80 @@ export async function createTag(
     throw new BufferError(200, 'Buffer returned a tag without an id');
   }
   return { ok: true, value: { id: result.value.id } };
+}
+
+/** A test post for the end-to-end script. Creating a post may carry an image; no edit ever carries assets (ADR-0001). */
+export type CreatePostInput = {
+  channelId: string;
+  text: string;
+  schedulingType: 'automatic';
+  mode: 'customScheduled';
+  dueAt: string;
+  assets?: { image: { url: string; metadata: { altText: string } } }[];
+};
+
+/**
+ * Creates test posts in one request, logged in the WAL first. Each created post becomes a sample post, the only
+ * kind `deletePosts` may remove (FR-F8).
+ */
+export async function createPosts(
+  gw: GatewayDeps,
+  grantId: number,
+  userId: number,
+  inputs: CreatePostInput[],
+  purpose: string,
+): Promise<AliasResult<{ id: string }>[]> {
+  const { db } = gw;
+  const writeId = logWrite(db, userId, 'createPost', { channelIds: inputs.map((i) => i.channelId), dueAts: inputs.map((i) => i.dueAt) }, gw.now());
+  const variables = Object.fromEntries(inputs.map((input, i) => [`c${i}`, input]));
+  const data = await request<Raw>(gw, grantId, createPostsDocument(inputs.length), variables, purpose);
+  // Each created post is recorded as a sample before the next alias is read, so a bad answer later in the batch
+  // never leaves a post Lastcall made but may not delete (FR-F8).
+  const record = db.prepare('INSERT OR IGNORE INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)');
+  const results: AliasResult<{ id: string }>[] = [];
+  const ids: string[] = [];
+  const settle = () => {
+    const failed = inputs.length - ids.length;
+    finishLoggedWrite(db, userId, writeId, failed === 0 ? `ok:${ids.join(',')}` : `ok:${ids.join(',')}; failed: ${failed}`, gw.now());
+  };
+  for (let i = 0; i < inputs.length; i++) {
+    const result = toResult<unknown>(data[`c${i}`], 'PostActionSuccess', 'post');
+    if (!result.ok) {
+      results.push(result);
+      continue;
+    }
+    if (!isObject(result.value) || typeof result.value.id !== 'string') {
+      settle();
+      throw new BufferError(200, `Buffer returned a post without an id for ${purpose}`);
+    }
+    record.run(userId, result.value.id, gw.now().toISOString());
+    ids.push(result.value.id);
+    results.push({ ok: true, value: { id: result.value.id } });
+  }
+  settle();
+  logActivity(db, userId, 'test_posts_created', `Created ${ids.length} test posts`, { postIds: ids }, gw.now());
+  return results;
+}
+
+/** Deletes test posts this user's runs created, in one request. The gateway's guard refuses any other ID. */
+export async function deletePosts(gw: GatewayDeps, grantId: number, userId: number, ids: string[], purpose: string): Promise<AliasResult<{ id: string }>[]> {
+  const { db } = gw;
+  const writeId = logWrite(db, userId, 'deletePost', { postIds: ids }, gw.now());
+  const variables = Object.fromEntries(ids.map((id, i) => [`d${i}`, id]));
+  let data: Raw;
+  try {
+    data = await request<Raw>(gw, grantId, deletePostsDocument(ids.length), variables, purpose);
+  } catch (err) {
+    // Refused before sending: nothing reached Buffer, so the write is settled now.
+    if (err instanceof UnsafeRequestError) finishLoggedWrite(db, userId, writeId, `refused: ${err.message}`, gw.now());
+    throw err;
+  }
+  const results = ids.map((_, i): AliasResult<{ id: string }> => {
+    const result = toResult<unknown>(data[`d${i}`], 'DeletePostSuccess', 'id');
+    return result.ok ? { ok: true, value: { id: String(result.value) } } : result;
+  });
+  const deleted = results.filter((r) => r.ok).length;
+  finishLoggedWrite(db, userId, writeId, deleted === ids.length ? 'ok' : `ok: ${deleted} of ${ids.length}`, gw.now());
+  logActivity(db, userId, 'test_posts_deleted', `Deleted ${deleted} test posts`, { postIds: ids }, gw.now());
+  return results;
 }

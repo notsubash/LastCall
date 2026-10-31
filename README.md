@@ -75,6 +75,7 @@ The Buffer rate limit is **per app client and shared by every user and judge**. 
 | Command | What it checks | Cost |
 |---|---|---|
 | `npx tsx --env-file=.env scripts/oauth-hold-test.ts` | With your **OAuth** token, it creates a post far in the future on `CHANNEL_ID`, holds it as a draft, restores it, and deletes it. The text must be unchanged. Sign in locally first; it uses the single stored grant | 7 |
+| `npx tsx --env-file=.env scripts/e2e-real.ts` | **Real API, OAuth token.** The end-to-end run on `CHANNEL_ID`: 3 test posts 190 days ahead (one with an image) linking the demo shop; scan, sold out and job closed → holds, back in stock → restores, then deletes all 3. Lastcall's checks go to an in-process copy of the shop. Prints PASS/FAIL per step and the request count; compare it with Buffer's usage counter. Stop the local server first (the script refuses to run while the port is in use). Ask first | 9–11 |
 | `METADATA_TEST=1 node --env-file=.env plans/lastcall-hold-test.mjs` | Does a Bluesky link card survive a hold and restore? (personal key) | 9 (5 if there's no card) |
 | `PAGE_SIZE_TEST=1 node --env-file=.env plans/lastcall-hold-test.mjs` | Largest `posts(first:)` page Buffer accepts | 3 |
 | `ALIAS_CHANNELS_TEST=1 node --env-file=.env plans/lastcall-hold-test.mjs` | Can channels and posts share one request? | 2 |
@@ -197,7 +198,7 @@ src/
 migrations/          numbered SQL, applied once at boot
 Dockerfile, compose.yaml, Caddyfile   production image, app + HTTPS proxy
 deploy/              cloud-init.yaml (first-boot server setup)
-scripts/             certs.sh · deploy.sh · oauth-hold-test.ts (real API)
+scripts/             certs.sh · deploy.sh · oauth-hold-test.ts · e2e-real.ts (real API)
 plans/               spec and day-1 research scripts (reference, not product code)
 docs/                roadmap, architecture, decisions, API reference
 ```

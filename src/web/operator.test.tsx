@@ -182,6 +182,12 @@ describe('operator controls', () => {
       expect((await post('/operator/demo/lastcall-tee', { state: 'sold_out' })).status).toBe(404);
     });
 
+    it('a job item is not toggled by the product toggle → 404, state unchanged', async () => {
+      const res = await post('/operator/demo/barista', { csrf: csrfToken(SECRET, operatorId, 0), state: 'sold_out' }, await sessionCookie(operatorId));
+      expect(res.status).toBe(404);
+      expect(db.prepare("SELECT state FROM demo_items WHERE id = 'barista'").get()).toEqual({ state: 'open' });
+    });
+
     it('an unknown state → 400', async () => {
       const res = await post(
         '/operator/demo/lastcall-tee',
