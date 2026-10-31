@@ -6,7 +6,7 @@ export type MockPost = {
   id: string;
   orgId: string;
   channelId: string;
-  status: 'scheduled' | 'draft';
+  status: 'scheduled' | 'draft' | 'sent';
   dueAt: string;
   shareMode: string;
   /** Null for a media-only post, as Buffer sends it. */
@@ -90,7 +90,7 @@ function applyEdit(p: MockPost, input: Vars, tags: MockState['tags']) {
 const handlers: Record<string, Handler> = {
   Account: (state) => ({ account: { ...state.account, organizations: state.organizations } }),
 
-  Sync: (state, query, v) => {
+  Sync: (state, query, v, ctx) => {
     const inOrg = state.posts.filter((p) => p.orgId === v.org);
     const start = Date.parse(String(v.start));
     const end = Date.parse(String(v.end));
@@ -114,6 +114,10 @@ const handlers: Record<string, Handler> = {
       const heldTags = new Set(v.heldTags as string[]);
       const held = inOrg.filter((p) => p.status === 'draft' && p.tags.some((t) => heldTags.has(t.id)));
       data.held = connection(held, Number(v.first), undefined);
+    }
+    for (const [alias, id] of Object.entries(v).filter(([key]) => /^s\d+$/.test(key))) {
+      const p = state.posts.find((post) => post.id === id);
+      data[alias] = p ? node(p) : ctx.notFound(alias);
     }
     return data;
   },

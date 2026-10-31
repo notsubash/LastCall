@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { withUserLock } from '../actions/userLock';
 import type { Database } from 'better-sqlite3';
 import { ACCOUNT, PAGE_SIZE, syncDocument } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError, type GatewayDeps } from '../buffer/gateway';
@@ -8,6 +9,7 @@ import { logActivity } from '../db/activity';
 import {
   applyPosts,
   cachedChannels,
+  cachedSampleIds,
   cachedPosts,
   channelsFetchedAt,
   heldTagIds,
@@ -42,7 +44,8 @@ const inFlight = new Map<number, Promise<{ requests: number; changes: number }>>
 export function syncUser(deps: SyncDeps, userId: number, trigger: SyncTrigger): Promise<{ requests: number; changes: number }> {
   const running = inFlight.get(userId);
   if (running) return running;
-  const flight = run(deps, userId, trigger).finally(() => inFlight.delete(userId));
+  // Under the user lock: a sample created or deleted meanwhile can't be overwritten by this sync's older read.
+  const flight = withUserLock(userId, () => run(deps, userId, trigger)).finally(() => inFlight.delete(userId));
   inFlight.set(userId, flight);
   return flight;
 }
@@ -98,24 +101,33 @@ async function syncOrganization(deps: SyncDeps, grantId: number, userId: number,
     end: new Date(now.getTime() + WINDOW_MS).toISOString(),
     first: PAGE_SIZE,
   };
-  // Channels and held drafts ride on the first page only.
-  let opts = { channels: isStale(channelsFetchedAt(db, userId, orgId)?.toISOString() ?? null, now), held: heldTags.length > 0 };
+  const samples = cachedSampleIds(db, userId, orgId);
+  // Channels, held drafts and samples ride on the first page only.
+  let opts = {
+    channels: isStale(channelsFetchedAt(db, userId, orgId)?.toISOString() ?? null, now),
+    held: heldTags.length > 0,
+    samples: samples.length,
+  };
   let after: string | null = null;
   let channels: SyncedChannel[] | undefined;
-  const synced: SyncedPost[] = [];
+  const synced = new Map<string, SyncedPost>();
   do {
     const variables: Record<string, unknown> = { ...base };
     if (after !== null) variables.after = after;
     if (opts.held) variables.heldTags = heldTags;
-    const page = parseSyncPage(await request(deps.gateway, grantId, syncDocument(opts), variables, 'sync'));
+    if (opts.samples > 0) samples.forEach((id, i) => (variables[`s${i}`] = id));
+    // A sample deleted in Buffer answers not-found on its alias only.
+    const data = await request(deps.gateway, grantId, syncDocument(opts), variables, 'sync', { partial: opts.samples > 0 });
+    const page = parseSyncPage(data);
     channels ??= page.channels;
-    synced.push(...page.upcoming, ...page.held);
+    // A held sample comes back through both `held` and its own alias.
+    for (const p of [...page.upcoming, ...page.held, ...page.samples]) synced.set(p.id, p);
     after = page.next;
-    opts = { channels: false, held: false };
+    opts = { channels: false, held: false, samples: 0 };
   } while (after !== null);
 
   if (channels) upsertChannels(db, userId, orgId, channels, now);
-  const posts = synced.map(toQueuePost);
+  const posts = [...synced.values()].map(toQueuePost);
   const found = diffSync(before, { posts, channels });
   const { leftQueue } = applyPosts(db, userId, orgId, posts, syncId, now);
   // A post with a live hold never leaves the queue, so only the posts applyPosts marked count.

@@ -16,12 +16,15 @@ const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id 
 const SYNC_CONNECTION = `{ edges { node { ${SYNC_NODE} } } pageInfo { hasNextPage endCursor } }`;
 
 /**
- * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels
- * and held drafts when asked. Without held tags there is no `held` alias (an empty tagIds list is unverified).
+ * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels,
+ * held drafts and tracked sample posts when asked. Without held tags there is no `held` alias (an empty tagIds list
+ * is unverified). Samples are dated 6 months ahead, outside the window, so each is read by ID (`s0…`).
  */
-export function syncDocument(opts: { channels: boolean; held: boolean }): string {
+export function syncDocument(opts: { channels: boolean; held: boolean; samples?: number }): string {
+  const samples = aliasesFor('syncDocument', 's', opts.samples ?? 0);
   const params = ['$org: OrganizationId!', '$start: DateTime!', '$end: DateTime!', '$first: Int!', '$after: String'];
   if (opts.held) params.push('$heldTags: [TagId!]!');
+  params.push(...samples.map((a) => `$${a}: PostId!`));
   const fields = [
     `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
   ];
@@ -33,6 +36,7 @@ export function syncDocument(opts: { channels: boolean; held: boolean }): string
       `  held: posts(first: $first, input: {organizationId: $org, filter: {status: [draft], tagIds: $heldTags}}) ${SYNC_CONNECTION}`,
     );
   }
+  fields.push(...samples.map((a) => `  ${a}: post(input: { id: $${a} }) { ${SYNC_NODE} }`));
   return `query Sync(${params.join(', ')}) {\n${fields.join('\n')}\n}`;
 }
 

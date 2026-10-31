@@ -200,6 +200,17 @@ export function applyPosts(
   })();
 }
 
+/** The user's sample posts still in the queue in this organization (FR-I2), read by ID on every sync. */
+export function cachedSampleIds(db: Database, userId: number, orgId: string): string[] {
+  const rows = db
+    .prepare(
+      `SELECT s.post_id FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id
+       WHERE s.user_id = ? AND p.org_id = ? AND p.left_queue_at IS NULL ORDER BY s.post_id`,
+    )
+    .all(userId, orgId) as { post_id: string }[];
+  return rows.map((row) => row.post_id);
+}
+
 export function heldTagIds(db: Database, userId: number, orgId: string): string[] {
   const rows = db.prepare('SELECT tag_id FROM held_tags WHERE user_id = ? AND org_id = ? ORDER BY name').all(userId, orgId) as {
     tag_id: string;
