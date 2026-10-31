@@ -26,7 +26,7 @@ export function syncDocument(opts: { channels: boolean; held: boolean }): string
     `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
   ];
   if (opts.channels) {
-    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected }');
+    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected postingSchedule { day paused times } }');
   }
   if (opts.held) {
     fields.push(

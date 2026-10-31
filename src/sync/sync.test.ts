@@ -5,7 +5,7 @@ import type { Config } from '../config';
 import { openDb } from '../db/db';
 import { attachGrant, insertPendingGrant } from '../db/accounts';
 import { listActivity } from '../db/activity';
-import { saveOrganizations, upsertChannels } from '../db/queue';
+import { channelForRestore, saveOrganizations, upsertChannels } from '../db/queue';
 import { createTokenOwner } from '../auth/tokenOwner';
 import { BufferError, SignInAgainError } from '../buffer/gateway';
 import { PAGE_SIZE } from '../buffer/documents';
@@ -105,6 +105,17 @@ describe('syncUser', () => {
       expect(ledger()).toBe(1);
       const row = db.prepare('SELECT timezone, fetched_at FROM channels WHERE user_id = ?').get(userId);
       expect(row).toEqual({ timezone: 'Asia/Kathmandu', fetched_at: clock.toISOString() });
+    });
+
+    it("caches the channel's posting schedule for restores", async () => {
+      upsertChannels(db, userId, ORG, [channel], new Date(clock.getTime() - 25 * HOUR));
+      const postingSchedule = [{ day: 'mon' as const, paused: false, times: ['09:00'] }];
+      buffer.state.channels = [{ ...channel, postingSchedule }];
+
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(channelForRestore(db, userId, channel.id)).toEqual({ timeZone: 'Europe/London', schedule: postingSchedule });
+      expect(channelForRestore(db, userId + 1, channel.id)).toBeUndefined();
     });
 
     it('leaves channels out while they are fresh', async () => {

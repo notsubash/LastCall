@@ -1,3 +1,5 @@
+import type { ScheduleDay } from '../../src/core/schedule/slots';
+
 const ENDPOINT = 'https://api.buffer.com';
 
 export type MockPost = {
@@ -21,6 +23,7 @@ export type MockChannel = {
   service: string;
   timezone: string;
   isDisconnected: boolean;
+  postingSchedule?: ScheduleDay[];
 };
 type MockState = {
   account: { id: string; email: string };
@@ -98,7 +101,14 @@ const handlers: Record<string, Handler> = {
     if (/\bchannels:/.test(query)) {
       data.channels = state.channels
         .filter((c) => c.orgId === v.org)
-        .map(({ id, name, service, timezone, isDisconnected }) => ({ id, name, service, timezone, isDisconnected }));
+        .map(({ id, name, service, timezone, isDisconnected, postingSchedule = [] }) => ({
+          id,
+          name,
+          service,
+          timezone,
+          isDisconnected,
+          postingSchedule,
+        }));
     }
     if (/\bheld:/.test(query)) {
       const heldTags = new Set(v.heldTags as string[]);

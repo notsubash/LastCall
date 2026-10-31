@@ -3,6 +3,7 @@ import { matchKey, route, type ExtractedLink } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
 import { evidenceForPost, type LinkEvidence } from './checks';
 import type { CachedPost, FreshPost } from '../sync/diff';
+import type { ScheduleDay } from '../core/schedule/slots';
 import type { SyncedChannel } from '../sync/parse';
 
 // The cached queue: organizations, channels, posts and their links. Posts keep an 80-character excerpt and a hash,
@@ -36,16 +37,31 @@ export function listOrganizations(db: Database, userId: number): { id: string; n
 
 export function upsertChannels(db: Database, userId: number, orgId: string, channels: SyncedChannel[], now: Date): void {
   const upsert = db.prepare(
-    `INSERT INTO channels (user_id, id, org_id, name, service, timezone, is_disconnected, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO channels (user_id, id, org_id, name, service, timezone, is_disconnected, posting_schedule, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id, id) DO UPDATE SET org_id = excluded.org_id, name = excluded.name, service = excluded.service,
-       timezone = excluded.timezone, is_disconnected = excluded.is_disconnected, fetched_at = excluded.fetched_at`,
+       timezone = excluded.timezone, is_disconnected = excluded.is_disconnected,
+       posting_schedule = excluded.posting_schedule, fetched_at = excluded.fetched_at`,
   );
   db.transaction(() => {
     for (const c of channels) {
-      upsert.run(userId, c.id, orgId, c.name, c.service, c.timezone, c.isDisconnected ? 1 : 0, now.toISOString());
+      const schedule = JSON.stringify(c.postingSchedule ?? []);
+      upsert.run(userId, c.id, orgId, c.name, c.service, c.timezone, c.isDisconnected ? 1 : 0, schedule, now.toISOString());
     }
   })();
+}
+
+/** The channel's zone and posting schedule, for choosing a restore slot. */
+export function channelForRestore(
+  db: Database,
+  userId: number,
+  channelId: string,
+): { timeZone: string; schedule: ScheduleDay[] } | undefined {
+  const row = db.prepare('SELECT timezone, posting_schedule FROM channels WHERE user_id = ? AND id = ?').get(userId, channelId) as
+    | { timezone: string | null; posting_schedule: string | null }
+    | undefined;
+  if (!row) return undefined;
+  return { timeZone: row.timezone ?? 'UTC', schedule: row.posting_schedule ? (JSON.parse(row.posting_schedule) as ScheduleDay[]) : [] };
 }
 
 /** When this organization's channels were last read; the oldest channel counts. */

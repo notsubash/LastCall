@@ -19,7 +19,7 @@ describe('syncDocument', () => {
     expect(bare).not.toContain('$heldTags');
 
     const full = syncDocument({ channels: true, held: true });
-    expect(full).toContain('channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected }');
+    expect(full).toContain('channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected postingSchedule { day paused times } }');
     expect(full).toContain('held: posts(first: $first, input:');
     expect(full).toContain('$heldTags: [TagId!]!');
   });
@@ -33,8 +33,8 @@ describe('parseSyncPage', () => {
   it('reads posts, channels and the next cursor from the first page', () => {
     const page = parseSyncPage(fixture('sync-page.json').data);
     expect(page.channels).toEqual([
-      { id: 'chan_fake_0001', name: 'fake.bsky.social', service: 'bluesky', timezone: 'Europe/London', isDisconnected: false },
-      { id: 'chan_fake_0002', name: 'fake@mastodon.example', service: 'mastodon', timezone: 'America/New_York', isDisconnected: true },
+      { id: 'chan_fake_0001', name: 'fake.bsky.social', service: 'bluesky', timezone: 'Europe/London', isDisconnected: false, postingSchedule: [] },
+      { id: 'chan_fake_0002', name: 'fake@mastodon.example', service: 'mastodon', timezone: 'America/New_York', isDisconnected: true, postingSchedule: [] },
     ]);
     expect(page.next).toBe('cur_fake_0003');
     expect(page.held).toEqual([]);
@@ -72,6 +72,19 @@ describe('parseSyncPage', () => {
           linkAttachment: { url: 'https://shop.example.com/products/hoodie' },
         },
       },
+    ]);
+  });
+
+  it('reads a posting schedule, lowercasing days and dropping values it cannot use', () => {
+    const data = fixture('sync-page.json').data;
+    data.channels[0].postingSchedule = [
+      { day: 'MON', paused: false, times: ['09:00', 'nope', '17:30'] },
+      { day: 'funday', paused: false, times: ['10:00'] },
+      { day: 'tue', paused: true, times: [] },
+    ];
+    expect(parseSyncPage(data).channels![0]!.postingSchedule).toEqual([
+      { day: 'mon', paused: false, times: ['09:00', '17:30'] },
+      { day: 'tue', paused: true, times: [] },
     ]);
   });
 
