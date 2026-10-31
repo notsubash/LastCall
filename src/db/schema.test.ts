@@ -53,6 +53,11 @@ describe('schema v1', () => {
     expect(columns).not.toContain('body');
   });
 
+  it('stores an evidence notice', () => {
+    const columns = (db.prepare('PRAGMA table_info(evidence)').all() as { name: string }[]).map((c) => c.name);
+    expect(columns).toContain('notice');
+  });
+
   it('caps text_excerpt at 80 characters', () => {
     addUser(1);
     expect(() => insertPost(1, 'p-long', 'a'.repeat(81))).toThrow(/CHECK constraint/);

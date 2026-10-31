@@ -115,7 +115,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
       now,
       tokens,
       sleep: async () => {},
-      fetchPage: async () => ({ ok: false, error: 'network' }),
+      fetchPage: async () => ({ ok: false, error: 'network', redirects: [] }),
     });
   });
   afterEach(() => db.close());

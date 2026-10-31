@@ -3,10 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
-import { latestVerdict, usersLinkedTo } from '../db/checks';
+import { latestVerdict } from '../db/checks';
 import type { FetchResult } from '../fetcher/fetcher';
 import type { CheckerId } from '../core/url/links';
-import { checkDueLinks, checkLink, type CheckDeps } from './check';
+import { checkDueLinks, checkLink, nextCheckDelayMs, type CheckDeps } from './checkJob';
+import { listTimeline } from '../db/queue';
+import type { VerdictValue } from '../core/verdict/decide';
 
 const MINUTE = 60_000;
 const SHOP = 'https://shop.example';
@@ -20,7 +22,7 @@ function fixture(name: string): FetchResult {
   const file = JSON.parse(
     readFileSync(new URL(`../../test/fixtures/checkers/shopify/${name}.json`, import.meta.url), 'utf8'),
   );
-  return { ok: true, status: file.status, finalUrl: file.source, body: file.body };
+  return { ok: true, status: file.status, url: file.source, finalUrl: file.source, redirects: [], contentType: 'application/json', body: file.body };
 }
 
 describe('link checks', () => {
@@ -69,7 +71,7 @@ describe('link checks', () => {
       now: () => clock,
       fetchPage: async (url) => {
         fetched.push(url);
-        return pages.get(url) ?? { ok: false, error: 'network' };
+        return pages.get(url) ?? { ok: false, error: 'network', redirects: [] };
       },
     };
     alice = addUser(1);
@@ -88,7 +90,7 @@ describe('link checks', () => {
 
       const verdict = await checkLink(deps, link(TEE));
 
-      expect(verdict).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1 });
+      expect(verdict).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: [] });
       expect(fetched).toEqual([TEE_FEED]);
       expect(count('evidence')).toBe(1);
       expect(count('verdicts')).toBe(1);
@@ -103,7 +105,7 @@ describe('link checks', () => {
       });
       const evidenceId = (db.prepare('SELECT id FROM evidence').get() as { id: number }).id;
       expect(db.prepare('SELECT evidence_ids FROM verdicts').get()).toEqual({ evidence_ids: JSON.stringify([evidenceId]) });
-      expect(latestVerdict(db, TEE)).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, decidedAt: clock });
+      expect(latestVerdict(db, TEE)).toEqual({ verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: [], decidedAt: clock });
       expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
       expect(kinds(alice)).toEqual(['check']);
       expect(listActivity(db, alice, 1)[0]).toMatchObject({
@@ -126,7 +128,7 @@ describe('link checks', () => {
       clock = new Date(clock.getTime() + 15 * MINUTE);
       const verdict = await checkLink(deps, link(TEE));
 
-      expect(verdict).toEqual({ verdict: 'fresh', reason: 'in stock', tierUsed: 1 });
+      expect(verdict).toEqual({ verdict: 'fresh', reason: 'in stock', tierUsed: 1, conflicts: [] });
       expect(kinds(alice)).toEqual(['check', 'check', 'check', 'verdict_changed']);
       expect(latestVerdict(db, TEE)).toMatchObject({ verdict: 'fresh', decidedAt: clock });
       expect(ledger()).toBe(0);
@@ -137,7 +139,6 @@ describe('link checks', () => {
       pages.set(TEE_FEED, fixture('sold-out'));
       await checkLink(deps, link(TEE));
 
-      expect(usersLinkedTo(db, TEE)).toEqual([alice, bob]);
       expect(kinds(alice)).toEqual(['check']);
       expect(kinds(bob)).toEqual(['check']);
     });
@@ -154,19 +155,20 @@ describe('link checks', () => {
       expect(fetched).toEqual([TEE_FEED, TEE_FEED]);
     });
 
-    it('drops locale and collection prefixes to find the feed', async () => {
+    it('keeps a locale prefix and drops a collection prefix to find the feed (§8.5-6)', async () => {
       const prefixed = `${SHOP}/en-gb/collections/summer/products/tee`;
+      const localeFeed = `${SHOP}/en-gb/products/tee.js`;
       addLink(prefixed, 'shopify-feed');
-      pages.set(TEE_FEED, fixture('sold-out'));
+      pages.set(localeFeed, fixture('sold-out'));
 
       expect(await checkLink(deps, link(prefixed))).toMatchObject({ verdict: 'stale' });
-      expect(fetched).toEqual([TEE_FEED]);
+      expect(fetched).toEqual([localeFeed]);
     });
 
     it("is Can't check with the error as detail when the fetch fails", async () => {
-      pages.set(TEE_FEED, { ok: false, error: 'timeout' });
+      pages.set(TEE_FEED, { ok: false, error: 'timeout', redirects: [] });
 
-      expect(await checkLink(deps, link(TEE))).toEqual({ verdict: 'cant_check', reason: 'timeout', tierUsed: null });
+      expect(await checkLink(deps, link(TEE))).toEqual({ verdict: 'cant_check', reason: 'timeout', tierUsed: null, conflicts: [] });
       expect(db.prepare('SELECT says, detail FROM evidence').get()).toEqual({ says: 'none', detail: 'timeout' });
       expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
     });
@@ -183,7 +185,7 @@ describe('link checks', () => {
 
       const verdict = await checkLink(deps, link(walled, 'walled'));
 
-      expect(verdict).toEqual({ verdict: 'cant_check', reason: "this site doesn't allow automated checks", tierUsed: null });
+      expect(verdict).toEqual({ verdict: 'cant_check', reason: "this site doesn't allow automated checks", tierUsed: null, conflicts: [] });
       expect(fetched).toEqual([]);
       expect(db.prepare('SELECT tier, source, says, detail FROM evidence').get()).toEqual({
         tier: 4,
@@ -192,6 +194,186 @@ describe('link checks', () => {
         detail: 'walled host',
       });
       expect(ledger()).toBe(0);
+    });
+  });
+
+  describe('shortener resolution (P2-15)', () => {
+    const SHORT = 'https://bit.ly/tee';
+    const resolved = (): Extract<FetchResult, { ok: true }> => ({
+      ok: true,
+      status: 200,
+      url: SHORT,
+      finalUrl: TEE,
+      redirects: ['https://bit.ly/tee/', TEE],
+      contentType: 'text/html',
+      body: '<html></html>',
+    });
+
+    beforeEach(() => {
+      addLink(SHORT, 'shortener');
+      addPost(alice, 'p1', [SHORT]);
+      pages.set(SHORT, resolved());
+      pages.set(TEE_FEED, fixture('sold-out'));
+    });
+
+    it('§8.5-3 a bit.ly link to a sold-out product → Stale, with the redirect chain as evidence', async () => {
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'stale', reason: 'sold out', tierUsed: 1 });
+      expect(fetched).toEqual([SHORT, TEE_FEED]);
+      const chain = db.prepare("SELECT tier, says, detail FROM evidence WHERE source = 'shortener'").get();
+      expect(chain).toEqual({ tier: 3, says: 'none', detail: `${SHORT} → https://bit.ly/tee/ → ${TEE}` });
+    });
+
+    it('reuses the resolution for 24 hours, then resolves again', async () => {
+      await checkLink(deps, link(SHORT, 'shortener'));
+      clock = new Date(clock.getTime() + 23 * 60 * MINUTE);
+      fetched = [];
+      await checkLink(deps, link(SHORT, 'shortener'));
+      expect(fetched).toEqual([TEE_FEED]);
+
+      clock = new Date(clock.getTime() + 2 * 60 * MINUTE);
+      fetched = [];
+      await checkLink(deps, link(SHORT, 'shortener'));
+      expect(fetched).toEqual([SHORT, TEE_FEED]);
+    });
+
+    it("a redirect loop (6 hops) → Can't check", async () => {
+      pages.set(SHORT, { ok: false, error: 'too_many_redirects', redirects: ['1', '2', '3', '4', '5'] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'too_many_redirects' });
+    });
+
+    it("a shortener that resolves to another shortener, or not at all → Can't check", async () => {
+      pages.set(SHORT, { ...resolved(), finalUrl: 'https://tinyurl.com/x', redirects: ['https://tinyurl.com/x'] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'shortener did not resolve' });
+
+      clock = new Date(clock.getTime() + 25 * 60 * MINUTE);
+      pages.set(SHORT, { ...resolved(), status: 404, finalUrl: SHORT, redirects: [] });
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({ verdict: 'cant_check', reason: 'shortener did not resolve' });
+    });
+
+    it('resolves without fetching the target: a short link to a walled host never fetches that host', async () => {
+      const seen: { url: string; follow?: (next: string) => boolean }[] = [];
+      const ETSY = 'https://www.etsy.com/listing/1';
+      deps.fetchPage = async (url, options) => {
+        seen.push({ url, follow: options?.follow });
+        return { ...resolved(), status: 301, finalUrl: ETSY, redirects: [ETSY], body: '' };
+      };
+      expect(await checkLink(deps, link(SHORT, 'shortener'))).toMatchObject({
+        verdict: 'cant_check',
+        reason: "this site doesn't allow automated checks",
+      });
+      expect(seen.map((s) => s.url)).toEqual([SHORT]);
+      expect(seen[0]!.follow!(ETSY)).toBe(false);
+      expect(seen[0]!.follow!('https://tinyurl.com/x')).toBe(true);
+    });
+
+    it('due shortener links are checked', async () => {
+      expect(await checkDueLinks(deps)).toBe(1);
+    });
+  });
+
+  describe('cadence, pre-flight, cost cap and heads-up', () => {
+    const setDue = (userId: number, postId: string, dueAt: Date) =>
+      db.prepare('UPDATE posts SET due_at = ? WHERE user_id = ? AND id = ?').run(dueAt.toISOString(), userId, postId);
+    const minutesFromStart = (start: Date) => (at: Date) => (at.getTime() - start.getTime()) / MINUTE;
+
+    it('P2-08 pre-flight: a post due in 18 minutes is checked at t+0, +5, +10, +15, with 0 Buffer requests', async () => {
+      const start = clock;
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      setDue(alice, 'p1', new Date(start.getTime() + 18 * MINUTE));
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const checkedAt: Date[] = [];
+      for (let minute = 0; minute <= 18; minute++) {
+        clock = new Date(start.getTime() + minute * MINUTE);
+        if ((await checkDueLinks(deps)) > 0) checkedAt.push(clock);
+      }
+      expect(checkedAt.map(minutesFromStart(start))).toEqual([0, 5, 10, 15]);
+      expect(ledger()).toBe(0);
+    });
+
+    it('§8.5-10 / P2-09 two users with the same match key → one fetch, both see the verdict', async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      addPost(bob, 'p9', [TEE]);
+      pages.set(TEE_FEED, fixture('sold-out'));
+
+      expect(await checkDueLinks(deps)).toBe(1);
+      expect(fetched).toEqual([TEE_FEED]);
+      expect(listTimeline(db, alice)[0]!.linkVerdicts).toEqual(['stale']);
+      expect(listTimeline(db, bob)[0]!.linkVerdicts).toEqual(['stale']);
+    });
+
+    it('P2-14 the 2,001st check for a user in a day is skipped, with one operator warning', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const seed = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'seed')");
+      db.transaction(() => {
+        for (let i = 0; i < 2000; i++) seed.run(alice, clock.toISOString());
+      })();
+
+      expect(await checkDueLinks(deps)).toBe(0);
+      expect(fetched).toEqual([]);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(warn.mock.calls[0]![0]).toBe(`Check cap reached for user ${alice}`);
+
+      clock = new Date(clock.getTime() + 2 * 60 * MINUTE);
+      db.prepare('UPDATE links SET next_check_at = ?').run(clock.toISOString());
+      expect(await checkDueLinks(deps)).toBe(0);
+      expect(warn).toHaveBeenCalledOnce();
+
+      clock = new Date('2026-10-31T00:01:00Z');
+      expect(await checkDueLinks(deps)).toBe(1);
+      warn.mockRestore();
+    });
+
+    it('a link shared with a user under the cap is still checked, and logged only for that user', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      addPost(bob, 'p9', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      const seed = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'seed')");
+      db.transaction(() => {
+        for (let i = 0; i < 2000; i++) seed.run(alice, clock.toISOString());
+      })();
+
+      expect(await checkDueLinks(deps)).toBe(1);
+      expect(kinds(bob)).toEqual(['check']);
+      expect(listActivity(db, alice, 5).every((row) => row.message === 'seed')).toBe(true);
+      vi.restoreAllMocks();
+    });
+
+    it("rule 8 heads-up: two Can't checks in a row on a post due in 90 minutes → one notification", async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      setDue(alice, 'p1', new Date(clock.getTime() + 90 * MINUTE));
+      pages.set(TEE_FEED, { ok: false, error: 'timeout', redirects: [] });
+      const headsUps = () => db.prepare("SELECT user_id, dedupe_key FROM notifications WHERE event = 'heads_up'").all();
+
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toEqual([]);
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toEqual([{ user_id: alice, dedupe_key: `heads-up:${alice}:p1` }]);
+      await checkLink(deps, link(TEE));
+      expect(headsUps()).toHaveLength(1);
+    });
+  });
+
+  describe('nextCheckDelayMs', () => {
+    const NOW = new Date('2026-10-30T12:00:00Z');
+    const dueIn = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE);
+    it.each<[string, VerdictValue, Date | undefined, number]>([
+      ['no queued due time', 'fresh', undefined, 15],
+      ['due in 18 minutes (pre-flight)', 'fresh', dueIn(18), 5],
+      ['due in 20 minutes (pre-flight edge)', 'fresh', dueIn(20), 5],
+      ['due in 30 minutes: wake when the window opens', 'fresh', dueIn(30), 10],
+      ['due in 22 minutes: at least 5 minutes', 'fresh', dueIn(22), 5],
+      ['due in 2 hours', 'fresh', dueIn(120), 15],
+      ['checking: the confirmation check', 'checking', undefined, 10],
+    ])('%s', (_name, verdict, soonest, minutes) => {
+      expect(nextCheckDelayMs(verdict, soonest, NOW)).toBe(minutes * MINUTE);
     });
   });
 

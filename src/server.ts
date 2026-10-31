@@ -4,10 +4,10 @@ import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
-import { checkDueLinks } from './checkers/check';
+import { checkDueLinks } from './scheduler/checkJob';
 import { loadConfig } from './config';
 import { openDb } from './db/db';
-import { createFetcher } from './fetcher/fetcher';
+import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { createApp } from './web/app';
 
@@ -21,7 +21,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
 
 // Link checks fetch the linked sites only, never Buffer.
-const fetchPage = createFetcher({ fetch, now, sleep, userAgent: `Lastcall/1.0 (+${config.appBaseUrl}/about-checker)` });
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl) });
 
 const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage });
 

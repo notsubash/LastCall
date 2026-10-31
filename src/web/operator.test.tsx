@@ -80,9 +80,9 @@ describe('operator controls', () => {
     const shop = createShopApp({ db, now: () => NOW });
     const fetchPage = async (url: string): Promise<FetchResult> => {
       fetched.push(url);
-      if (new URL(url).host !== 'shop.example.com') return { ok: false, error: 'network' };
+      if (new URL(url).host !== 'shop.example.com') return { ok: false, error: 'network', redirects: [] };
       const res = await shop.request(new URL(url).pathname);
-      return { ok: true, status: res.status, finalUrl: url, body: await res.text() };
+      return { ok: true, status: res.status, url, finalUrl: url, redirects: [], contentType: res.headers.get('content-type') ?? '', body: await res.text() };
     };
     return createApp({ config, db, now: () => NOW, fetchPage } as AppDeps);
   }
@@ -203,7 +203,9 @@ describe('operator controls', () => {
 
       expect(res.status).toBe(303);
       expect(res.headers.get('location')).toBe('/operator');
+      // The mug's feed fails, so its page chain runs too (§8.5-7).
       expect(fetched.sort()).toEqual([
+        'https://other.example.org/products/mug',
         'https://other.example.org/products/mug.js',
         'https://shop.example.com/products/lastcall-tee.js',
       ]);

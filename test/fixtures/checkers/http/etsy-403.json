@@ -1,0 +1,9 @@
+{
+  "source": "https://www.etsy.com/listing/1234567890/test",
+  "capturedAt": "2026-10-30T13:33:25.112Z",
+  "status": 403,
+  "finalUrl": "https://www.etsy.com/listing/1234567890/test",
+  "redirects": [],
+  "contentType": "text/html;charset=utf-8",
+  "body": "<head><title>etsy.com</title></head><body><p> Please enable JS and disable any ad blocker </p></body>"
+}

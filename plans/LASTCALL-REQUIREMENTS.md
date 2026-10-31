@@ -136,7 +136,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
 - **FR-C5 (M)** Identify the checker for each link by host and shape (§7).
 
 ### D. Checkers (outside Buffer, no Buffer API cost)
-- **FR-D1 (M)** Each checker returns **evidence**: `{tier, source, says: available | unavailable | gone | moved | none, detail, raw excerpt, fetchedAt}`. Checkers never decide verdicts.
+- **FR-D1 (M)** Each checker returns **evidence**: `{tier, source, says: available | unavailable | gone | moved | none, detail, raw excerpt, fetchedAt}`. Checkers never decide verdicts. *Amended 2026-10-30 ([ADR-0004](../docs/decisions/0004-deterministic-tiered-verdicts.md)): two optional fields, `reason` (the Stale reason shown to the user, such as "sold out") and `notice` (an informational event status, which never holds).*
 - **FR-D2 (M)** Fetch politely: identify Lastcall in the User-Agent with a contact URL; no more than 1 request per domain per 5 seconds; 10-second timeout; read at most 2 MB of HTML; obey 429 and `Retry-After`; cache each result for at least 5 minutes.
 - **FR-D3 (M)** Never log in, solve challenges, rotate IPs or evade blocking. A blocked fetch is evidence `none` with detail "blocked", which yields Can't check.
 - **FR-D4 (M)** Pre-flight: posts due in the next 20 minutes have their links re-checked every 5 minutes, regardless of the normal cadence.
@@ -212,6 +212,7 @@ Based on Buffer users' likely links and the real-page probe (§16.1).
 - *Event informational (notify only):* EventPostponed, EventRescheduled, EventMovedOnline.
 - *Job unavailable:* `validThrough` earlier than now.
 - *Product groups and variants:* the product is available if **any** offer is available, unless the URL names a variant.
+- *Amended 2026-10-30 (ADR-0004):* when a page carries several products, only the one whose `url` or `@id` is the page itself is read; if none is, `none`. `EventCancelled` is checked before "event date passed", and the date is `endDate` when present. A `validThrough` given as a bare date, or as a time with no zone, is read in the latest time zone (UTC+14).
 
 ---
 
@@ -226,8 +227,8 @@ All evidence for one link from its latest checks, plus the previous verdict and 
 2. **Platform says available** (tier 1, `available`) → **Fresh**, even if lower tiers disagree. Lower-tier disagreement is logged as a conflict.
 3. **Structured data says unavailable** (tier 2) and no tier 1 evidence → **Stale**.
 4. **Structured data says available** (tier 2) and no tier 1 evidence → **Fresh**.
-5. **Tier 2 conflicts with itself** (two blocks, one in stock and one out, not explained by variants) → **Can't check**.
-6. **HTTP gone or moved** (tier 3), **confirmed by a second check at least 10 minutes later** → **Stale** (reason "page gone" or "page moved"). After the first sighting only: **Checking** (no action).
+5. **Tier 2 conflicts with itself** (two blocks, one in stock and one out, not explained by variants) → **Can't check**. *Amended 2026-10-30 (ADR-0004): rules 3 and 4 apply only when tier 2 agrees with itself. Read literally, rule 3 would turn a conflict into Stale before rule 5 is reached.*
+6. **HTTP gone or moved** (tier 3), **confirmed by a second check at least 10 minutes later** → **Stale** (reason "page gone" or "page moved"). After the first sighting only: **Checking** (no action). *Amended 2026-10-30 (ADR-0004): "moved" means a product or job URL landing on a non-item page (the site root included) or a soft-404 flag (`?error=true`, `?not_found=true`). A redirect to a sign-in page is `none`. Any other page landing on the root, or a shorter path, is not a move. The markup of a 4xx or 5xx page is never read for stock. A confirmed tier-3 Stale stays Stale on the next sighting.*
 7. **HTTP 200 with no tier 1 or 2 evidence** → **Fresh (page loads)**. Shown as "Page loads; stock not readable". Never held on tier 4 alone. *Amended 2026-10-28 (ADR-0004, D2):* a 200 that is a bot wall or an empty shell is not "page loads". Each major platform gets the strongest **legitimate** signal it offers (official API, public feed, oEmbed, JSON-LD), as decided by the link-coverage review ([docs/research/link-coverage.md](../docs/research/link-coverage.md)). Only hosts the review finds have **no** legitimate signal go on the walled-host list, which yields **Can't check** ("this site doesn't allow automated checks").
 8. **Anything else** (timeout, 5xx, 403, challenge page, DNS failure, oversized page) → **Can't check**. Two consecutive Can't checks on a post due within 2 hours send one heads-up email.
 

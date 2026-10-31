@@ -75,8 +75,14 @@ export function getPostForHold(db: Database, userId: number, postId: string): Po
   };
   const stale = verdicts.find((v) => v?.verdict === 'stale');
   if (stale) {
-    const ids = stale.evidence === null ? [] : (JSON.parse(stale.evidence) as number[]);
-    result.stale = { reason: stale.reason ?? '', tier: stale.tier, evidenceId: ids[0] ?? null };
+    // The cited item from the deciding tier that says the link is stale, not just the first one stored.
+    const deciding = db
+      .prepare(
+        `SELECT id FROM evidence WHERE id IN (SELECT value FROM json_each(?)) AND tier = ?
+           AND says IN ('unavailable', 'gone', 'moved') ORDER BY id LIMIT 1`,
+      )
+      .get(stale.evidence ?? '[]', stale.tier) as { id: number } | undefined;
+    result.stale = { reason: stale.reason ?? '', tier: stale.tier, evidenceId: deciding?.id ?? null };
   }
   return result;
 }

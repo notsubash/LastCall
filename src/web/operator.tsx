@@ -1,5 +1,5 @@
 import { Hono, type Context } from 'hono';
-import { checkDueLinks } from '../checkers/check';
+import { checkDueLinks } from '../scheduler/checkJob';
 import type { AppDeps } from './app';
 import { Layout } from './pages';
 import { csrfToken, readSession, verifyCsrf } from './session';

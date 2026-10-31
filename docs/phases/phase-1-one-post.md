@@ -95,7 +95,13 @@ Tables are listed in [architecture.md](../architecture.md#data-model). Required 
 | P1-16 | Shopify feed parser contract tests on probe responses: in stock, sold out, variant named in the URL sold out while the product is in stock, custom storefront 404 → `none`. Verdict v0 table: rules 1, 2, 8 and the walled-host rule | Unit tests | |
 
 ## Self-check notes (G1)
-_Add one dated line of evidence per mandatory criterion here._
+Recorded 2026-10-30 at phase 2 start, on `main` 6aed89a (PR #2 merged): `npm test` 30 files, 508 tests passing; `npm run typecheck` clean.
+- **P1-02** (2026-10-30): PASS. `src/scheduler/tick.test.ts` (simulated governed day plus 3 app opens ≤ 12 requests) and `src/sync/sync.test.ts` (steady-state sync ≤ 2 requests).
+- **P1-06** (2026-10-30): PASS. `src/auth/tokenOwner.test.ts` against `test/support/mockTokenServer.ts` (rotation semantics), plus `src/auth/seal.test.ts`.
+- **P1-07** (2026-10-30): PASS. `src/db/tenancy.test.ts` (two users, overlapping IDs and URLs; userId-first signature check).
+- **P1-10** (2026-10-30): PASS. `src/buffer/guards.test.ts`, `src/buffer/gateway.test.ts`.
+- **P1-14** (2026-10-30): PASS. Tracer run on the live site: sold out → Stale → hold (draft with `held: sold out`) → back in stock → Fresh → restore to the exact original time, text and image unchanged; grant row checked (P0-04 closed). Recorded in `CLAUDE.md` (commit 4ec70c6).
+- **P1-15** (2026-10-30): PASS. `src/actions/holdEngine.test.ts` (WAL before the edit, text-only resend, changed post skipped, release cases, failed alias, startup reconciler).
 
 ## Out of scope
 JSON-LD, HTTP-tier and YouTube checkers, shortener resolution, the full verdict engine, auto-hold, batching beyond one post, slot calculation, emails, public demo toggles.
