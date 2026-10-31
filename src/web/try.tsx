@@ -1,13 +1,14 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
 import { TOGGLES } from '../demo/toggles';
 import { Layout } from './pages';
+import { DEMO_DOWN } from './timeline';
 
 // "Try it with a sample post" (FR-I2, D3): pick a channel and a demo item; the box below scopes automatic holds to
 // the demo shop only.
 
 export type TryChannel = { id: string; name: string; service: string; disconnected: boolean };
 
-export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; csrf: string; error?: string }) {
+export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; csrf: string; demoDown: boolean; error?: string }) {
   const { channels, samples, shopHost, csrf } = props;
   const full = samples >= MAX_SAMPLES;
   const connected = channels.some((c) => !c.disconnected);
@@ -21,6 +22,7 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
         Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Mark the item sold out
         (or cancelled, closed, deleted) in the shop and watch the post go Stale, then Held. Change it back and use Restore now.
       </p>
+      {props.demoDown && <p class="notice">{DEMO_DOWN}</p>}
       {props.error && (
         <p class="notice" role="alert">
           {props.error}

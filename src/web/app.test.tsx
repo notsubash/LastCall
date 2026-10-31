@@ -691,6 +691,50 @@ describe('timeline, hold and restore', () => {
       expect(ledger()).toBe(before + 1);
     });
 
+    it('Buffer rate-limits an app-open sync → the cached timeline with the wait, in minutes', async () => {
+      await home();
+      clock = new Date(clock.getTime() + 6 * 60_000);
+      buffer.rateLimitNext(240);
+
+      const html = await (await home()).text();
+
+      expect(html).toContain('Buffer is busy. Lastcall will sync again in about 4 minutes.');
+      expect(html).toContain('Upcoming posts');
+    });
+
+    it('Buffer rate-limits a sample → a page with the wait and a way back', async () => {
+      await home();
+      buffer.rateLimitNext(90);
+
+      const res = await create();
+
+      expect(res.status).toBe(503);
+      const html = await res.text();
+      expect(html).toContain('Buffer is busy. Try again in about 2 minutes.');
+      expect(html).not.toContain('Nothing changed');
+      expect(html).toContain('href="/"');
+    });
+
+    it('a demo-shop link that timed out → a banner on the timeline and the try page', async () => {
+      await home();
+      await create();
+      const key = 'https://shop.example.com/products/lastcall-tee';
+      db.prepare("INSERT INTO evidence (match_key, tier, source, says, detail, raw_excerpt, fetched_at) VALUES (?, 1, 'shopify-feed', 'none', 'timeout', '', ?)").run(key, clock.toISOString());
+      const evidenceId = (db.prepare('SELECT max(id) AS id FROM evidence').get() as { id: number }).id;
+      db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
+
+      for (const path of ['/?live=1', '/try']) {
+        expect(await (await home(path)).text()).toContain('The demo shop isn&#39;t answering right now. Try again in a minute.');
+      }
+    });
+
+    it('needs reconnect says what to do and what is kept', async () => {
+      db.prepare("UPDATE grants SET status = 'needs_reconnect'").run();
+      const html = await (await home()).text();
+      expect(html).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(html).toContain('Your settings and held posts are kept.');
+    });
+
     it('the timeline links to the try page', async () => {
       expect(await (await home()).text()).toContain('href="/try"');
     });

@@ -112,20 +112,51 @@ describe('TimelinePage markup', () => {
     expect(buttons).toEqual(['Hold', 'Restore now']);
   });
 
-  const page = async (rows: TimelineRow[]) =>
+  const SYNCED = new Date('2026-10-30T12:00:00Z');
+  const page = async (rows: TimelineRow[], minutesSinceSync = 1) =>
     String(
       await (
-        <TimelinePage email="user@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="token-123" />
+        <TimelinePage
+          email="user@example.com"
+          groups={groupByDay(rows)}
+          summary={{ counts, lastSyncAt: SYNCED, lastSyncFailed: false }}
+          csrf="token-123"
+          now={new Date(SYNCED.getTime() + minutesSinceSync * 60_000)}
+        />
       ).toString(),
     );
+  const unchecked = (displayUrl: string) => row({ linkVerdicts: [undefined], links: [{ displayUrl, evidence: [], ignored: false }] });
   const REFRESH = '<meta http-equiv="refresh" content="3;url=/?live=1"/>';
 
   it.each<{ name: string; rows: TimelineRow[]; refresh: boolean }>([
     { name: 'a sample post (the judge is watching the toggle)', rows: [row({ sample: true, linkVerdicts: ['fresh'] })], refresh: true },
-    { name: 'a link not checked yet', rows: [row({ linkVerdicts: ['fresh', undefined] })], refresh: true },
+    { name: 'a page link not checked yet, after a sync 1 minute ago', rows: [unchecked('https://blog.test/event')], refresh: true },
     { name: 'everything checked and no sample', rows: [stale, held], refresh: false },
+    { name: 'only a link Lastcall can never check (unrouted)', rows: [unchecked('http://[not-a-host')], refresh: false },
   ])('reloads itself every 3 s from the cache while there is $name: $refresh', async ({ rows, refresh }) => {
     expect((await page(rows)).includes(REFRESH)).toBe(refresh);
+  });
+
+  it('stops reloading for unchecked links 10 minutes after the sync (a check that never lands)', async () => {
+    expect((await page([unchecked('https://blog.test/event')], 11)).includes(REFRESH)).toBe(false);
+  });
+
+  it('no sync yet and none running (budget paused): the empty state, no endless skeleton', async () => {
+    const html = String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false }} csrf="t" />).toString());
+
+    expect(html).not.toContain('aria-busy');
+    expect(html).not.toContain(REFRESH);
+  });
+
+  it('while the first sync runs: a skeleton timeline that reloads itself, never a bare spinner', async () => {
+    const html = String(
+      await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, syncing: true }} csrf="t" />).toString(),
+    );
+
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/class="skeleton"/g)).toHaveLength(3);
+    expect(html).toContain(REFRESH);
+    expect(html).not.toContain('Your queue has no upcoming posts');
   });
 
   it('an empty queue leads straight to the sample-post path', async () => {

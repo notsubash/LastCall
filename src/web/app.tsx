@@ -25,22 +25,24 @@ import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
-import { syncUser } from '../sync/sync';
+import { isSyncing, syncUser } from '../sync/sync';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
   ActivityPage,
   BufferUnavailablePage,
+  RateLimitedPage,
   ConfirmPage,
   DeleteAccountPage,
   DeletedPage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
+  waitMinutes,
 } from './pages';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { REASONS, ruleField, SettingsPage } from './settings';
-import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { BADGES, badgeFor, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 import { TryPage } from './try';
 
 export type AppDeps = {
@@ -133,13 +135,15 @@ export function createApp(deps: AppDeps): Hono {
     // An app open syncs at most every 5 minutes; a failure still shows the cached timeline. A live reload (the page
     // refreshing itself) never syncs: it costs 0 Buffer requests however long the tab stays open.
     let syncFailed = false;
+    let rateLimitedMinutes: number | undefined;
     if (c.req.query('live') !== '1') {
       try {
         await maybeAppOpenSync({ db, gateway, now }, user.id);
       } catch (err) {
         if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
         console.error(`App-open sync failed: ${errorLabel(err)}`);
-        syncFailed = true;
+        if (err instanceof RateLimitedError) rateLimitedMinutes = waitMinutes(err.retryAfterSec);
+        else syncFailed = true;
       }
     }
 
@@ -151,7 +155,16 @@ export function createApp(deps: AppDeps): Hono {
       <TimelinePage
         email={user.email}
         groups={groupByDay(rows)}
-        summary={{ counts, ...sync, nextCheckAt: nextCheckAt(db, user.id), lastSyncFailed: syncFailed || sync.lastSyncFailed }}
+        summary={{
+          counts,
+          ...sync,
+          nextCheckAt: nextCheckAt(db, user.id),
+          lastSyncFailed: syncFailed || sync.lastSyncFailed,
+          ...(rateLimitedMinutes !== undefined && { rateLimitedMinutes }),
+          syncing: isSyncing(user.id),
+        }}
+        now={now()}
+        shopHost={deps.config.shopHost}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
       />,
@@ -181,7 +194,8 @@ export function createApp(deps: AppDeps): Hono {
       return await run();
     } catch (err) {
       if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
-      if (err instanceof BufferError || err instanceof RateLimitedError) {
+      if (err instanceof RateLimitedError) return c.html(<RateLimitedPage retryAfterSec={err.retryAfterSec} />, 503);
+      if (err instanceof BufferError) {
         console.error(`Buffer action failed: ${errorLabel(err)}`);
         return c.html(<BufferUnavailablePage />, 502);
       }
@@ -230,6 +244,7 @@ export function createApp(deps: AppDeps): Hono {
         channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
         samples={n}
         shopHost={deps.config.shopHost}
+        demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
         {...(error && { error })}
       />

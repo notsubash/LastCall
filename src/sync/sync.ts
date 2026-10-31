@@ -40,6 +40,9 @@ const MESSAGES: Record<Change['kind'], [kind: string, message: string]> = {
 /** Running syncs by user: a second call while one runs gets the same promise. */
 const inFlight = new Map<number, Promise<{ requests: number; changes: number }>>();
 
+/** Whether a sync of this user is running in this process. */
+export const isSyncing = (userId: number): boolean => inFlight.has(userId);
+
 /** Syncs the user's upcoming and held posts, one Sync request per organization and page. */
 export function syncUser(deps: SyncDeps, userId: number, trigger: SyncTrigger): Promise<{ requests: number; changes: number }> {
   const running = inFlight.get(userId);

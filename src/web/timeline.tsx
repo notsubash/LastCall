@@ -12,6 +12,10 @@ export type Summary = {
   nextSyncAt?: Date;
   nextCheckAt?: Date;
   lastSyncFailed: boolean;
+  /** Buffer answered the app-open sync 429: about this many minutes until it may sync again. */
+  rateLimitedMinutes?: number;
+  /** A sync of this user is running right now. */
+  syncing?: boolean;
 };
 
 export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
@@ -215,7 +219,8 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
       const checker = route(l.resolvedUrl ?? l.displayUrl);
       if (FEED_CHECKERS.has(checker) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
       if (checker === 'walled' || l.evidence.some((e) => e.detail === 'blocked')) return 'blocked';
-      return l.evidence.length === 0 ? 'pending' : 'other';
+      // An unrouted link is never checked, so it is never pending.
+      return l.evidence.length === 0 && checker !== 'unrouted' ? 'pending' : 'other';
     });
     if (kinds.includes('readable')) summary.readable++;
     else if (kinds.includes('blocked')) summary.blocked++;
@@ -233,14 +238,49 @@ export function scanSentence(s: ScanSummary): string {
 }
 
 const LIVE_REFRESH = '3;url=/?live=1';
+const FIRST_CHECKS_MS = 10 * 60_000;
 
-export function TimelinePage(props: { email: string; groups: DayGroup[]; summary: Summary; csrf: string; notice?: string }) {
+export const DEMO_DOWN = "The demo shop isn't answering right now. Try again in a minute.";
+
+/** True when a demo-shop link's latest check couldn't reach the shop (a timeout or network error). */
+export function demoShopDown(rows: TimelineRow[], shopHost: string): boolean {
+  return rows.some((row) =>
+    (row.links ?? []).some(
+      (l) => URL.parse(l.displayUrl)?.hostname === shopHost && l.evidence.some((e) => e.says === 'none' && (e.detail === 'timeout' || e.detail === 'network')),
+    ),
+  );
+}
+
+/** Placeholder rows while the first sync runs: the page's shape, never a bare spinner (W4.3). */
+function Skeleton() {
+  return (
+    <ul class="posts" aria-busy="true" aria-label="Loading your queue">
+      {[0, 1, 2].map(() => (
+        <li class="skeleton">Loading a post…</li>
+      ))}
+    </ul>
+  );
+}
+
+export function TimelinePage(props: {
+  email: string;
+  groups: DayGroup[];
+  summary: Summary;
+  csrf: string;
+  notice?: string;
+  shopHost?: string;
+  now?: Date;
+}) {
   const { email, groups, summary, csrf } = props;
   const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
   const notice = known ? NOTICES[props.notice as NoticeCode] : undefined;
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
   const rows = groups.flatMap((g) => g.rows);
-  const live = rows.some((r) => r.sample || r.linkVerdicts.includes(undefined));
+  const loading = summary.syncing === true && rows.length === 0;
+  const scan = scanSummary(rows);
+  // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
+  const sinceSync = summary.lastSyncAt ? (props.now ?? new Date()).getTime() - summary.lastSyncAt.getTime() : Infinity;
+  const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
   return (
     <Layout title="Timeline · Lastcall" {...(live && { refresh: LIVE_REFRESH })}>
       <nav>
@@ -256,7 +296,7 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
         </p>
       )}
       <h2>Upcoming posts</h2>
-      <p class="scan">{scanSentence(scanSummary(rows))}</p>
+      <p class="scan">{scanSentence(scan)}</p>
       <p class="summary">
         {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
           <span>
@@ -270,7 +310,15 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
         {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
       </p>
       {summary.lastSyncFailed && <p>Last sync failed. This is what Lastcall saw before it.</p>}
-      {groups.length === 0 ? (
+      {summary.rateLimitedMinutes !== undefined && (
+        <p class="notice">
+          Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
+        </p>
+      )}
+      {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice">{DEMO_DOWN}</p>}
+      {loading ? (
+        <Skeleton />
+      ) : groups.length === 0 ? (
         <p>
           Your queue has no upcoming posts in the next 30 days. <a href="/try">Try it with a sample post</a>
         </p>

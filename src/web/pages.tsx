@@ -15,6 +15,7 @@ ul.posts > li { border-top: 1px solid #ddd; padding: 0.75rem 0; }
 .badge-stale { color: #9a3412; }
 .badge-held { color: #1e40af; }
 .notice { padding: 0.5rem 0.75rem; background: #eff6ff; border-left: 4px solid #1e40af; }
+.skeleton { color: #777; background: #f3f4f6; }
 form { margin: 0.5rem 0 0; }
 button { min-height: 44px; padding: 0.5rem 1rem; font: inherit; }
 a:focus-visible, button:focus-visible { outline: 3px solid #1e40af; outline-offset: 2px; }`;
@@ -149,7 +150,7 @@ export function SignInAgainPage() {
   return (
     <Layout title="Lastcall">
       <p>
-        Your Buffer session expired. <a href="/auth/login">Sign in again</a>
+        Your Buffer session expired. <a href="/auth/login">Sign in again</a> with Buffer. Your settings and held posts are kept.
       </p>
     </Layout>
   );
@@ -159,6 +160,24 @@ export function BufferUnavailablePage() {
   return (
     <Layout title="Lastcall">
       <p>Couldn't reach Buffer, try again in a minute.</p>
+    </Layout>
+  );
+}
+
+/** Whole minutes, at least 1, for a Retry-After wait in seconds. */
+export const waitMinutes = (seconds: number): number => Math.max(1, Math.ceil(seconds / 60));
+
+/** Buffer answered 429 to an action: the wait, and the way back (P4-05). */
+export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
+  const minutes = waitMinutes(retryAfterSec);
+  return (
+    <Layout title="Lastcall">
+      <p>
+        Buffer is busy. Try again in about {minutes} {minutes === 1 ? 'minute' : 'minutes'}. The timeline shows what Lastcall has done so far.
+      </p>
+      <p>
+        <a href="/">Back to the timeline</a>
+      </p>
     </Layout>
   );
 }

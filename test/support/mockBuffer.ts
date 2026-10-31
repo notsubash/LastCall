@@ -232,6 +232,7 @@ const handlers: Record<string, Handler> = {
  * `onRequest(fn)` calls `fn(operation, variables)` before each handler runs.
  * `failAfterApply(operation)` makes the next request for that operation apply to `state`, then fail as a network error.
  * `errorNext(alias, error)` makes the next read of that alias null, with the given GraphQL error.
+ * `rateLimitNext(seconds)` answers the next API request 429 with that Retry-After.
  */
 export function createMockBuffer(tokens: { isAccessTokenValid(token: string): boolean; fetch: typeof fetch }) {
   const state: MockState = {
@@ -246,6 +247,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
   const applyThenFail = new Set<string>();
   const queuedErrors = new Map<string, GqlError>();
   let hook: ((operation: string, variables: Vars) => void) | undefined;
+  let rateLimitedFor: number | undefined;
 
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -260,6 +262,11 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     if (!handler) throw new Error(`mock Buffer: no handler for operation "${operation}"`);
     requests.push({ operation, variables });
     hook?.(operation, variables);
+    if (rateLimitedFor !== undefined) {
+      const seconds = rateLimitedFor;
+      rateLimitedFor = undefined;
+      return new Response('{}', { status: 429, headers: { 'retry-after': String(seconds) } });
+    }
     const errors: GqlError[] = [];
     const ctx: Ctx = {
       notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
@@ -284,6 +291,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
   const onRequest = (fn: (operation: string, variables: Vars) => void) => (hook = fn);
   const failAfterApply = (operation: string) => applyThenFail.add(operation);
   const errorNext = (alias: string, error: GqlError) => queuedErrors.set(alias, error);
+  const rateLimitNext = (seconds: number) => (rateLimitedFor = seconds);
 
-  return { fetch: fakeFetch, state, requests, failNext, onRequest, failAfterApply, errorNext };
+  return { fetch: fakeFetch, state, requests, failNext, onRequest, failAfterApply, errorNext, rateLimitNext };
 }
