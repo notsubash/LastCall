@@ -244,6 +244,8 @@ export type TimelineRow = {
   staleReason?: string;
   /** Each link with its latest verdict and cited evidence (the evidence drawer). */
   links?: LinkEvidence[];
+  /** A sample post Lastcall made (FR-I2). */
+  sample?: true;
   /** The post's latest hold, in any state. */
   hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
 };
@@ -252,7 +254,8 @@ export type TimelineRow = {
 export function listTimeline(db: Database, userId: number): TimelineRow[] {
   const posts = db
     .prepare(
-      `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected
+      `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected,
+         EXISTS (SELECT 1 FROM sample_posts s WHERE s.user_id = p.user_id AND s.post_id = p.id) AS sample
        FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
        WHERE p.user_id = ? AND p.left_queue_at IS NULL
        ORDER BY p.due_at, p.id`,
@@ -265,6 +268,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     service: string | null;
     timezone: string | null;
     is_disconnected: number | null;
+    sample: number;
   }[];
   const links = db.prepare(
     `SELECT l.display_url, pl.ignored,
@@ -294,6 +298,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
       linkVerdicts: verdicts.map((v) => v?.verdict),
       links: evidenceForPost(db, userId, p.id),
     };
+    if (p.sample === 1) row.sample = true;
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as

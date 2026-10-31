@@ -9,6 +9,7 @@ import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions } from '../actions/autoActions';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { createSample, deleteSamples, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
@@ -40,6 +41,7 @@ import {
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { REASONS, ruleField, SettingsPage } from './settings';
 import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { TryPage } from './try';
 
 export type AppDeps = {
   config: Config;
@@ -170,21 +172,26 @@ export function createApp(deps: AppDeps): Hono {
     return session;
   };
 
-  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
-  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
-    const session = await formSession(c);
-    if (session instanceof Response) return session;
-    let notice: NoticeCode | 'not_found';
+  /** Runs a Buffer action; a lost grant or an unavailable Buffer becomes the page to show instead. */
+  const bufferAction = async <T,>(c: Context, run: () => Promise<T>): Promise<T | Response> => {
     try {
-      notice = await run(session.user.id);
+      return await run();
     } catch (err) {
       if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
       if (err instanceof BufferError || err instanceof RateLimitedError) {
-        console.error(`Hold or restore failed: ${errorLabel(err)}`);
+        console.error(`Buffer action failed: ${errorLabel(err)}`);
         return c.html(<BufferUnavailablePage />, 502);
       }
       throw err;
     }
+  };
+
+  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
+  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const notice = await bufferAction(c, () => run(session.user.id));
+    if (notice instanceof Response) return notice;
     if (notice === 'not_found') return c.notFound();
     return c.redirect(`/?notice=${notice}`, 303);
   };
@@ -206,6 +213,53 @@ export function createApp(deps: AppDeps): Hono {
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
     }),
   );
+
+  /** The try page for this user, with an optional error line. */
+  const tryPage = (userId: number, sessionEpoch: number, error?: string) => {
+    const channels = deps.db
+      .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
+      .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
+    const { n } = deps.db
+      .prepare('SELECT count(*) AS n FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id WHERE s.user_id = ? AND p.left_queue_at IS NULL')
+      .get(userId) as { n: number };
+    return (
+      <TryPage
+        channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
+        samples={n}
+        shopHost={deps.config.shopHost}
+        csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
+        {...(error && { error })}
+      />
+    );
+  };
+  const sampleDeps = { ...holdDeps, shopHost: deps.config.shopHost };
+
+  app.get('/try', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch));
+  });
+
+  app.post('/samples', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { id, sessionEpoch } = session.user;
+    const form = await c.req.parseBody();
+    const text = (key: string) => (typeof form[key] === 'string' ? (form[key] as string) : '');
+    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1' }));
+    if (outcome instanceof Response) return outcome;
+    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why]), 400);
+    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`), 502);
+    return c.redirect('/?notice=sample_created', 303);
+  });
+
+  app.post('/samples/delete', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const outcome = await bufferAction(c, () => deleteSamples(sampleDeps, session.user.id));
+    if (outcome instanceof Response) return outcome;
+    return c.redirect('/?notice=samples_deleted', 303);
+  });
 
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
@@ -398,6 +452,13 @@ export function createApp(deps: AppDeps): Hono {
 
   return app;
 }
+
+const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'], string> = {
+  'unknown item': 'Pick one of the demo items.',
+  'unknown channel': 'Pick one of your channels.',
+  disconnected: 'That channel is disconnected. Reconnect it in Buffer first.',
+  limit: 'You have 3 sample posts. Delete them to make another.',
+};
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
 

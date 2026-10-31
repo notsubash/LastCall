@@ -37,6 +37,8 @@ const NOTICES = {
   already_held: 'This post is already held.',
   not_held: "This post isn't held any more. Reload to see its current state.",
   failed: "Buffer didn't confirm the change. Lastcall will check it again in a minute.",
+  sample_created: 'Sample post created, scheduled 6 months ahead. Change its item in the demo shop, then watch this page.',
+  samples_deleted: 'Sample posts deleted from Buffer.',
 } as const;
 export type NoticeCode = keyof typeof NOTICES;
 
@@ -161,6 +163,7 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
           {row.channelDisconnected ? ' (disconnected)' : ''}
         </span>
         <span>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
+        {row.sample && <span>Sample</span>}
         <span class={`badge badge-${badge === 'Stale' ? 'stale' : badge === 'Held' ? 'held' : 'other'}`}>
           {badgeText(row, badge)}
         </span>
@@ -198,6 +201,7 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
     <Layout title="Timeline · Lastcall">
       <nav>
         <span>Signed in as {email}</span>
+        <a href="/try">Try it with a sample post</a>
         <a href="/activity">Activity</a>
         <a href="/settings">Settings</a>
         <a href="/account/delete">Disconnect and delete my data</a>

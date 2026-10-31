@@ -600,6 +600,91 @@ describe('timeline, hold and restore', () => {
   });
   afterEach(() => db.close());
 
+  describe('try it with a sample post (FR-I2)', () => {
+    const create = (over: Record<string, string> = {}) =>
+      submit('/samples', { csrf: csrf(), channelId: channel.id, item: 'lastcall-tee', autoHold: '1', ...over });
+
+    it('lists connected channels, the four demo items with shop links, and the pre-ticked auto-hold box, at 0 requests', async () => {
+      buffer.state.channels.push({ ...channel, id: 'chan_off', name: 'off.bsky.social', isDisconnected: true });
+      await home();
+      const before = ledger();
+
+      const html = await (await home('/try')).text();
+
+      expect(ledger()).toBe(before);
+      expect(html).toContain(`value="${channel.id}"`);
+      expect(html).toMatch(/value="chan_off"[^>]*disabled/);
+      expect(html).toContain('Reconnect it in Buffer');
+      for (const path of ['/products/lastcall-tee', '/events/harbour-gig', '/jobs/barista', '/products/tidewater-cap']) {
+        expect(html).toContain(`href="https://shop.example.com${path}"`);
+      }
+      expect(html).toMatch(/name="autoHold" value="1" checked/);
+      expect(html).toContain('This turns on automatic holds for the demo shop only. Your other rules stay as they are.');
+    });
+
+    it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
+      await home();
+      const before = ledger();
+
+      const res = await create();
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?notice=sample_created');
+      expect(ledger() - before).toBe(1);
+      const html = await (await home('/?notice=sample_created')).text();
+      expect(html).toContain('Sample post created, scheduled 6 months ahead.');
+      expect(html).toContain('Lastcall test post. Safe to delete.');
+      expect(html).toContain('>Sample<');
+    });
+
+    it('a refused sample shows the try page with the reason', async () => {
+      await home();
+      const res = await create({ item: 'no-such-item' });
+      expect(res.status).toBe(400);
+      expect(await res.text()).toContain('Pick one of the demo items.');
+    });
+
+    it('at 3 live samples the create button gives way to a note', async () => {
+      await home();
+      for (let i = 0; i < 3; i++) await create();
+
+      const html = await (await home('/try')).text();
+
+      expect(html).toContain('You have 3 sample posts. Delete them to make another.');
+      expect(html).not.toContain('action="/samples"');
+    });
+
+    it('delete sample posts → 1 request, then the timeline with a notice', async () => {
+      await home();
+      await create();
+      const before = ledger();
+
+      const res = await submit('/samples/delete', { csrf: csrf() });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?notice=samples_deleted');
+      expect(ledger() - before).toBe(1);
+      expect(buffer.state.posts.some((p) => p.text?.startsWith('Lastcall test post'))).toBe(false);
+    });
+
+    it('without a CSRF token → 403 and no request', async () => {
+      await home();
+      const before = ledger();
+      expect((await submit('/samples', { channelId: channel.id, item: 'lastcall-tee' })).status).toBe(403);
+      expect((await submit('/samples/delete', {})).status).toBe(403);
+      expect(ledger()).toBe(before);
+    });
+
+    it('signed out → the signed-out page', async () => {
+      const html = await (await app.request(`${BASE}/try`)).text();
+      expect(html).toContain('Sign in with Buffer');
+    });
+
+    it('the timeline links to the try page', async () => {
+      expect(await (await home()).text()).toContain('href="/try"');
+    });
+  });
+
   describe('settings (FR-F5, P3-13)', () => {
     it('P3-13 settings toggles are disabled while the gate is closed, and a POST saves nothing', async () => {
       const html = await (await home('/settings')).text();
