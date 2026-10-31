@@ -181,6 +181,18 @@ ssh root@<ip> "cd /opt/lastcall && docker compose exec -T app node -e \"const D=
 
 Expect `version: 1`, `status: 'active'`, `expires_at` about 59 minutes after sign-in, and `prefix: 'v1.'` (the sealed form). Never select the full `access_enc` or `refresh_enc` columns.
 
+### Production checks (before the judge rehearsal, and after each deploy)
+
+| Check | How |
+|---|---|
+| Secrets only on the server | `.env.production` exists on the server and nowhere in the image: `docker compose exec -T app sh -c 'ls -a /app'` shows no `.env*` |
+| Redirect URI registered | Buffer → Settings → API → the app client lists `https://<APP_HOST>/auth/callback` |
+| Scheduler running | The newest `sync_started` row with trigger `scheduled` is under 3 hours old: `docker compose logs --since 3h app` shows no `Scheduler tick failed`, and the activity page of a signed-in user shows a scheduled sync |
+| Automatic holds allowed | The newest `harness/reports/report-*.json` inside the container has `summary.stalePrecision: 1`. A nightly run below 1 closes the gate, and the judge's sample would only go Stale, not Held |
+| Uptime monitor | A free monitor on `https://<APP_HOST>/health` and `https://<SHOP_HOST>/products/lastcall-tee`, alerting by email |
+| Backups | Hetzner automated backups on for the server, or a dated snapshot taken before the deploy |
+| Demo shop | Toggling the tee on `https://<SHOP_HOST>/products/lastcall-tee` changes the page, and the 11th toggle in a minute answers 429 |
+
 **Rules:**
 - Run **one** app container. Token refresh assumes a single owner per grant.
 - Start sign-in only on the host named in `REDIRECT_URI`: the state cookie belongs to that host.
