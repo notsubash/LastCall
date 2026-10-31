@@ -200,6 +200,17 @@ export function applyPosts(
   })();
 }
 
+/** The user's sample posts still in the queue (FR-I2), oldest first. */
+export function liveSampleIds(db: Database, userId: number): string[] {
+  const rows = db
+    .prepare(
+      `SELECT s.post_id FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id
+       WHERE s.user_id = ? AND p.left_queue_at IS NULL ORDER BY s.created_at, s.post_id`,
+    )
+    .all(userId) as { post_id: string }[];
+  return rows.map((row) => row.post_id);
+}
+
 /** The user's sample posts still in the queue in this organization (FR-I2), read by ID on every sync. */
 export function cachedSampleIds(db: Database, userId: number, orgId: string): string[] {
   const rows = db

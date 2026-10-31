@@ -169,7 +169,7 @@ export async function createSamplePost(
   const tagWrite = tag && logWrite(db, userId, 'createTag', { orgId: tag.orgId, name: tag.name }, gw.now());
   const postWrite = logWrite(db, userId, 'createPost', { channelIds: [post.channelId], dueAts: [post.dueAt] }, gw.now());
   const variables: Record<string, unknown> = { post, ...(tag && { org: tag.orgId, name: tag.name, color: HELD_TAG_COLOR }) };
-  const data = await request<Raw>(gw, grantId, createSampleDocument(tag !== undefined), variables, 'create sample');
+  const data = await request<Raw>(gw, grantId, createSampleDocument(tag !== undefined), variables, 'create sample', { tolerate: ['t0'] });
   const settle = (writeId: number, result: AliasResult<{ id: string }>) =>
     finishLoggedWrite(db, userId, writeId, result.ok ? `ok:${result.value.id}` : `failed: ${result.message || result.type}`, gw.now());
 
@@ -206,15 +206,19 @@ export async function deletePosts(gw: GatewayDeps, grantId: number, userId: numb
   const variables = Object.fromEntries(ids.map((id, i) => [`d${i}`, id]));
   let data: Raw;
   try {
-    data = await request<Raw>(gw, grantId, deletePostsDocument(ids.length), variables, purpose);
+    // A post already deleted in Buffer answers not-found on its own alias only.
+    data = await request<Raw>(gw, grantId, deletePostsDocument(ids.length), variables, purpose, { partial: true });
   } catch (err) {
     // Refused before sending: nothing reached Buffer, so the write is settled now.
     if (err instanceof UnsafeRequestError) finishLoggedWrite(db, userId, writeId, `refused: ${err.message}`, gw.now());
     throw err;
   }
-  const results = ids.map((_, i): AliasResult<{ id: string }> => {
+  const results = ids.map((id, i): AliasResult<{ id: string }> => {
     const result = toResult<unknown>(data[`d${i}`], 'DeletePostSuccess', 'id');
-    return result.ok ? { ok: true, value: { id: String(result.value) } } : result;
+    if (result.ok) return { ok: true, value: { id: String(result.value) } };
+    // Not found means it's gone already: the goal of the delete.
+    const gone = data[`d${i}`] === null || /not ?found/i.test(`${result.type} ${result.message}`);
+    return gone ? { ok: true, value: { id } } : result;
   });
   const deleted = results.filter((r) => r.ok).length;
   finishLoggedWrite(db, userId, writeId, deleted === ids.length ? 'ok' : `ok: ${deleted} of ${ids.length}`, gw.now());

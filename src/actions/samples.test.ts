@@ -9,7 +9,7 @@ import { listRules } from '../db/rules';
 import { saveOrganizations, upsertChannels } from '../db/queue';
 import { createMockBuffer, type MockChannel } from '../../test/support/mockBuffer';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
-import { createSample, MAX_SAMPLES, type SampleDeps } from './samples';
+import { createSample, deleteSamples, MAX_SAMPLES, type SampleDeps } from './samples';
 
 // FR-I2: a sample post (and its held tag, on first use) in one Buffer request, cached from the mutation's answer.
 
@@ -102,6 +102,70 @@ describe('createSample', () => {
     expect(writes()[0]).toEqual({ kind: 'createTag', result: expect.stringMatching(/^failed:/) });
   });
 
+  it('a GraphQL error on the tag alias alone still reads the created post, and tracks it', async () => {
+    buffer.errorNext('t0', { message: 'Only organization admins can create tags', path: ['t0'] });
+
+    const result = await createSample(deps, userId, tee);
+
+    expect(result.kind).toBe('created');
+    expect(db.prepare('SELECT count(*) AS n FROM sample_posts').get()).toEqual({ n: 1 });
+  });
+
+  it('a lost answer after Buffer created the post → one recovery read finds it and tracks it as a sample', async () => {
+    buffer.failAfterApply('CreateSample');
+
+    const result = await createSample(deps, userId, tee);
+
+    expect(result).toEqual({ kind: 'created', postId: buffer.state.posts[0]!.id });
+    expect(buffer.requests.map((r) => r.operation)).toEqual(['CreateSample', 'Sync']);
+    expect(db.prepare('SELECT post_id FROM sample_posts').all()).toEqual([{ post_id: buffer.state.posts[0]!.id }]);
+    expect(db.prepare('SELECT left_queue_at FROM posts WHERE id = ?').get(buffer.state.posts[0]!.id)).toEqual({ left_queue_at: null });
+  });
+
+  it('the sample is dated to the whole minute, 183 days ahead', async () => {
+    clock = new Date('2026-11-07T12:00:30.123Z');
+
+    const result = await createSample(deps, userId, tee);
+
+    const row = db.prepare('SELECT due_at FROM posts WHERE id = ?').get((result as { postId: string }).postId);
+    expect(row).toEqual({ due_at: new Date(Date.parse('2026-11-07T12:00:00Z') + 183 * DAY).toISOString() });
+  });
+
+  it('a lost answer → recovery still finds the post when Buffer stored another second and rewrote the link, and settles its write', async () => {
+    buffer.failAfterApply('CreateSample');
+    buffer.onRequest((operation) => {
+      if (operation !== 'Sync') return;
+      const stored = buffer.state.posts[0]!;
+      stored.dueAt = new Date(Date.parse(stored.dueAt) + 59_000).toISOString();
+      stored.text = 'Lastcall test post. Safe to delete. https://buff.ly/abc123';
+    });
+
+    const result = await createSample(deps, userId, tee);
+
+    expect(result).toEqual({ kind: 'created', postId: buffer.state.posts[0]!.id });
+    expect(writes().find((w) => w.kind === 'createPost')).toEqual({ kind: 'createPost', result: `ok:${buffer.state.posts[0]!.id} (recovered)` });
+  });
+
+  it('a lost answer → recovery ignores a post on the channel that is not a Lastcall sample', async () => {
+    buffer.failAfterApply('CreateSample');
+    buffer.onRequest((operation) => {
+      if (operation === 'Sync') buffer.state.posts[0]!.text = 'My own post at the same minute';
+    });
+
+    await expect(createSample(deps, userId, tee)).rejects.toThrow();
+    expect(db.prepare('SELECT count(*) AS n FROM sample_posts').get()).toEqual({ n: 0 });
+  });
+
+  it('a lost answer when Buffer made nothing → the error stands, and nothing is tracked', async () => {
+    buffer.failAfterApply('CreateSample');
+    buffer.onRequest((operation) => {
+      if (operation === 'Sync') buffer.state.posts.length = 0;
+    });
+
+    await expect(createSample(deps, userId, tee)).rejects.toThrow();
+    expect(db.prepare('SELECT count(*) AS n FROM sample_posts').get()).toEqual({ n: 0 });
+  });
+
   it('Buffer refuses the post → failed with its message; nothing cached or tracked', async () => {
     buffer.failNext('c0', 'InvalidInputError', 'Channel is paused');
 
@@ -166,5 +230,98 @@ describe('createSample', () => {
 
     expect(await createSample(deps, userId, input)).toEqual({ kind: 'refused', why });
     expect(ledger()).toBe(0);
+  });
+});
+
+describe('deleteSamples (P4-06)', () => {
+  let db: Database;
+  let clock: Date;
+  let buffer: ReturnType<typeof createMockBuffer>;
+  let deps: SampleDeps;
+  let userId: number;
+  let otherId: number;
+  let tokens: ReturnType<typeof createMockTokenServer>;
+
+  const ledger = () => (db.prepare('SELECT count(*) AS n FROM buffer_requests').get() as { n: number }).n;
+  const tee = { channelId: channel.id, item: 'lastcall-tee', autoHold: false };
+  const sample = async (forUser = userId) => ((await createSample(deps, forUser, tee)) as { postId: string }).postId;
+  const inQueue = (id: string) => (db.prepare('SELECT left_queue_at FROM posts WHERE id = ?').get(id) as { left_queue_at: string | null }).left_queue_at === null;
+  const tracked = (forUser = userId) => (db.prepare('SELECT post_id FROM sample_posts WHERE user_id = ? ORDER BY post_id').all(forUser) as { post_id: string }[]).map((r) => r.post_id);
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    clock = new Date('2026-11-07T12:00:00Z');
+    const now = () => clock;
+    tokens = createMockTokenServer();
+    buffer = createMockBuffer(tokens);
+    const owner = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey, config, sleep: async () => {}, ownerId: 'test' });
+    userId = attachGrant(db, insertPendingGrant(db, tokens.seedGrant(), tokenKey, clock), buffer.state.account, clock);
+    otherId = attachGrant(db, insertPendingGrant(db, tokens.seedGrant(), tokenKey, clock), { id: 'acct_other', email: 'other@example.com' }, clock);
+    deps = { db, gateway: { db, fetch: buffer.fetch, now, tokens: owner, sleep: async () => {} }, now, shopHost: SHOP };
+    buffer.state.organizations = [{ id: ORG, name: 'Fake Org One' }];
+    buffer.state.channels = [{ ...channel }];
+    for (const id of [userId, otherId]) {
+      saveOrganizations(db, id, buffer.state.organizations, clock);
+      upsertChannels(db, id, ORG, [channel], clock);
+    }
+  });
+  afterEach(() => db.close());
+
+  it('deletes every live sample in 1 request; a held sample is released; real posts are untouched', async () => {
+    const ids = [await sample(), await sample(), await sample()];
+    buffer.state.posts.push({ ...buffer.state.posts[0]!, id: 'real_post', text: 'A real post https://shop.example.com/products/lastcall-tee' });
+    db.prepare(
+      `INSERT INTO holds (user_id, post_id, org_id, channel_id, reason, state, held_at, updated_at) VALUES (?, ?, ?, ?, 'sold out', 'held', ?, ?)`,
+    ).run(userId, ids[0], ORG, channel.id, clock.toISOString(), clock.toISOString());
+    const before = ledger();
+
+    const outcome = await deleteSamples(deps, userId);
+
+    expect(outcome).toEqual({ deleted: 3, failed: 0 });
+    expect(ledger() - before).toBe(1);
+    expect(buffer.requests.at(-1)!.operation).toBe('DeletePosts');
+    expect(Object.values(buffer.requests.at(-1)!.variables).sort()).toEqual([...ids].sort());
+    expect(buffer.state.posts.map((p) => p.id)).toEqual(['real_post']);
+    for (const id of ids) expect(inQueue(id)).toBe(false);
+    expect(tracked()).toEqual([]);
+    expect(db.prepare('SELECT state FROM holds WHERE post_id = ?').get(ids[0])).toEqual({ state: 'released' });
+  });
+
+  it('one alias fails → that sample stays cached and tracked; the others go', async () => {
+    const ids = [await sample(), await sample()];
+    buffer.failNext('d1', 'MutationError', 'Something went wrong');
+
+    expect(await deleteSamples(deps, userId)).toEqual({ deleted: 1, failed: 1 });
+    expect(inQueue(ids[0]!)).toBe(false);
+    expect(inQueue(ids[1]!)).toBe(true);
+    expect(tracked()).toEqual([ids[1]]);
+  });
+
+  it.each([
+    { name: 'a GraphQL not-found on its alias', setup: () => buffer.errorNext('d1', { message: 'Post not found', path: ['d1'], extensions: { code: 'NOT_FOUND' } }) },
+    { name: 'a not-found result', setup: () => buffer.failNext('d1', 'NotFoundError', 'Post not found') },
+  ])('a sample already deleted in Buffer ($name) counts as deleted, and the others still go', async ({ setup }) => {
+    const ids = [await sample(), await sample()];
+    setup();
+
+    expect(await deleteSamples(deps, userId)).toEqual({ deleted: 2, failed: 0 });
+    expect(tracked()).toEqual([]);
+    for (const id of ids) expect(inQueue(id)).toBe(false);
+  });
+
+  it('no samples → 0 requests', async () => {
+    expect(await deleteSamples(deps, userId)).toEqual({ deleted: 0, failed: 0 });
+    expect(ledger()).toBe(0);
+  });
+
+  it("never sends another user's samples", async () => {
+    const mine = await sample();
+    const theirs = await sample(otherId);
+
+    await deleteSamples(deps, userId);
+
+    expect(Object.values(buffer.requests.at(-1)!.variables)).toEqual([mine]);
+    expect(tracked(otherId)).toEqual([theirs]);
+    expect(inQueue(theirs)).toBe(true);
   });
 });
