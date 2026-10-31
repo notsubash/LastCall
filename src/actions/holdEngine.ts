@@ -3,7 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { createTag, editPosts, readPosts } from '../buffer/client';
 import { BufferError, RateLimitedError, SignInAgainError, type GatewayDeps } from '../buffer/gateway';
 import { UnsafeRequestError } from '../buffer/guards';
-import { holdEdit, restoreEdit, type EditPostInput, type ReadPost } from '../core/edits/edits';
+import { heldTagName, holdEdit, restoreEdit, type EditPostInput, type ReadPost } from '../core/edits/edits';
 import { getGrantForUser } from '../db/accounts';
 import { logActivity } from '../db/activity';
 import {
@@ -23,15 +23,18 @@ import {
   type HoldState,
   type NewHold,
   type PendingWrite,
+  type PostForHold,
 } from '../db/holds';
 import { withUserLock } from './userLock';
 
 export type HoldDeps = { db: Database; gateway: GatewayDeps; now: () => Date };
-export type HoldOutcome =
+export type Trigger = 'manual' | 'auto';
+export type HoldOutcome = { postId: string } & (
   | { kind: 'held'; holdId: number; tagless: boolean }
   | { kind: 'skipped'; why: 'not stale' | 'already held' | 'changed' | 'not found' }
   | { kind: 'failed'; holdId: number; message: string }
-  | { kind: 'uncertain'; holdId: number };
+  | { kind: 'uncertain'; holdId: number }
+);
 export type RestoreOutcome =
   | { kind: 'restored' }
   | { kind: 'released' }
@@ -51,26 +54,29 @@ const MAX_BUFFER_MESSAGE = 200;
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const sameTime = (a: string, b: string) => Date.parse(a) === Date.parse(b);
-const tagName = (reason: string) => `held: ${reason}`;
 
 /** What one sent edit came to. `unknown` means it may have been applied: only a re-read can tell. */
 type Sent = { ok: true } | { ok: false; message: string } | { ok: 'unknown' };
 
 /**
- * Sends one edit and classifies the result. A request refused before sending (guard, lost grant), a mutation 401 or
- * a 429 was not applied. Anything else thrown after the request may have gone out leaves the outcome unknown.
+ * Sends the edits in one request and classifies each alias. A request refused before sending (guard, lost grant), a
+ * mutation 401 or a 429 was not applied. Anything else thrown after the request may have gone out: every alias is
+ * unknown.
  */
-async function send(deps: HoldDeps, grantId: number, input: EditPostInput, purpose: string): Promise<Sent> {
+async function sendAll(deps: HoldDeps, grantId: number, inputs: EditPostInput[], purpose: string): Promise<Sent[]> {
   try {
-    const [result] = await editPosts(deps.gateway, grantId, [input], purpose);
-    if (result!.ok) return { ok: true };
-    return { ok: false, message: (result!.message || result!.type).slice(0, MAX_BUFFER_MESSAGE) };
+    const results = await editPosts(deps.gateway, grantId, inputs, purpose);
+    return results.map((r) => (r.ok ? { ok: true } : { ok: false, message: (r.message || r.type).slice(0, MAX_BUFFER_MESSAGE) }));
   } catch (err) {
     if (err instanceof SignInAgainError || err instanceof RateLimitedError || err instanceof UnsafeRequestError) {
-      return { ok: false, message: err.message };
+      return inputs.map(() => ({ ok: false, message: err.message }));
     }
-    return { ok: 'unknown' };
+    return inputs.map(() => ({ ok: 'unknown' }));
   }
+}
+
+async function send(deps: HoldDeps, grantId: number, input: EditPostInput, purpose: string): Promise<Sent> {
+  return (await sendAll(deps, grantId, [input], purpose))[0]!;
 }
 
 function grantFor(db: Database, userId: number): number {
@@ -79,57 +85,142 @@ function grantFor(db: Database, userId: number): number {
   return grant.id;
 }
 
-/** FR-F2 for one post: re-check Stale, re-read, tag, WAL, then one edit that makes it a draft. */
-export function hold(deps: HoldDeps, userId: number, postId: string): Promise<HoldOutcome> {
+/** Groups by organization (tags and documents are per organization), then into chunks of at most 30. */
+function chunksByOrg<T extends { orgId: string }>(items: T[]): T[][] {
+  const byOrg = new Map<string, T[]>();
+  for (const item of items) byOrg.set(item.orgId, [...(byOrg.get(item.orgId) ?? []), item]);
+  return [...byOrg.values()].flatMap((group) =>
+    Array.from({ length: Math.ceil(group.length / MAX_ALIASES) }, (_, i) => group.slice(i * MAX_ALIASES, (i + 1) * MAX_ALIASES)),
+  );
+}
+
+/** The post moved on in Buffer since the verdict: not scheduled any more, another time, or other text. */
+const changedSince = (read: ReadPost, post: PostForHold) =>
+  read.status !== 'scheduled' || !sameTime(read.dueAt, post.dueAt) || sha256(read.text) !== post.textHash;
+
+/**
+ * FR-F2: holds the posts that are Stale on their latest check (non-negotiable 2) and not already held. Per
+ * organization and per 30 posts: one re-read, the held tag ensured, the holds and WAL rows written, then one edit
+ * document. A failed alias is re-read and retried once. Outcomes come back in `postIds` order.
+ */
+export function hold(deps: HoldDeps, userId: number, postIds: string[], trigger: Trigger): Promise<HoldOutcome[]> {
   return withUserLock(userId, async () => {
     const { db } = deps;
-    const post = getPostForHold(db, userId, postId);
-    if (!post) return { kind: 'skipped', why: 'not found' };
-    if (liveHold(db, userId, postId)) return { kind: 'skipped', why: 'already held' };
-    // Non-negotiable 2: only a Stale verdict on the latest check can hold.
-    if (post.verdict !== 'stale' || !post.stale) return { kind: 'skipped', why: 'not stale' };
-    const grantId = grantFor(db, userId);
-    const refs = { postId };
-
-    const [read] = await readPosts(deps.gateway, grantId, [postId], 'hold read');
-    if (!read) return { kind: 'skipped', why: 'not found' };
-    if (read.status !== 'scheduled' || !sameTime(read.dueAt, post.dueAt) || sha256(read.text) !== post.textHash) {
-      logActivity(db, userId, 'hold_skipped', 'Not held: changed in Buffer since the last sync', refs, deps.now());
-      return { kind: 'skipped', why: 'changed' };
+    const outcomes = new Map<string, HoldOutcome>();
+    const candidates: (PostForHold & { stale: NonNullable<PostForHold['stale']> })[] = [];
+    for (const postId of new Set(postIds)) {
+      const post = getPostForHold(db, userId, postId);
+      if (!post) outcomes.set(postId, { postId, kind: 'skipped', why: 'not found' });
+      else if (liveHold(db, userId, postId)) outcomes.set(postId, { postId, kind: 'skipped', why: 'already held' });
+      else if (post.verdict !== 'stale' || !post.stale) outcomes.set(postId, { postId, kind: 'skipped', why: 'not stale' });
+      else candidates.push({ ...post, stale: post.stale });
     }
+    if (candidates.length > 0) {
+      const grantId = grantFor(db, userId);
+      for (const chunk of chunksByOrg(candidates)) {
+        for (const outcome of await holdChunk(deps, grantId, userId, chunk, trigger)) outcomes.set(outcome.postId, outcome);
+      }
+    }
+    return postIds.map((id) => outcomes.get(id)!);
+  });
+}
 
-    const { reason, tier, evidenceId } = post.stale;
-    const tagId = await ensureTag(deps, grantId, userId, post.orgId, tagName(reason), refs);
+type Started = { post: PostForHold & { stale: NonNullable<PostForHold['stale']> }; tagId: string | null; holdId: number; writeId: number };
+
+async function holdChunk(
+  deps: HoldDeps,
+  grantId: number,
+  userId: number,
+  chunk: Started['post'][],
+  trigger: Trigger,
+): Promise<HoldOutcome[]> {
+  const { db } = deps;
+  const outcomes: HoldOutcome[] = [];
+  const reads = await readPosts(deps.gateway, grantId, chunk.map((p) => p.id), 'hold read');
+  const ready: { post: Started['post']; read: ReadPost }[] = [];
+  chunk.forEach((post, i) => {
+    const read = reads[i];
+    if (!read) outcomes.push({ postId: post.id, kind: 'skipped', why: 'not found' });
+    else if (changedSince(read, post)) {
+      logActivity(db, userId, 'hold_skipped', 'Not held: changed in Buffer since the last sync', { postId: post.id }, deps.now());
+      outcomes.push({ postId: post.id, kind: 'skipped', why: 'changed' });
+    } else ready.push({ post, read });
+  });
+  if (ready.length === 0) return outcomes;
+
+  const tags = new Map<string, string | null>();
+  for (const name of new Set(ready.map(({ post }) => heldTagName(post.stale.reason)))) {
+    tags.set(name, await ensureTag(deps, grantId, userId, chunk[0]!.orgId, name, { orgId: chunk[0]!.orgId }));
+  }
+
+  const start = (post: Started['post'], read: ReadPost, hold: number | null) => {
+    const tagId = tags.get(heldTagName(post.stale.reason))!;
+    const input = holdEdit(read, tagId);
     const newHold: NewHold = {
-      postId,
+      postId: post.id,
       orgId: post.orgId,
       channelId: post.channelId,
       originalDueAt: read.dueAt,
       originalShareMode: read.shareMode,
       tagIdsBefore: read.tagIds,
-      reason,
-      causingTier: tier,
-      evidenceId,
+      reason: post.stale.reason,
+      causingTier: post.stale.tier,
+      evidenceId: post.stale.evidenceId,
       tagless: tagId === null,
     };
-    const input = holdEdit(read, tagId);
-    const { holdId, writeId } = startWrite(db, userId, newHold, 'hold', input, deps.now());
-    const holdRefs = { postId, holdId };
+    const ids = startWrite(db, userId, hold ?? newHold, 'hold', input, deps.now());
+    return { started: { post, tagId, ...ids } satisfies Started, input };
+  };
 
-    const sent = await send(deps, grantId, input, 'hold');
-    if (sent.ok === 'unknown') {
-      logActivity(db, userId, 'hold_uncertain', "Buffer didn't confirm the hold; Lastcall will check again", holdRefs, deps.now());
-      return { kind: 'uncertain', holdId };
-    }
-    if (!sent.ok) {
-      finishWrite(db, userId, writeId, `failed: ${sent.message}`, 'failed', sent.message, deps.now());
-      logActivity(db, userId, 'hold_failed', `Hold failed: ${sent.message}`, holdRefs, deps.now());
-      return { kind: 'failed', holdId, message: sent.message };
-    }
-    finishWrite(db, userId, writeId, 'ok', 'held', null, deps.now());
-    logActivity(db, userId, 'hold', `Held: ${reason}`, holdRefs, deps.now());
-    return { kind: 'held', holdId, tagless: tagId === null };
+  const first = ready.map(({ post, read }) => start(post, read, null));
+  const sent = await sendAll(deps, grantId, first.map((f) => f.input), 'hold');
+  const retry: { started: Started; message: string }[] = [];
+  first.forEach(({ started }, i) => {
+    const result = sent[i]!;
+    if (result.ok === false) retry.push({ started, message: result.message });
+    else outcomes.push(settle(deps, userId, started, result, trigger));
   });
+  if (retry.length === 0) return outcomes;
+
+  // Partial batch failure (§11): each failed alias gets one re-read and one more try, if the post is unchanged.
+  let rereads: (ReadPost | null)[] | undefined;
+  try {
+    rereads = await readPosts(deps.gateway, grantId, retry.map((r) => r.started.post.id), 'hold retry read');
+  } catch (err) {
+    if (!(err instanceof BufferError || err instanceof RateLimitedError)) throw err;
+  }
+  const again: { started: Started; input: EditPostInput }[] = [];
+  retry.forEach(({ started, message }, i) => {
+    const read = rereads?.[i];
+    finishWrite(db, userId, started.writeId, `failed: ${message}`, 'failed', message, deps.now());
+    if (read && !changedSince(read, started.post)) {
+      const next = start(started.post, read, started.holdId);
+      again.push(next);
+    } else outcomes.push(settle(deps, userId, started, { ok: false, message }, trigger, true));
+  });
+  if (again.length === 0) return outcomes;
+  const resent = await sendAll(deps, grantId, again.map((a) => a.input), 'hold retry');
+  again.forEach(({ started }, i) => outcomes.push(settle(deps, userId, started, resent[i]!, trigger)));
+  return outcomes;
+}
+
+/** Records one alias's final result on its hold and WAL row, logs it, and returns the outcome. */
+function settle(deps: HoldDeps, userId: number, started: Started, result: Sent, trigger: Trigger, finished = false): HoldOutcome {
+  const { db } = deps;
+  const { post, holdId, writeId, tagId } = started;
+  const refs = { postId: post.id, holdId, trigger };
+  if (result.ok === 'unknown') {
+    logActivity(db, userId, 'hold_uncertain', "Buffer didn't confirm the hold; Lastcall will check again", refs, deps.now());
+    return { postId: post.id, kind: 'uncertain', holdId };
+  }
+  if (!result.ok) {
+    if (!finished) finishWrite(db, userId, writeId, `failed: ${result.message}`, 'failed', result.message, deps.now());
+    logActivity(db, userId, 'hold_failed', `Hold failed: ${result.message}`, refs, deps.now());
+    return { postId: post.id, kind: 'failed', holdId, message: result.message };
+  }
+  finishWrite(db, userId, writeId, 'ok', 'held', null, deps.now());
+  logActivity(db, userId, 'hold', `Held: ${post.stale.reason}`, refs, deps.now());
+  return { postId: post.id, kind: 'held', holdId, tagless: tagId === null };
 }
 
 /** The cached held tag, else a new one. Null (a tagless hold) when Buffer refuses or fails to create it. */
@@ -168,7 +259,7 @@ async function ensureTag(
 function stillHeld(db: Database, userId: number, hold: Hold, read: ReadPost | null): boolean {
   if (!read || read.status !== 'draft') return false;
   if (hold.tagless) return true;
-  const tagId = heldTagFor(db, userId, hold.orgId, tagName(hold.reason));
+  const tagId = heldTagFor(db, userId, hold.orgId, heldTagName(hold.reason));
   return tagId !== undefined && read.tagIds.includes(tagId);
 }
 
@@ -200,7 +291,7 @@ export function restore(deps: HoldDeps, userId: number, holdId: number): Promise
     if (Date.parse(found.originalDueAt) < deps.now().getTime() + MIN_RESTORE_LEAD_MS) return { kind: 'too_soon' };
 
     // The tags as the user has them now, minus the held tag: a tag added to the held draft stays (invariant 4).
-    const heldTagId = found.tagless ? undefined : heldTagFor(db, userId, found.orgId, tagName(found.reason));
+    const heldTagId = found.tagless ? undefined : heldTagFor(db, userId, found.orgId, heldTagName(found.reason));
     const input = restoreEdit(read, read.tagIds.filter((id) => id !== heldTagId), found.originalDueAt);
     const { writeId } = startWrite(db, userId, holdId, 'restore', input, deps.now());
 

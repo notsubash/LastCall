@@ -1,6 +1,6 @@
 /** What a checker found. Checkers return evidence; only the verdict engine decides (ADR-0004). */
 type Says = 'available' | 'unavailable' | 'gone' | 'moved' | 'none';
-type Reason =
+export type Reason =
   | 'sold out'
   | 'job closed'
   | 'event cancelled'

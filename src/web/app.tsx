@@ -156,10 +156,10 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post('/posts/:id/hold', (c) =>
     act(c, async (userId) => {
-      const outcome = await hold(holdDeps, userId, c.req.param('id'));
-      if (outcome.kind === 'held') return 'held';
-      if (outcome.kind !== 'skipped') return 'failed';
-      return outcome.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome.why];
+      const [outcome] = await hold(holdDeps, userId, [c.req.param('id')], 'manual');
+      if (outcome!.kind === 'held') return 'held';
+      if (outcome!.kind !== 'skipped') return 'failed';
+      return outcome!.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome!.why];
     }),
   );
 

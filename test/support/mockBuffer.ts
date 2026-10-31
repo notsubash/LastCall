@@ -168,7 +168,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     tags: [],
   };
   const requests: MockRequest[] = [];
-  const failures = new Map<string, Failure>();
+  const failures = new Map<string, Failure[]>();
   const applyThenFail = new Set<string>();
   const queuedErrors = new Map<string, GqlError>();
   let hook: ((operation: string, variables: Vars) => void) | undefined;
@@ -189,11 +189,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     const errors: GqlError[] = [];
     const ctx: Ctx = {
       notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
-      failure: (alias) => {
-        const failure = failures.get(alias);
-        failures.delete(alias);
-        return failure;
-      },
+      failure: (alias) => failures.get(alias)?.shift(),
       queuedError: (alias) => {
         const error = queuedErrors.get(alias);
         if (!error) return false;
@@ -207,8 +203,9 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     return json(errors.length > 0 ? { data, errors } : { data }, 200);
   }) as typeof fetch;
 
+  /** Queues a failure: each call fails one more answer for that alias. */
   const failNext = (alias: string, typename: string, message: string) =>
-    failures.set(alias, { __typename: typename, message });
+    failures.set(alias, [...(failures.get(alias) ?? []), { __typename: typename, message }]);
 
   const onRequest = (fn: (operation: string, variables: Vars) => void) => (hook = fn);
   const failAfterApply = (operation: string) => applyThenFail.add(operation);

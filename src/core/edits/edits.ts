@@ -1,3 +1,5 @@
+import type { Reason } from '../evidence';
+
 /** A post as re-read from Buffer immediately before a write. `text` is exactly what Buffer sent. */
 export type ReadPost = { id: string; status: string; dueAt: string; text: string; shareMode: string; tagIds: string[] };
 
@@ -24,3 +26,18 @@ export function holdEdit(post: ReadPost, heldTagId: string | null): EditPostInpu
 export function restoreEdit(post: ReadPost, tagIdsBefore: string[], dueAt: string): EditPostInput {
   return { id: post.id, text: post.text, saveToDraft: false, mode: 'customScheduled', dueAt, tagIds: tagIdsBefore };
 }
+
+/** Tag names, exactly as spec FR-F2 lists them. Two reasons share a tag; the hold row keeps the true reason. */
+export const HELD_TAG: Record<Reason | 'frozen', string> = {
+  'sold out': 'held: sold out',
+  'event sold out': 'held: sold out',
+  'job closed': 'held: job closed',
+  'event cancelled': 'held: event cancelled',
+  'page gone': 'held: page gone',
+  'page moved': 'held: page gone',
+  'video removed': 'held: video removed',
+  frozen: 'held: frozen',
+};
+
+/** The held tag for a hold's stored reason. */
+export const heldTagName = (reason: string): string => HELD_TAG[reason as keyof typeof HELD_TAG] ?? `held: ${reason}`;

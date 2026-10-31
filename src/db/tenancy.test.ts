@@ -83,7 +83,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (A)`), post('p2', `Only A's post ${SHOP_URL}`)];
     await syncUser(deps, aId, 'scheduled');
     seedStale();
-    expect(await hold(deps, aId, 'p2')).toMatchObject({ kind: 'held' });
+    expect((await hold(deps, aId, ['p2'], 'manual'))[0]).toMatchObject({ kind: 'held' });
 
     buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (B)`)];
     await syncUser(deps, bId, 'scheduled');
@@ -160,7 +160,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     const aPostBefore = postRow(aId, 'p1');
     const editsBefore = buffer.requests.filter((r) => r.operation === 'EditPosts').length;
 
-    expect(await hold(deps, bId, 'p1')).toMatchObject({ kind: 'held' });
+    expect((await hold(deps, bId, ['p1'], 'manual'))[0]).toMatchObject({ kind: 'held' });
 
     expect(buffer.requests.filter((r) => r.operation === 'EditPosts')).toHaveLength(editsBefore + 1);
     expect(liveHold(db, bId, 'p1')?.state).toBe('held');
@@ -178,7 +178,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     await syncBoth();
     const before = ledger();
 
-    expect(await hold(deps, bId, 'p2')).toEqual({ kind: 'skipped', why: 'not found' });
+    expect((await hold(deps, bId, ['p2'], 'manual'))[0]).toEqual({ postId: 'p2', kind: 'skipped', why: 'not found' });
 
     expect(ledger()).toBe(before);
   });

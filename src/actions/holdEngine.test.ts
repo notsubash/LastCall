@@ -9,7 +9,10 @@ import { createTokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { syncUser } from '../sync/sync';
-import { hold, reconcile, restore, type HoldDeps } from './holdEngine';
+import { hold as holdPosts, reconcile, restore, type HoldDeps } from './holdEngine';
+
+/** One post through the batch API: most tests here are about a single post. */
+const hold = async (deps: HoldDeps, userId: number, postId: string) => (await holdPosts(deps, userId, [postId], 'manual'))[0]!;
 
 const tokenKey = Buffer.alloc(32, 9);
 const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
@@ -221,7 +224,7 @@ describe('hold engine', () => {
 
         const outcome = await hold(deps, userId, 'post_1');
 
-        expect(outcome).toEqual({ kind: 'skipped', why: 'changed' });
+        expect(outcome).toEqual({ postId: 'post_1', kind: 'skipped', why: 'changed' });
         expect(operations()).toEqual(['ReadPosts']);
         expect(db.prepare('SELECT count(*) AS n FROM holds').get()).toEqual({ n: 0 });
         expect(writes()).toEqual([]);
@@ -233,19 +236,19 @@ describe('hold engine', () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', verdict);
 
-      expect(await hold(deps, userId, 'post_1')).toEqual({ kind: 'skipped', why: 'not stale' });
+      expect(await hold(deps, userId, 'post_1')).toEqual({ postId: 'post_1', kind: 'skipped', why: 'not stale' });
       expect(ledger()).toBe(0);
     });
 
     it('skips a post that is already held with 0 requests', async () => {
       await heldPost();
 
-      expect(await hold(deps, userId, 'post_1')).toEqual({ kind: 'skipped', why: 'already held' });
+      expect(await hold(deps, userId, 'post_1')).toEqual({ postId: 'post_1', kind: 'skipped', why: 'already held' });
       expect(ledger()).toBe(0);
     });
 
     it('skips an unknown post with 0 requests', async () => {
-      expect(await hold(deps, userId, 'post_nope')).toEqual({ kind: 'skipped', why: 'not found' });
+      expect(await hold(deps, userId, 'post_nope')).toEqual({ postId: 'post_nope', kind: 'skipped', why: 'not found' });
       expect(ledger()).toBe(0);
     });
 
@@ -278,6 +281,7 @@ describe('hold engine', () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
       buffer.failNext('e0', 'InvalidInputError', 'Post must have either text or media');
+      buffer.failNext('e0', 'InvalidInputError', 'Post must have either text or media');
 
       const outcome = await hold(deps, userId, 'post_1');
 
@@ -292,12 +296,180 @@ describe('hold engine', () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
       buffer.failNext('e0', 'InvalidInputError', 'x'.repeat(500));
+      buffer.failNext('e0', 'InvalidInputError', 'x'.repeat(500));
 
       const outcome = await hold(deps, userId, 'post_1');
 
       if (outcome.kind !== 'failed') throw new Error('not failed');
       expect(holdRow(outcome.holdId).last_error).toBe('x'.repeat(200));
       expect(messages().find((m) => m.startsWith('Hold failed'))).toBe(`Hold failed: ${'x'.repeat(200)}`);
+    });
+
+    describe('batches (P3-01, P3-06)', () => {
+      const staleSync = async (...ids: string[]) => {
+        await syncPosts(...ids.map((id) => post(id)));
+        for (const id of ids) seedVerdict(id, 'stale');
+      };
+      const aliasCount = (r: { variables: Record<string, unknown> }) => Object.keys(r.variables).length;
+      const shape = () => buffer.requests.map((r) => [r.operation, r.operation === 'CreateTag' ? 1 : aliasCount(r)]);
+
+      it('P3-01 one read, one tag, one edit document for 3 posts, hold rows first', async () => {
+        await staleSync('post_1', 'post_2', 'post_3');
+        let holdsAtEdit: unknown[] = [];
+        buffer.onRequest((operation) => {
+          if (operation === 'EditPosts') holdsAtEdit = db.prepare('SELECT post_id, state FROM holds ORDER BY id').all();
+        });
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'auto');
+
+        expect(outcomes.map((o) => [o.postId, o.kind])).toEqual([
+          ['post_1', 'held'],
+          ['post_2', 'held'],
+          ['post_3', 'held'],
+        ]);
+        expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'EditPosts']);
+        expect(Object.keys(edits()[0]!.variables)).toEqual(['e0', 'e1', 'e2']);
+        expect(holdsAtEdit).toEqual(['post_1', 'post_2', 'post_3'].map((post_id) => ({ post_id, state: 'holding' })));
+        expect(ledger()).toBe(3);
+      });
+
+      it('P3-01 35 posts → two chunks of 30 and 5', async () => {
+        const ids = Array.from({ length: 35 }, (_, i) => `post_${i + 1}`);
+        await staleSync(...ids);
+
+        const outcomes = await holdPosts(deps, userId, ids, 'auto');
+
+        expect(outcomes.every((o) => o.kind === 'held')).toBe(true);
+        expect(shape()).toEqual([
+          ['ReadPosts', 30],
+          ['CreateTag', 1],
+          ['EditPosts', 30],
+          ['ReadPosts', 5],
+          ['EditPosts', 5],
+        ]);
+      });
+
+      it('P3-01 a post changed since the verdict is skipped, the others held', async () => {
+        await staleSync('post_1', 'post_2', 'post_3');
+        mockPost('post_2').text = 'edited in Buffer';
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'auto');
+
+        expect(outcomes.map((o) => o.kind)).toEqual(['held', 'skipped', 'held']);
+        expect(outcomes[1]).toMatchObject({ why: 'changed' });
+        expect(Object.keys(edits()[0]!.variables)).toHaveLength(2);
+      });
+
+      it('P3-06 re-running a hold on held posts makes 0 requests', async () => {
+        await staleSync('post_1', 'post_2');
+        await holdPosts(deps, userId, ['post_1', 'post_2'], 'auto');
+        const before = ledger();
+
+        const again = await holdPosts(deps, userId, ['post_1', 'post_2'], 'auto');
+
+        expect(again.map((o) => o.kind === 'skipped' && o.why)).toEqual(['already held', 'already held']);
+        expect(ledger()).toBe(before);
+      });
+
+      it('P3-06 1 of 3 aliases fails → re-read, retry once, the other 2 not re-sent', async () => {
+        await staleSync('post_1', 'post_2', 'post_3');
+        buffer.failNext('e1', 'InvalidInputError', 'nope');
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'auto');
+
+        expect(outcomes.map((o) => o.kind)).toEqual(['held', 'held', 'held']);
+        expect(shape()).toEqual([
+          ['ReadPosts', 3],
+          ['CreateTag', 1],
+          ['EditPosts', 3],
+          ['ReadPosts', 1],
+          ['EditPosts', 1],
+        ]);
+        expect(buffer.requests[3]!.variables).toEqual({ p0: 'post_2' });
+        expect((edits()[1]!.variables.e0 as { id: string }).id).toBe('post_2');
+      });
+
+      it('P3-06 a second failure is reported, and the others stay held', async () => {
+        await staleSync('post_1', 'post_2', 'post_3');
+        buffer.failNext('e1', 'InvalidInputError', 'nope');
+        let editCount = 0;
+        // The retry's only alias is e0: fail it when the retry arrives, not in the first batch.
+        buffer.onRequest((operation) => {
+          if (operation === 'EditPosts' && ++editCount === 2) buffer.failNext('e0', 'InvalidInputError', 'nope');
+        });
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'auto');
+
+        expect(outcomes.map((o) => o.kind)).toEqual(['held', 'failed', 'held']);
+        expect(editCount).toBe(2);
+        const failed = outcomes[1]!;
+        if (failed.kind !== 'failed') throw new Error('not failed');
+        expect(failed.message).toBe('nope');
+        expect(holdRow(failed.holdId)).toMatchObject({ state: 'failed', last_error: 'nope' });
+        expect(messages()).toContain('Hold failed: nope');
+        expect(mockPost('post_2').status).toBe('scheduled');
+      });
+
+      it("each alias resends its own post's text, even when Buffer answers aliases out of order", async () => {
+        await staleSync('post_1', 'post_2', 'post_3');
+        const real = buffer.fetch;
+        deps.gateway.fetch = (async (input, init) => {
+          const res = await real(input, init);
+          if (!String(init?.body).includes('query ReadPosts')) return res;
+          const body = (await res.json()) as { data: Record<string, unknown> };
+          const reversed = Object.fromEntries(Object.entries(body.data).reverse());
+          return new Response(JSON.stringify({ ...body, data: reversed }), { status: 200 });
+        }) as typeof fetch;
+
+        await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'auto');
+
+        for (const input of Object.values(edits()[0]!.variables) as Record<string, unknown>[]) {
+          expect(Object.keys(input).sort()).toEqual(['id', 'saveToDraft', 'tagIds', 'text']);
+          expect(input.text).toBe(mockPost(String(input.id)).text);
+        }
+      });
+
+      it('two organizations → one read and one edit document each, each with its own tag', async () => {
+        const ORG_2 = 'org_fake_0002';
+        const channel2 = { ...channel, id: 'chan_fake_0002', orgId: ORG_2 };
+        buffer.state.organizations.push({ id: ORG_2, name: 'Fake Org Two' });
+        buffer.state.channels.push(channel2);
+        saveOrganizations(db, userId, buffer.state.organizations, clock);
+        upsertChannels(db, userId, ORG_2, [channel2], clock);
+        await syncPosts(post('post_1'), post('post_2', { orgId: ORG_2, channelId: channel2.id }));
+        seedVerdict('post_1', 'stale');
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2'], 'auto');
+
+        expect(outcomes.map((o) => o.kind)).toEqual(['held', 'held']);
+        expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'EditPosts', 'ReadPosts', 'CreateTag', 'EditPosts']);
+        const tagOrgs = buffer.requests.filter((r) => r.operation === 'CreateTag').map((r) => r.variables.org);
+        expect(tagOrgs).toEqual([ORG, ORG_2]);
+        expect(mockPost('post_1').tags.at(-1)!.id).not.toBe(mockPost('post_2').tags.at(-1)!.id);
+      });
+
+      it('P3-11 a createTag failure still holds every post, tagless', async () => {
+        await staleSync('post_1', 'post_2');
+        buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+
+        const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2'], 'auto');
+
+        expect(outcomes).toMatchObject([
+          { kind: 'held', tagless: true },
+          { kind: 'held', tagless: true },
+        ]);
+        for (const input of Object.values(edits()[0]!.variables) as { tagIds: string[] }[]) expect(input.tagIds).toEqual([USER_TAG.id]);
+      });
+
+      it('event sold out is held under the held: sold out tag', async () => {
+        await syncPosts(post('post_1'));
+        seedVerdict('post_1', 'stale', 'event sold out');
+
+        await holdPosts(deps, userId, ['post_1'], 'auto');
+
+        expect(mockPost('post_1').tags.map((t) => t.name)).toEqual(['promo', 'held: sold out']);
+        expect(db.prepare("SELECT reason FROM holds WHERE post_id = 'post_1'").get()).toEqual({ reason: 'event sold out' });
+      });
     });
 
     it('records a write refused with 401 as failed, since Buffer did not apply it', async () => {
