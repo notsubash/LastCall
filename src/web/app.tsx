@@ -15,10 +15,11 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
-import { nextCheckAt } from '../db/checks';
+import { makeShopLinksDue, nextCheckAt } from '../db/checks';
 import { getHold } from '../db/holds';
 import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
+import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { syncUser } from '../sync/sync';
@@ -83,7 +84,11 @@ function sameString(a: string, b: string): boolean {
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   // The demo shop answers on its own host, and only there; nothing else is served on it.
-  const shop = createShopApp({ db: deps.db, now: deps.now });
+  const shop = createShopApp({
+    db: deps.db,
+    now: deps.now,
+    onDemoChange: (id) => makeShopLinksDue(deps.db, deps.config.shopHost, TOGGLES[id]!.path, deps.now()),
+  });
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);

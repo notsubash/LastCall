@@ -309,3 +309,115 @@ describe('host dispatch', () => {
     expect((await get('shop.example.com', '/health')).status).toBe(404);
   });
 });
+
+describe('public toggles', () => {
+  let db: Database;
+  let changed: string[];
+  let shop: ReturnType<typeof createShopApp>;
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    changed = [];
+    shop = createShopApp({ db, now, onDemoChange: (id) => changed.push(id) });
+  });
+
+  const toggle = (id: string, state: string, ip = '198.51.100.7') =>
+    shop.request(`/demo/toggle/${id}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-forwarded-for': `10.0.0.1, ${ip}` },
+      body: new URLSearchParams({ state }).toString(),
+    });
+  const userRows = () =>
+    ['posts', 'holds', 'rules', 'notifications'].map((t) => (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
+
+  it.each([
+    { path: '/products/lastcall-tee', id: 'lastcall-tee', others: ['sold_out'] },
+    { path: '/events/harbour-gig', id: 'harbour-gig', others: ['sold_out', 'cancelled'] },
+    { path: '/jobs/barista', id: 'barista', others: ['closed'] },
+    { path: '/products/tidewater-cap', id: 'tidewater-cap', others: ['deleted'] },
+  ])('$path shows a toggle form for every other state', async ({ path, id, others }) => {
+    const html = await (await shop.request(path)).text();
+
+    expect(html).toContain(`action="/demo/toggle/${id}"`);
+    for (const state of others) expect(html).toContain(`name="state" value="${state}"`);
+  });
+
+  it('a static page has no toggle', async () => {
+    expect(await (await shop.request('/products/sold-out-tee')).text()).not.toContain('/demo/toggle/');
+  });
+
+  it('a toggle → 303 back to the page, which shows the new state, and the change is published', async () => {
+    const res = await toggle('lastcall-tee', 'sold_out');
+
+    expect(res.status).toBe(303);
+    expect(res.headers.get('location')).toBe('/products/lastcall-tee');
+    expect(await (await shop.request('/products/lastcall-tee')).text()).toContain('Sold out');
+    expect(changed).toEqual(['lastcall-tee']);
+  });
+
+  it('a deleted cap answers 404 with a form to restore it', async () => {
+    await toggle('tidewater-cap', 'deleted');
+
+    const res = await shop.request('/products/tidewater-cap');
+    expect(res.status).toBe(404);
+    const html = await res.text();
+    expect(html).toContain('name="state" value="live"');
+    expect(html).toContain('This is a demo shop for Lastcall.');
+  });
+
+  it('toggling to the current state publishes nothing', async () => {
+    await toggle('lastcall-tee', 'in_stock');
+    expect(changed).toEqual([]);
+  });
+
+  it.each([
+    { id: 'lastcall-tee', state: 'cancelled' },
+    { id: 'sold-out-tee', state: 'in_stock' },
+    { id: 'no-such-item', state: 'in_stock' },
+  ])('$id → $state → 400, nothing changes', async ({ id, state }) => {
+    const before = db.prepare('SELECT * FROM demo_items ORDER BY id').all();
+    expect((await toggle(id, state)).status).toBe(400);
+    expect(db.prepare('SELECT * FROM demo_items ORDER BY id').all()).toEqual(before);
+    expect(changed).toEqual([]);
+  });
+
+  it('the 11th toggle in a minute from one IP (the last X-Forwarded-For entry) → 429; another IP is fine', async () => {
+    for (let i = 0; i < 10; i++) expect((await toggle('lastcall-tee', i % 2 ? 'in_stock' : 'sold_out')).status).toBe(303);
+
+    const refused = await toggle('lastcall-tee', 'sold_out');
+    expect(refused.status).toBe(429);
+    expect(await refused.text()).toContain('Try again in a minute');
+    expect((await toggle('lastcall-tee', 'sold_out', '198.51.100.8')).status).toBe(303);
+  });
+
+  it('a toggle writes no posts, holds, rules or notifications', async () => {
+    const before = userRows();
+    await toggle('barista', 'closed');
+    expect(userRows()).toEqual(before);
+  });
+});
+
+describe('a toggle through the app', () => {
+  it("makes that item's shop links due now, and no other link", async () => {
+    const db = openDb(':memory:');
+    const later = '2026-11-01T00:00:00.000Z';
+    for (const url of ['https://shop.example.com/products/lastcall-tee', 'https://shop.example.com/jobs/barista']) {
+      db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'page', ?)").run(url, url, later);
+    }
+    const config = { appBaseUrl: 'https://lastcall.example.com', shopHost: 'shop.example.com' } as Config;
+    const app = createApp({ config, db, now } as AppDeps);
+
+    const res = await app.request('http://shop.example.com/demo/toggle/lastcall-tee', {
+      method: 'POST',
+      headers: { host: 'shop.example.com', 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'state=sold_out',
+    });
+
+    expect(res.status).toBe(303);
+    const due = db.prepare('SELECT match_key, next_check_at FROM links ORDER BY match_key').all();
+    expect(due).toEqual([
+      { match_key: 'https://shop.example.com/jobs/barista', next_check_at: later },
+      { match_key: 'https://shop.example.com/products/lastcall-tee', next_check_at: now().toISOString() },
+    ]);
+  });
+});

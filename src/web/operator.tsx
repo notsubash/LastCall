@@ -4,15 +4,11 @@ import type { AppDeps } from './app';
 import { Layout } from './pages';
 import { csrfToken, readSession, verifyCsrf } from './session';
 
-// Hidden operator controls (W1.7): the demo item toggle and "Check now", plus refresh counts (TS-9). Anyone but the
-// operator gets a 404.
+// Hidden operator controls (W1.7): "Check now" and refresh counts (TS-9). The demo toggles are public (FR-I1).
+// Anyone but the operator gets a 404.
 
 /** TS-9: more than this many refreshes in a UTC day is flagged (expected about 24). */
 const REFRESH_ALERT_OVER = 30;
-
-type DemoState = 'in_stock' | 'sold_out';
-type DemoItem = { id: string; kind: string; state: DemoState };
-const STATE_LABEL: Record<DemoState, string> = { in_stock: 'In stock', sold_out: 'Sold out' };
 
 export function createOperatorApp(deps: AppDeps): Hono {
   const operator = new Hono();
@@ -39,27 +35,12 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const session = await operatorSession(c);
     if (!session) return c.notFound();
     const csrf = csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch);
-    const items = deps.db.prepare("SELECT id, kind, state FROM demo_items WHERE id = 'lastcall-tee'").all() as DemoItem[];
     // TS-9: a count from an earlier UTC day is not today's.
     const refreshes = deps.db
       .prepare("SELECT id, CASE WHEN refreshes_day = ? THEN refreshes_today ELSE 0 END AS today FROM grants WHERE user_id IS NOT NULL ORDER BY id")
       .all(deps.now().toISOString().slice(0, 10)) as { id: number; today: number }[];
     return c.html(
       <Layout title="Operator · Lastcall">
-        <h2>Demo shop</h2>
-        {items.map((item) => {
-          const next: DemoState = item.state === 'in_stock' ? 'sold_out' : 'in_stock';
-          return (
-            <form method="post" action={`/operator/demo/${item.id}`}>
-              <p>
-                {item.id} ({item.kind}): <strong>{STATE_LABEL[item.state]}</strong>
-              </p>
-              <input type="hidden" name="csrf" value={csrf} />
-              <input type="hidden" name="state" value={next} />
-              <button type="submit">Mark {STATE_LABEL[next].toLowerCase()}</button>
-            </form>
-          );
-        })}
         <h2>Refreshes today</h2>
         <ul>
           {refreshes.map((g) => (
@@ -77,33 +58,6 @@ export function createOperatorApp(deps: AppDeps): Hono {
     );
   });
 
-  operator.post('/demo/:id', async (c) => {
-    const form = await operatorForm(c);
-    if (form instanceof Response) return form;
-    const state = form.state;
-    if (state !== 'in_stock' && state !== 'sold_out') return c.text('Bad state', 400);
-
-    const { db, config } = deps;
-    const now = deps.now().toISOString();
-    const updated = db.transaction(() => {
-      const result = db
-        .prepare("UPDATE demo_items SET state = ?, updated_at = ? WHERE id = ? AND kind = 'product'")
-        .run(state, now, c.req.param('id'));
-      if (result.changes === 0) return false;
-      // Links to the demo shop are due at once, so the next tick sees the change.
-      const due = db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?');
-      const links = db.prepare('SELECT match_key, display_url FROM links').all() as {
-        match_key: string;
-        display_url: string;
-      }[];
-      for (const link of links) {
-        if (hostOf(link.display_url) === config.shopHost) due.run(now, link.match_key);
-      }
-      return true;
-    })();
-    return updated ? c.redirect('/operator', 303) : c.notFound();
-  });
-
   operator.post('/check-now', async (c) => {
     const form = await operatorForm(c);
     if (form instanceof Response) return form;
@@ -114,12 +68,4 @@ export function createOperatorApp(deps: AppDeps): Hono {
   });
 
   return operator;
-}
-
-function hostOf(url: string): string | undefined {
-  try {
-    return new URL(url).host; // URL lowercases the host
-  } catch {
-    return undefined;
-  }
 }

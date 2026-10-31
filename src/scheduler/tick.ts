@@ -8,6 +8,8 @@ export type SchedulerDeps = SyncDeps & {
   autoActions?: () => Promise<void>;
   reconcile?: () => Promise<void>;
   sendEmails?: () => Promise<void>;
+  /** Hourly: the demo shop back to its default state (L18). */
+  resetDemo?: () => void;
 };
 
 const MINUTE_MS = 60_000;
@@ -47,7 +49,7 @@ export function currentBudget(db: Database, now: Date): ReturnType<typeof budget
   return budgetState({ ledger, header, users });
 }
 
-/** One scheduler pass: due scheduled syncs, link checks, automatic actions, reconcile, emails, then hourly housekeeping. */
+/** One scheduler pass: due scheduled syncs, link checks, automatic actions, reconcile, emails, then hourly housekeeping (with the demo reset). */
 export async function tick(deps: SchedulerDeps): Promise<void> {
   const { db } = deps;
   // The last attempt, not the last success, sets the next due time, so a failing sync is not retried every tick.
@@ -83,6 +85,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   if (last === undefined || now.getTime() - last >= HOUR_MS) {
     housekept.set(db, now.getTime());
     pruneActivity(db, new Date(now.getTime() - ACTIVITY_RETENTION_MS));
+    deps.resetDemo?.();
     db.prepare('DELETE FROM grants WHERE user_id IS NULL AND created_at < ?').run(
       new Date(now.getTime() - ORPHAN_GRANT_MS).toISOString(),
     );

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from './db';
-import { evidenceForPost, latestVerdict, nextCheckAt, saveCheck } from './checks';
+import { evidenceForPost, latestVerdict, makeShopLinksDue, nextCheckAt, saveCheck } from './checks';
 
 const NOW = new Date('2026-10-30T12:00:00.000Z');
 
@@ -100,5 +100,35 @@ describe('verdict storage', () => {
       expect(nextCheckAt(db, 1)).toEqual(new Date('2026-10-30T12:15:00.000Z'));
       expect(nextCheckAt(db, 2)).toBeUndefined();
     });
+  });
+});
+
+describe('makeShopLinksDue', () => {
+  let db: Database;
+  const LATER = '2026-10-31T00:00:00.000Z';
+  const due = (key: string) => (db.prepare('SELECT next_check_at AS t FROM links WHERE match_key = ?').get(key) as { t: string }).t;
+  beforeEach(() => {
+    db = openDb(':memory:');
+    for (const url of [
+      'https://shop.test/products/lastcall-tee',
+      'https://shop.test/products/lastcall-tee?variant=1',
+      'https://shop.test/products/lastcall-tee-two',
+      'https://www.shop.test/products/lastcall-tee/',
+      'https://other.test/products/lastcall-tee',
+    ]) {
+      db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify-feed', ?)").run(url, url, LATER);
+    }
+  });
+  afterEach(() => db.close());
+
+  it("makes due now only the shop host's links to that page, variants and www. included", () => {
+    expect(makeShopLinksDue(db, 'shop.test', '/products/lastcall-tee', NOW).sort()).toEqual([
+      'https://shop.test/products/lastcall-tee',
+      'https://shop.test/products/lastcall-tee?variant=1',
+      'https://www.shop.test/products/lastcall-tee/',
+    ]);
+    expect(due('https://shop.test/products/lastcall-tee?variant=1')).toBe(NOW.toISOString());
+    expect(due('https://shop.test/products/lastcall-tee-two')).toBe(LATER);
+    expect(due('https://other.test/products/lastcall-tee')).toBe(LATER);
   });
 });
