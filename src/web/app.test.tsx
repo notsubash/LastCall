@@ -692,6 +692,92 @@ describe('timeline, hold and restore', () => {
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
   });
 
+  describe('email action links and ignore (P3-16)', () => {
+    const anonymous = (path: string) => app.request(`${BASE}${path}`);
+
+    it('P3-16 email link while signed out shows sign-in, not a form', async () => {
+      const html = await (await anonymous('/confirm?action=hold&post=post_stale')).text();
+      expect(html).toContain('href="/auth/login"');
+      expect(html).not.toContain('<form');
+    });
+
+    it('P3-16 email link while signed in shows a POST form with CSRF, and changes nothing', async () => {
+      await home();
+      const before = ledger();
+
+      const hold = await (await home('/confirm?action=hold&post=post_stale')).text();
+      const ignore = await (await home(`/confirm?action=ignore&post=post_stale&link=${encodeURIComponent(matchKey(SHOP_URL))}`)).text();
+
+      expect(hold).toMatch(/<form method="post" action="\/posts\/post_stale\/hold">/);
+      expect(hold).toContain(`name="csrf" value="${csrf()}"`);
+      expect(hold).toContain('Last few tees left');
+      expect(ignore).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
+      expect(ignore).toContain(`name="matchKey" value="${matchKey(SHOP_URL)}"`);
+      expect(ledger()).toBe(before);
+      expect(count(db, 'holds')).toBe(0);
+    });
+
+    it('P3-16 the restore link confirms with a POST to the hold', async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+      const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
+
+      const html = await (await home(`/confirm?action=restore&hold=${holdId}`)).text();
+
+      expect(html).toMatch(new RegExp(`<form method="post" action="/holds/${holdId}/restore">`));
+    });
+
+    it("an unknown action, post, link or another user's hold on /confirm → 404", async () => {
+      await home();
+      expect((await home('/confirm?action=publish&post=post_stale')).status).toBe(404);
+      expect((await home('/confirm?action=hold&post=nope')).status).toBe(404);
+      expect((await home('/confirm?action=restore&hold=999')).status).toBe(404);
+      expect((await home('/confirm?action=ignore&post=post_stale&link=https%3A%2F%2Fnope.example')).status).toBe(404);
+    });
+
+    it('P3-16 ignore removes the link from the post verdict and logs it, with 0 requests', async () => {
+      await home();
+      seedStale();
+      const before = ledger();
+
+      const res = await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?notice=ignored');
+      const page = await (await home('/?notice=ignored')).text();
+      expect(page).toContain('Ignored that link.');
+      expect(page).not.toContain('>Stale: sold out<');
+      expect(page).toContain('>Ignored<');
+      expect(ledger()).toBe(before);
+      expect(db.prepare("SELECT message FROM activity_log WHERE kind = 'link_ignored'").get()).toEqual({ message: 'Ignored a link: shop.example.com' });
+    });
+
+    it('P3-16 the drawer offers Ignore for each link it still counts', async () => {
+      await home();
+      seedStale();
+      const page = await (await home()).text();
+      expect(page).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
+    });
+
+    it('ignore without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      expect((await submit('/posts/post_stale/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
+    it('P3-11 a tagless hold says so on the timeline', async () => {
+      await home();
+      seedStale();
+      buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+
+      const page = await (await home()).text();
+
+      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|')t let Lastcall add one\./);
+    });
+  });
+
   it('Restore when the original time has passed and the channel has no slot → cant_restore, 0 edits', async () => {
     await home();
     seedStale();

@@ -46,7 +46,7 @@ describe('groupByDay', () => {
 });
 
 describe('badgeFor', () => {
-  const hold = (state: string) => ({ id: 1, state, reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z' });
+  const hold = (state: string) => ({ id: 1, state, reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z', tagless: false });
 
   it.each<{ name: string; over: Partial<TimelineRow>; badge: Badge }>([
     { name: 'no links', over: { hosts: [], linkVerdicts: [] }, badge: 'No link' },
@@ -70,7 +70,7 @@ describe('TimelinePage markup', () => {
     channelDisconnected: true,
     linkVerdicts: ['stale'],
     staleReason: 'sold out',
-    hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T14:30:00.000Z' },
+    hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T14:30:00.000Z', tagless: false },
   });
 
   const render = async (notice?: string) =>

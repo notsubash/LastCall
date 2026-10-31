@@ -65,6 +65,25 @@ export function channelForRestore(
   return { timeZone: row.timezone ?? 'UTC', schedule: row.posting_schedule ? (JSON.parse(row.posting_schedule) as ScheduleDay[]) : [] };
 }
 
+/** What a confirm page shows about the user's post, with its links' match keys. Undefined for another user's post. */
+export function postSummary(
+  db: Database,
+  userId: number,
+  postId: string,
+): { excerpt: string; channelName: string; matchKeys: string[] } | undefined {
+  const post = db
+    .prepare(
+      `SELECT p.text_excerpt, c.name FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
+       WHERE p.user_id = ? AND p.id = ?`,
+    )
+    .get(userId, postId) as { text_excerpt: string; name: string | null } | undefined;
+  if (!post) return undefined;
+  const keys = db.prepare('SELECT match_key FROM post_links WHERE user_id = ? AND post_id = ? ORDER BY match_key').all(userId, postId) as {
+    match_key: string;
+  }[];
+  return { excerpt: post.text_excerpt, channelName: post.name ?? 'Unknown channel', matchKeys: keys.map((k) => k.match_key) };
+}
+
 /** FR-F4 "Ignore this link": the link no longer counts toward the post's verdict. False for another user's post. */
 export function ignoreLink(db: Database, userId: number, postId: string, matchKey: string, now: Date): boolean {
   const changed = db
@@ -195,7 +214,7 @@ export type TimelineRow = {
   /** Each link with its latest verdict and cited evidence (the evidence drawer). */
   links?: LinkEvidence[];
   /** The post's latest hold, in any state. */
-  hold?: { id: number; state: string; reason: string; originalDueAt: string; lastError?: string };
+  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
@@ -224,7 +243,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
      WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
   );
   const latestHold = db.prepare(
-    'SELECT id, state, reason, original_due_at, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
+    'SELECT id, state, reason, original_due_at, tagless, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
 
   return posts.map((p) => {
@@ -247,10 +266,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as
-      | { id: number; state: string; reason: string; original_due_at: string; last_error: string | null }
+      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null }
       | undefined;
     if (hold) {
-      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at };
+      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1 };
       if (hold.last_error !== null) row.hold.lastError = hold.last_error;
     }
     return row;

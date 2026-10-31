@@ -43,6 +43,39 @@ export function Layout({ title, children }: { title: string; children?: Child })
   );
 }
 
+/**
+ * The page an email action link opens (FR-F4, W3.6): it changes nothing itself. The user confirms with a POST that
+ * carries the session's CSRF token.
+ */
+export function ConfirmPage(props: {
+  question: string;
+  excerpt: string;
+  channelName: string;
+  action: string;
+  fields: Record<string, string>;
+  csrf: string;
+  button: string;
+}) {
+  return (
+    <Layout title="Confirm · Lastcall">
+      <h2>{props.question}</h2>
+      <p>
+        {props.channelName}: {props.excerpt}
+      </p>
+      <form method="post" action={props.action}>
+        <input type="hidden" name="csrf" value={props.csrf} />
+        {Object.entries(props.fields).map(([name, value]) => (
+          <input type="hidden" name={name} value={value} />
+        ))}
+        <button type="submit">{props.button}</button>
+      </form>
+      <p>
+        <a href="/">Back to the timeline</a>
+      </p>
+    </Layout>
+  );
+}
+
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">

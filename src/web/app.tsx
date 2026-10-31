@@ -15,7 +15,8 @@ import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair }
 import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
 import { nextCheckAt } from '../db/checks';
-import { listTimeline, saveOrganizations } from '../db/queue';
+import { getHold } from '../db/holds';
+import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import type { FetchResult } from '../fetcher/fetcher';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
@@ -25,6 +26,7 @@ import {
   AboutCheckerPage,
   ActivityPage,
   BufferUnavailablePage,
+  ConfirmPage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
@@ -203,6 +205,45 @@ export function createApp(deps: AppDeps): Hono {
     })();
     return c.redirect('/settings?saved=1', 303);
   });
+
+  // Email action links land here. GET only shows a form; the POST to the action's own route does the work.
+  app.get('/confirm', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    const csrf = csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch);
+    const action = c.req.query('action');
+    if (action === 'restore') {
+      const found = getHold(deps.db, user.id, Number(c.req.query('hold')));
+      const post = found && postSummary(deps.db, user.id, found.postId);
+      if (!found || !post) return c.notFound();
+      return c.html(
+        <ConfirmPage question="Restore this post?" {...post} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
+      );
+    }
+    const postId = c.req.query('post') ?? '';
+    const post = postSummary(deps.db, user.id, postId);
+    if (!post) return c.notFound();
+    const path = `/posts/${encodeURIComponent(postId)}`;
+    if (action === 'hold') {
+      return c.html(<ConfirmPage question="Hold this post?" {...post} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
+    }
+    const link = c.req.query('link') ?? '';
+    if (action === 'ignore' && post.matchKeys.includes(link)) {
+      return c.html(
+        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
+      );
+    }
+    return c.notFound();
+  });
+
+  app.post('/posts/:id/ignore', (c) =>
+    act(c, async (userId) => {
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
+    }),
+  );
 
   app.route('/operator', createOperatorApp(deps));
 
