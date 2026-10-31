@@ -864,6 +864,45 @@ describe('timeline, hold and restore', () => {
       expect(count(db, 'holds')).toBe(0);
     });
 
+    it('a post held while the restore runs is still listed as left in Drafts', async () => {
+      await holdStale();
+      // An automatic hold that lands between the restore and the delete (deferred 3.29).
+      buffer.onRequest((operation) => {
+        if (operation !== 'EditPosts') return;
+        db.prepare(
+          `INSERT INTO holds (user_id, post_id, org_id, channel_id, reason, state, held_at, updated_at)
+           VALUES (?, 'post_plain', ?, ?, 'sold out', 'held', ?, ?)`,
+        ).run(userId, ORG, channel.id, clock.toISOString(), clock.toISOString());
+      });
+
+      const html = await (await submit('/account/delete', { csrf: csrf(), restoreFirst: '1' })).text();
+
+      expect(html).toContain('Thanks for coming');
+      expect(html).not.toContain('Last few tees left');
+    });
+
+    it('delete my data deletes the sample posts in Buffer first', async () => {
+      await home();
+      await submit('/samples', { csrf: csrf(), channelId: channel.id, item: 'lastcall-tee', autoHold: '1' });
+
+      const html = await (await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' })).text();
+
+      expect(buffer.state.posts.some((p) => p.text?.startsWith('Lastcall test post'))).toBe(false);
+      expect(html).not.toContain('sample post');
+      expect(count(db, 'users')).toBe(0);
+    });
+
+    it('if the samples could not be deleted, the page says they are still scheduled', async () => {
+      await home();
+      await submit('/samples', { csrf: csrf(), channelId: channel.id, item: 'lastcall-tee', autoHold: '1' });
+      buffer.rateLimitNext(120);
+
+      const html = await (await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' })).text();
+
+      expect(html).toContain('1 Lastcall sample post is still scheduled in Buffer');
+      expect(count(db, 'users')).toBe(0);
+    });
+
     it('delete without restoring leaves the held post in Drafts and says so', async () => {
       await holdStale();
 

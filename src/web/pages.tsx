@@ -115,10 +115,16 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
   );
 }
 
-export function DeletedPage({ leftInDrafts }: { leftInDrafts: HeldLine[] }) {
+export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: HeldLine[]; samplesLeft?: number }) {
   return (
     <Layout title="Deleted · Lastcall">
       <p>Your Lastcall data is deleted. To remove Lastcall's access in Buffer, open Buffer, then Settings, then Apps.</p>
+      {samplesLeft > 0 && (
+        <p>
+          {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6
+          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts "Lastcall test post".
+        </p>
+      )}
       {leftInDrafts.length > 0 && (
         <>
           <p>These posts are still in your Buffer drafts. Schedule them again in Buffer if you want them:</p>

@@ -9,7 +9,7 @@ import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions } from '../actions/autoActions';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
-import { createSample, deleteSamples, type SampleOutcome } from '../actions/samples';
+import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
@@ -19,7 +19,7 @@ import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
 import { makeShopLinksDue, nextCheckAt } from '../db/checks';
 import { getHold } from '../db/holds';
-import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/queue';
+import { ignoreLink, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -236,13 +236,10 @@ export function createApp(deps: AppDeps): Hono {
     const channels = deps.db
       .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
       .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
-    const { n } = deps.db
-      .prepare('SELECT count(*) AS n FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id WHERE s.user_id = ? AND p.left_queue_at IS NULL')
-      .get(userId) as { n: number };
     return (
       <TryPage
         channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
-        samples={n}
+        samples={liveSampleIds(deps.db, userId).length}
         shopHost={deps.config.shopHost}
         demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
@@ -373,9 +370,20 @@ export function createApp(deps: AppDeps): Hono {
         console.error(`Restore before delete failed: ${errorLabel(err)}`);
       }
     }
-    await withUserLock(userId, async () => deleteUserData(deps.db, userId));
+    // Sample posts sit 6 months out: once the data is gone, nothing could ever delete them (1 request).
+    try {
+      await deleteSamples(sampleDeps, userId);
+    } catch (err) {
+      console.error(`Deleting samples before delete failed: ${errorLabel(err)}`);
+    }
+    // Listed again inside the lock, just before the delete: an automatic hold may have landed since the restore.
+    const { leftInDrafts, samplesLeft } = await withUserLock(userId, async () => {
+      const left = { leftInDrafts: heldPosts(userId).filter((h) => !restored.has(h.holdId)), samplesLeft: liveSampleIds(deps.db, userId).length };
+      deleteUserData(deps.db, userId);
+      return left;
+    });
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.html(<DeletedPage leftInDrafts={held.filter((h) => !restored.has(h.holdId))} />);
+    return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });
 
   app.route('/operator', createOperatorApp(deps));
@@ -475,7 +483,7 @@ const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'],
   'unknown item': 'Pick one of the demo items.',
   'unknown channel': 'Pick one of your channels.',
   disconnected: 'That channel is disconnected. Reconnect it in Buffer first.',
-  limit: 'You have 3 sample posts. Delete them to make another.',
+  limit: `You have ${MAX_SAMPLES} sample posts. Delete them to make another.`,
 };
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
