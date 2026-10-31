@@ -104,7 +104,6 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 3.24 | Created test posts are recorded as samples one by one, before a later bad answer can throw | Otherwise Lastcall couldn't delete them | — | `client.ts` |
 | 3.25 | An automatic hold that throws still emails every post: held if its hold row says so, stale otherwise | A thrown error lost the email (review fix) | — | `autoActions.ts` |
 | 3.26 | One email that can't be rendered counts as a failed attempt, not a stuck outbox | Review fix | — | `outbox.ts` |
-
 | 3.27 | When creating a `held:` tag fails, Lastcall looks the tag up by name (`tagsV2`, first 100) and uses it; only if it isn't there does the hold go tagless. Costs one extra read, only on that failure | The real end-to-end run found `held: sold out` already in the organization (left from an earlier run), so the hold went tagless. Same for a re-signup after "delete my data" | The organization has more than 100 tags | `holdEngine.ts`, `client.ts` |
 
 ### Deferred (known, accepted for now)
