@@ -7,7 +7,10 @@ import { postVerdict, type VerdictValue } from '../core/verdict/decide';
 // never the text itself.
 
 export type HoldState = 'holding' | 'held' | 'failed' | 'restoring' | 'restored' | 'released';
-export type WriteKind = 'hold' | 'restore';
+export type PostWriteKind = 'hold' | 'restore';
+/** Writes with no hold behind them: logged and reconciled by result only. */
+export type LoggedWriteKind = 'createTag' | 'createPost' | 'deletePost';
+type WriteKind = PostWriteKind | LoggedWriteKind;
 
 export type PostForHold = {
   id: string;
@@ -43,7 +46,9 @@ export type Hold = {
   tagless: boolean;
 };
 
-export type PendingWrite = { id: number; userId: number; postId: string; holdId: number; kind: WriteKind };
+export type PendingWrite =
+  | { id: number; userId: number; postId: string; holdId: number; kind: PostWriteKind }
+  | { id: number; userId: number; postId: string | null; holdId: number | null; kind: LoggedWriteKind };
 
 const LIVE = "('holding', 'held', 'restoring')";
 
@@ -120,7 +125,7 @@ export function startWrite(
   db: Database,
   userId: number,
   hold: NewHold | number,
-  kind: WriteKind,
+  kind: PostWriteKind,
   input: EditPostInput,
   now: Date,
 ): { holdId: number; writeId: number } {
@@ -199,6 +204,25 @@ export function finishWrite(
   })();
 }
 
+/** WAL row for a write with no hold, committed before it's sent. `body` carries names and IDs, never post text. */
+export function logWrite(db: Database, userId: number, kind: LoggedWriteKind, body: Record<string, unknown>, now: Date): number {
+  return Number(
+    db
+      .prepare('INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, ?, ?, ?)')
+      .run(userId, kind, JSON.stringify(body), now.toISOString()).lastInsertRowid,
+  );
+}
+
+/** Records and reconciles the result of a write logged with `logWrite`. */
+export function finishLoggedWrite(db: Database, userId: number, writeId: number, result: string, now: Date): void {
+  db.prepare('UPDATE buffer_writes SET result = ?, reconciled_at = ? WHERE user_id = ? AND id = ?').run(
+    result,
+    now.toISOString(),
+    userId,
+    writeId,
+  );
+}
+
 /** FR-F7: the user changed the held post in Buffer, so Lastcall lets it go without a write. */
 export function releaseHold(db: Database, userId: number, holdId: number, now: Date): void {
   db.prepare("UPDATE holds SET state = 'released', updated_at = ? WHERE user_id = ? AND id = ?").run(now.toISOString(), userId, holdId);
@@ -217,7 +241,7 @@ export function unreconciledWrites(db: Database, before: Date): PendingWrite[] {
        WHERE reconciled_at IS NULL AND sent_at <= ? ORDER BY user_id, id`,
     )
     .all(before.toISOString()) as { id: number; user_id: number; post_id: string; hold_id: number; kind: WriteKind }[];
-  return rows.map((row) => ({ id: row.id, userId: row.user_id, postId: row.post_id, holdId: row.hold_id, kind: row.kind }));
+  return rows.map((row) => ({ id: row.id, userId: row.user_id, postId: row.post_id, holdId: row.hold_id, kind: row.kind }) as PendingWrite);
 }
 
 type HoldRow = {

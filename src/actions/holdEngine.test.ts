@@ -56,7 +56,9 @@ describe('hold engine', () => {
   const operations = () => buffer.requests.map((r) => r.operation);
   const edits = () => buffer.requests.filter((r) => r.operation === 'EditPosts');
   const holdRow = (id: number) => db.prepare('SELECT * FROM holds WHERE id = ?').get(id) as Record<string, unknown>;
-  const writes = () => db.prepare('SELECT * FROM buffer_writes ORDER BY id').all() as Record<string, unknown>[];
+  const writes = () =>
+    db.prepare("SELECT * FROM buffer_writes WHERE kind IN ('hold', 'restore') ORDER BY id").all() as Record<string, unknown>[];
+  const tagWrites = () => db.prepare("SELECT * FROM buffer_writes WHERE kind = 'createTag' ORDER BY id").all() as Record<string, unknown>[];
   const messages = () => listActivity(db, userId, 100).map((row) => row.message);
   const matchKeys = (postId: string) =>
     (db.prepare('SELECT match_key FROM post_links WHERE post_id = ?').all(postId) as { match_key: string }[]).map((r) => r.match_key);
@@ -119,6 +121,24 @@ describe('hold engine', () => {
   afterEach(() => db.close());
 
   describe('hold', () => {
+    it('logs a createTag write before sending it, then its result and an activity row', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      let duringSend: Record<string, unknown>[] = [];
+      buffer.onRequest((operation) => {
+        if (operation === 'CreateTag') duringSend = tagWrites();
+      });
+
+      await hold(deps, userId, 'post_1');
+
+      expect(duringSend).toHaveLength(1);
+      expect(duringSend[0]).toMatchObject({ user_id: userId, kind: 'createTag', post_id: null, reconciled_at: null });
+      expect(duringSend[0]!.sent_at).not.toBeNull();
+      expect(tagWrites()[0]!.result).toMatch(/^ok:tag_fake_/);
+      expect(tagWrites()[0]!.reconciled_at).toBe(clock.toISOString());
+      expect(messages()).toContain('Created the Buffer tag held: sold out');
+    });
+
     it('writes the hold row and the WAL row before the edit is sent', async () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
@@ -127,7 +147,7 @@ describe('hold engine', () => {
         if (operation !== 'EditPosts') return;
         seen = {
           holds: db.prepare('SELECT state FROM holds').all(),
-          writes: db.prepare('SELECT kind, sent_at, reconciled_at FROM buffer_writes').all(),
+          writes: db.prepare('SELECT kind, sent_at, reconciled_at FROM buffer_writes WHERE kind = ?').all('hold'),
         };
       });
 
@@ -404,10 +424,14 @@ describe('hold engine', () => {
   });
 
   describe('reconcile', () => {
-    it('resolves a hold whose edit was applied but whose answer was lost', async () => {
+    it('P3-07 a crash after send and before reconcile is fixed on the next reconcile', async () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
       buffer.failAfterApply('EditPosts');
+      let walDuringSend: Record<string, unknown>[] = [];
+      buffer.onRequest((operation) => {
+        if (operation === 'EditPosts') walDuringSend = writes();
+      });
 
       const outcome = await hold(deps, userId, 'post_1');
 
@@ -418,12 +442,28 @@ describe('hold engine', () => {
         status: 0,
       });
       expect(writes()[0]!.reconciled_at).toBeNull();
+      expect(walDuringSend).toHaveLength(1);
+      expect(walDuringSend[0]).toMatchObject({ kind: 'hold', post_id: 'post_1', reconciled_at: null });
 
       expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
 
       expect(holdRow(outcome.holdId).state).toBe('held');
       expect(writes()[0]!.reconciled_at).toBe(clock.toISOString());
       expect(db.prepare("SELECT status FROM posts WHERE id = 'post_1'").get()).toEqual({ status: 'draft' });
+    });
+
+    it('a createTag whose answer is lost is reconciled as unknown, without a read', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failAfterApply('CreateTag');
+      await hold(deps, userId, 'post_1');
+      expect(tagWrites()[0]!.reconciled_at).toBeNull();
+      const before = ledger();
+
+      expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
+
+      expect(tagWrites()[0]).toMatchObject({ result: 'reconciled: unknown', reconciled_at: clock.toISOString() });
+      expect(ledger()).toBe(before);
     });
 
     describe('moves each unconfirmed write to the state Buffer shows', () => {

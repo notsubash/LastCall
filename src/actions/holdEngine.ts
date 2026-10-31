@@ -7,11 +7,13 @@ import { holdEdit, restoreEdit, type EditPostInput, type ReadPost } from '../cor
 import { getGrantForUser } from '../db/accounts';
 import { logActivity } from '../db/activity';
 import {
+  finishLoggedWrite,
   finishWrite,
   getHold,
   getPostForHold,
   heldTagFor,
   liveHold,
+  logWrite,
   releaseHold,
   saveHeldTag,
   setHoldError,
@@ -139,16 +141,24 @@ async function ensureTag(
   name: string,
   refs: Record<string, unknown>,
 ): Promise<string | null> {
-  const cached = heldTagFor(deps.db, userId, orgId, name);
+  const { db } = deps;
+  const cached = heldTagFor(db, userId, orgId, name);
   if (cached) return cached;
+  const writeId = logWrite(db, userId, 'createTag', { orgId, name }, deps.now());
   try {
     const result = await createTag(deps.gateway, grantId, orgId, name);
     if (result.ok) {
-      saveHeldTag(deps.db, userId, orgId, name, result.value.id);
+      finishLoggedWrite(db, userId, writeId, `ok:${result.value.id}`, deps.now());
+      saveHeldTag(db, userId, orgId, name, result.value.id);
+      logActivity(db, userId, 'tag_created', `Created the Buffer tag ${name}`, refs, deps.now());
       return result.value.id;
     }
+    const message = (result.message || result.type).slice(0, MAX_BUFFER_MESSAGE);
+    finishLoggedWrite(db, userId, writeId, `failed: ${message}`, deps.now());
   } catch (err) {
-    if (!(err instanceof BufferError || err instanceof RateLimitedError)) throw err;
+    // A refusal before or at Buffer (429, guard) was not applied; a lost answer stays for the reconciler.
+    if (err instanceof RateLimitedError) finishLoggedWrite(db, userId, writeId, `failed: ${err.message}`, deps.now());
+    else if (!(err instanceof BufferError)) throw err;
   }
   logActivity(deps.db, userId, 'hold_tagless', `Couldn't create the tag "${name}", so the hold has no tag`, refs, deps.now());
   return null;
@@ -225,8 +235,15 @@ export async function reconcile(deps: HoldDeps, opts: { olderThanMs: number }): 
   const before = new Date(now - opts.olderThanMs);
   let retryAt = backoff.get(deps.db);
   if (!retryAt) backoff.set(deps.db, (retryAt = new Map()));
-  const users = [...new Set(unreconciledWrites(deps.db, before).map((w) => w.userId))];
+  const pending = unreconciledWrites(deps.db, before);
   let count = 0;
+  // A tag, test post or deletion has no hold to compare against: its result is recorded as unknown, never re-read.
+  for (const write of pending.filter((w) => !isPostWrite(w))) {
+    finishLoggedWrite(deps.db, write.userId, write.id, 'reconciled: unknown', deps.now());
+    console.warn(`Unconfirmed ${write.kind} write ${write.id}`);
+    count += 1;
+  }
+  const users = [...new Set(pending.filter(isPostWrite).map((w) => w.userId))];
   for (const userId of users) {
     if ((retryAt.get(userId) ?? 0) > now) continue;
     try {
@@ -240,10 +257,13 @@ export async function reconcile(deps: HoldDeps, opts: { olderThanMs: number }): 
   return count;
 }
 
+type PostWrite = Extract<PendingWrite, { kind: 'hold' | 'restore' }>;
+const isPostWrite = (w: PendingWrite): w is PostWrite => w.kind === 'hold' || w.kind === 'restore';
+
 async function reconcileUser(deps: HoldDeps, userId: number, before: Date): Promise<number> {
   const { db } = deps;
   // Read again under the lock: a write that was in flight has finished by now.
-  const pending = unreconciledWrites(db, before).filter((w) => w.userId === userId);
+  const pending = unreconciledWrites(db, before).filter(isPostWrite).filter((w) => w.userId === userId);
   if (pending.length === 0) return 0;
   const grantId = grantFor(db, userId);
 
@@ -264,7 +284,7 @@ async function reconcileUser(deps: HoldDeps, userId: number, before: Date): Prom
 }
 
 /** The hold state that matches what Buffer shows after an unconfirmed write. */
-function shownState(db: Database, userId: number, write: PendingWrite, found: Hold, read: ReadPost | null): HoldState {
+function shownState(db: Database, userId: number, write: PostWrite, found: Hold, read: ReadPost | null): HoldState {
   if (write.kind === 'hold') {
     // Still scheduled or deleted: the hold didn't happen. A draft that lost its tag: applied, then changed by the user.
     if (read?.status !== 'draft') return 'failed';
