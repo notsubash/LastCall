@@ -68,14 +68,32 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
   const origin = (url: string) => `https://${new URL(url).host}`;
   const fromNow = (days: number) => new Date(deps.now().getTime() + days * DAY_MS).toISOString();
 
-  /** The catalogue product, with `lastcall-tee`'s stock read from demo_items (no row → not found). */
+  /** The toggled state of a demo item, or undefined for an item with no demo_items row (its state is in the catalogue). */
+  const demoState = (id: string): string | undefined =>
+    (deps.db.prepare('SELECT state FROM demo_items WHERE id = ?').get(id) as { state: string } | undefined)?.state;
+
+  /** The catalogue product, with a toggled product's stock from demo_items. A deleted one is not found. */
   const find = (handle: string): Product | undefined => {
     const product = PRODUCTS[handle];
-    if (!product || handle !== 'lastcall-tee') return product;
-    const row = deps.db.prepare("SELECT state FROM demo_items WHERE id = ? AND kind = 'product'").get(handle) as
-      | { state: 'in_stock' | 'sold_out' }
-      | undefined;
-    return row && { ...product, variants: product.variants.map((v) => ({ ...v, available: row.state === 'in_stock' })) };
+    const state = product && demoState(handle);
+    if (!product || state === undefined) return product;
+    if (state === 'deleted') return undefined;
+    return { ...product, variants: product.variants.map((v) => ({ ...v, available: state !== 'sold_out' })) };
+  };
+
+  /** The catalogue event, with a toggled event's status and offer from demo_items. */
+  const findEvent = (slug: string) => {
+    const event = EVENTS[slug];
+    const state = event && demoState(slug);
+    if (!event || state === undefined) return event;
+    if (state === 'cancelled') return { name: event.name, status: 'EventCancelled' as const };
+    return { name: event.name, status: 'EventScheduled' as const, offer: state === 'sold_out' ? ('SoldOut' as const) : ('InStock' as const) };
+  };
+
+  /** The catalogue job; a toggled job that is closed reads as closed yesterday. */
+  const findJob = (slug: string) => {
+    const job = JOBS[slug];
+    return job && demoState(slug) === 'closed' ? { ...job, openDays: -1 } : job;
   };
 
   shop.get('/products/:handle', (c) => {
@@ -114,7 +132,7 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
   });
 
   shop.get('/events/:slug', (c) => {
-    const event = EVENTS[c.req.param('slug')];
+    const event = findEvent(c.req.param('slug'));
     if (!event) return c.notFound();
     const startDate = fromNow(30);
     const ld = {
@@ -140,19 +158,17 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
   });
 
   shop.get('/jobs.json', (c) => {
-    const open = Object.entries(JOBS).filter(([, job]) => job.openDays > 0);
+    const open = Object.keys(JOBS)
+      .map((slug) => [slug, findJob(slug)!] as const)
+      .filter(([, job]) => job.openDays > 0);
     return c.json({
       jobs: open.map(([slug, { id, title }]) => ({ id, title, absolute_url: `${origin(c.req.url)}/jobs/${slug}` })),
     });
   });
 
   shop.get('/jobs/:slug', (c) => {
-    const slug = c.req.param('slug');
-    const found = JOBS[slug];
-    if (!found) return c.notFound();
-    // A job with a demo_items row takes its state from it: closed reads as closed yesterday.
-    const row = deps.db.prepare("SELECT state FROM demo_items WHERE id = ? AND kind = 'job'").get(slug) as { state: string } | undefined;
-    const job = row?.state === 'closed' ? { ...found, openDays: -1 } : found;
+    const job = findJob(c.req.param('slug'));
+    if (!job) return c.notFound();
     const validThrough = fromNow(job.openDays);
     return c.html(
       render(

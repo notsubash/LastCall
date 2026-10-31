@@ -212,6 +212,39 @@ describe('demo shop catalogue', () => {
     expect(urls.some((u) => u.includes('night-manager'))).toBe(false);
   });
 
+  it('barista closed in demo_items → /jobs.json no longer lists it', async () => {
+    db.prepare("UPDATE demo_items SET state = 'closed' WHERE id = 'barista'").run();
+
+    const body = (await feed('/jobs.json')) as { jobs: { absolute_url: string }[] };
+
+    expect(body.jobs.some((job) => job.absolute_url.endsWith('/jobs/barista'))).toBe(false);
+  });
+
+  it.each([
+    { state: 'on_sale', eventStatus: 'https://schema.org/EventScheduled', availability: 'https://schema.org/InStock' },
+    { state: 'sold_out', eventStatus: 'https://schema.org/EventScheduled', availability: 'https://schema.org/SoldOut' },
+    { state: 'cancelled', eventStatus: 'https://schema.org/EventCancelled', availability: undefined },
+  ])('harbour-gig $state in demo_items → its Event JSON-LD', async ({ state, eventStatus, availability }) => {
+    db.prepare("UPDATE demo_items SET state = ? WHERE id = 'harbour-gig'").run(state);
+
+    const ld = await page('/events/harbour-gig');
+
+    expect(ld.eventStatus).toBe(eventStatus);
+    expect((ld.offers as { availability?: string } | undefined)?.availability).toBe(availability);
+  });
+
+  it('tidewater-cap live → the feed and the page are in stock', async () => {
+    expect(await feed('/products/tidewater-cap.js')).toMatchObject({ handle: 'tidewater-cap', available: true });
+    expect(await page('/products/tidewater-cap')).toMatchObject({ '@type': 'Product', offers: { availability: IN } });
+  });
+
+  it('tidewater-cap deleted → the feed and the page are both 404', async () => {
+    db.prepare("UPDATE demo_items SET state = 'deleted' WHERE id = 'tidewater-cap'").run();
+
+    expect((await shop.request('/products/tidewater-cap.js')).status).toBe(404);
+    expect((await shop.request('/products/tidewater-cap')).status).toBe(404);
+  });
+
   it('/collections/summer → a CollectionPage with no offers', async () => {
     const ld = await page('/collections/summer');
 

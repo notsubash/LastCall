@@ -1,5 +1,5 @@
-// The demo shop's fixed catalogue (FR-I1). Every state is set here in code, except `lastcall-tee`,
-// whose stock the operator toggles in demo_items.
+// The demo shop's fixed catalogue (FR-I1). Every state is set here in code, except the items with a demo_items row
+// (lastcall-tee, tidewater-cap, harbour-gig, barista), whose state the public toggles set.
 
 type Variant = { id: number; name: string; sku: string; available: boolean };
 export type Product = { id: number; title: string; variants: Variant[] };
@@ -19,6 +19,7 @@ export const PRODUCTS: Record<string, Product> = {
     ],
   },
   'harbour-tee': { id: 9000004, title: 'Harbour Tee', variants: [{ id: 9100004, name: 'One size', sku: 'HB-TEE', available: true }] },
+  'tidewater-cap': { id: 9000005, title: 'Tidewater Cap', variants: [{ id: 9100005, name: 'One size', sku: 'TW-CAP', available: true }] },
 };
 
 /** Old handle → new handle. The old URL answers 301. */

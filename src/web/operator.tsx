@@ -39,7 +39,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const session = await operatorSession(c);
     if (!session) return c.notFound();
     const csrf = csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch);
-    const items = deps.db.prepare("SELECT id, kind, state FROM demo_items WHERE kind = 'product' ORDER BY id").all() as DemoItem[];
+    const items = deps.db.prepare("SELECT id, kind, state FROM demo_items WHERE id = 'lastcall-tee'").all() as DemoItem[];
     // TS-9: a count from an earlier UTC day is not today's.
     const refreshes = deps.db
       .prepare("SELECT id, CASE WHEN refreshes_day = ? THEN refreshes_today ELSE 0 END AS today FROM grants WHERE user_id IS NOT NULL ORDER BY id")
