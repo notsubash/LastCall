@@ -172,6 +172,16 @@ const handlers: Record<string, Handler> = {
       }),
     ),
 
+  /** A sample post (FR-I2): `t0` creates the held tag when asked, then `c0` creates the post. */
+  CreateSample: (state, query, v, ctx) => {
+    const data: Vars = {};
+    if (/\bt0:/.test(query)) data.t0 = (handlers.CreateTag!(state, query, v, { ...ctx, failure: () => ctx.failure('t0') }) as Vars).createTag;
+    const created = (handlers.CreatePosts!(state, query, { c0: v.post }, ctx) as Vars).c0 as Vars;
+    if (created.__typename === 'PostActionSuccess') (created.post as Vars).tags = [];
+    data.c0 = created;
+    return data;
+  },
+
   DeletePosts: (state, _query, v, ctx) =>
     Object.fromEntries(
       Object.entries(v).map(([alias, id]) => {

@@ -95,6 +95,19 @@ export function createPostsDocument(n: number): string {
   return `mutation CreatePosts(${params}) {\n${fields}\n}`;
 }
 
+/**
+ * A sample post (FR-I2) in one request: `t0` creates the held tag first when it isn't cached yet, then `c0` creates
+ * the post. Aliases in a mutation run in order.
+ */
+export function createSampleDocument(withTag: boolean): string {
+  const params = ['$post: CreatePostInput!', ...(withTag ? ['$org: OrganizationId!', '$name: String!', '$color: String!'] : [])];
+  const tag = withTag
+    ? '  t0: createTag(input: { organizationId: $org, tag: { name: $name, color: $color } }) { __typename ... on TagActionSuccess { tag { id name } } ... on MutationError { message } }\n'
+    : '';
+  const post = `  c0: createPost(input: $post) { __typename ... on PostActionSuccess { post { ${POST_FIELDS} tags { id } } } ... on MutationError { message } ... on InvalidInputError { message } }`;
+  return `mutation CreateSample(${params.join(', ')}) {\n${tag}${post}\n}`;
+}
+
 /** Deletes posts Lastcall created, aliased d0…d(n−1). DeletePostPayload has no InvalidInputError member. */
 export function deletePostsDocument(n: number): string {
   const aliases = aliasesFor('deletePostsDocument', 'd', n);
