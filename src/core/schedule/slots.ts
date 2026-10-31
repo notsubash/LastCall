@@ -48,6 +48,9 @@ function localToUtc(z: Zone, y: number, mo: number, d: number, hh: number, mm: n
   return matches.length === 0 ? undefined : Math.min(...matches);
 }
 
+/** Whether this runtime knows the IANA zone. */
+export const isKnownTimeZone = (timeZone: string): boolean => zone(timeZone) !== undefined;
+
 /**
  * The first posting-schedule slot at or after `notBefore` whose minute is free, within `horizonDays` local days.
  * Paused days are skipped. Null when there's none, or the zone is unknown.

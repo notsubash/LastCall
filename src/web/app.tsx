@@ -7,7 +7,7 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
-import { hold, restore, type HoldDeps } from '../actions/holdEngine';
+import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
@@ -165,9 +165,10 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post('/holds/:id{[0-9]+}/restore', (c) =>
     act(c, async (userId) => {
-      const outcome = await restore(holdDeps, userId, Number(c.req.param('id')));
-      if (outcome.kind === 'failed') return outcome.message === NOT_HELD ? 'not_held' : 'failed';
-      return outcome.kind === 'uncertain' ? 'failed' : outcome.kind;
+      const [outcome] = await restore(holdDeps, userId, [Number(c.req.param('id'))], 'manual');
+      if (outcome!.kind === 'failed') return outcome!.message === NOT_HELD ? 'not_held' : 'failed';
+      if (outcome!.kind === 'restored') return outcome!.slot ? 'restored_slot' : 'restored';
+      return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
     }),
   );
 
@@ -265,8 +266,6 @@ export function createApp(deps: AppDeps): Hono {
 }
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
-/** The message restore() gives for a hold that exists but isn't `held`. */
-const NOT_HELD = 'This post is not held';
 
 type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
 

@@ -40,6 +40,7 @@ export type Hold = {
   id: number;
   postId: string;
   orgId: string;
+  channelId: string;
   state: HoldState;
   originalDueAt: string;
   reason: string;
@@ -47,7 +48,7 @@ export type Hold = {
 };
 
 export type PendingWrite =
-  | { id: number; userId: number; postId: string; holdId: number; kind: PostWriteKind }
+  | { id: number; userId: number; postId: string; holdId: number; kind: PostWriteKind; intendedDueAt?: string }
   | { id: number; userId: number; postId: string | null; holdId: number | null; kind: LoggedWriteKind };
 
 const LIVE = "('holding', 'held', 'restoring')";
@@ -185,6 +186,8 @@ export function finishWrite(
   holdState: HoldState,
   error: string | null,
   now: Date,
+  /** A restore's new time, mirrored in the cached post (it differs from the original after a slot fallback). */
+  dueAt?: string,
 ): void {
   const at = now.toISOString();
   db.transaction(() => {
@@ -201,6 +204,7 @@ export function finishWrite(
     );
     const status = holdState === 'held' ? 'draft' : holdState === 'restored' ? 'scheduled' : null;
     if (status) db.prepare('UPDATE posts SET status = ? WHERE user_id = ? AND id = ?').run(status, userId, write.post_id);
+    if (dueAt) db.prepare('UPDATE posts SET due_at = ? WHERE user_id = ? AND id = ?').run(dueAt, userId, write.post_id);
   })();
 }
 
@@ -237,17 +241,22 @@ export function setHoldError(db: Database, userId: number, holdId: number, error
 export function unreconciledWrites(db: Database, before: Date): PendingWrite[] {
   const rows = db
     .prepare(
-      `SELECT id, user_id, post_id, hold_id, kind FROM buffer_writes
+      `SELECT id, user_id, post_id, hold_id, kind, json_extract(request_body, '$.dueAt') AS due_at FROM buffer_writes
        WHERE reconciled_at IS NULL AND sent_at <= ? ORDER BY user_id, id`,
     )
-    .all(before.toISOString()) as { id: number; user_id: number; post_id: string; hold_id: number; kind: WriteKind }[];
-  return rows.map((row) => ({ id: row.id, userId: row.user_id, postId: row.post_id, holdId: row.hold_id, kind: row.kind }) as PendingWrite);
+    .all(before.toISOString()) as { id: number; user_id: number; post_id: string; hold_id: number; kind: WriteKind; due_at: string | null }[];
+  return rows.map((row) => {
+    const write = { id: row.id, userId: row.user_id, postId: row.post_id, holdId: row.hold_id, kind: row.kind } as PendingWrite;
+    if (write.kind === 'restore' && row.due_at !== null) write.intendedDueAt = row.due_at;
+    return write;
+  });
 }
 
 type HoldRow = {
   id: number;
   post_id: string;
   org_id: string;
+  channel_id: string;
   state: HoldState;
   original_due_at: string;
   reason: string;
@@ -259,6 +268,7 @@ function toHold(row: HoldRow): Hold {
     id: row.id,
     postId: row.post_id,
     orgId: row.org_id,
+    channelId: row.channel_id,
     state: row.state,
     originalDueAt: row.original_due_at,
     reason: row.reason,

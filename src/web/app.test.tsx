@@ -648,6 +648,21 @@ describe('timeline, hold and restore', () => {
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
   });
 
+  it('Restore when the original time has passed and the channel has no slot → cant_restore, 0 edits', async () => {
+    await home();
+    seedStale();
+    await submit('/posts/post_stale/hold', { csrf: csrf() });
+    const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
+    clock = new Date('2026-11-02T03:25:00Z');
+    const before = ledger();
+
+    const res = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
+
+    expect(res.headers.get('location')).toBe('/?notice=cant_restore');
+    expect(ledger()).toBe(before);
+    expect(mockPost('post_stale').status).toBe('draft');
+  });
+
   it.each<{ name: string; form: Record<string, string> }>([
     { name: 'missing', form: {} },
     { name: 'wrong', form: { csrf: 'not-the-token' } },

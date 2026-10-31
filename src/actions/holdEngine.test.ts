@@ -9,10 +9,11 @@ import { createTokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { syncUser } from '../sync/sync';
-import { hold as holdPosts, reconcile, restore, type HoldDeps } from './holdEngine';
+import { hold as holdPosts, reconcile, restore as restoreHolds, type HoldDeps } from './holdEngine';
 
 /** One post through the batch API: most tests here are about a single post. */
 const hold = async (deps: HoldDeps, userId: number, postId: string) => (await holdPosts(deps, userId, [postId], 'manual'))[0]!;
+const restore = async (deps: HoldDeps, userId: number, holdId: number) => (await restoreHolds(deps, userId, [holdId], 'manual'))[0]!;
 
 const tokenKey = Buffer.alloc(32, 9);
 const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
@@ -472,6 +473,24 @@ describe('hold engine', () => {
       });
     });
 
+    it('a whole-request 429 on the hold edit is reported at once: no re-read and no second mutation', async () => {
+      await syncPosts(post('post_1'), post('post_2'));
+      seedVerdict('post_1', 'stale');
+      const real = buffer.fetch;
+      let mutations = 0;
+      deps.gateway.fetch = (async (input, init) => {
+        if (!String(init?.body).includes('mutation EditPosts')) return real(input, init);
+        mutations += 1;
+        return new Response('{}', { status: 429, headers: { 'Retry-After': '30' } });
+      }) as typeof fetch;
+
+      const outcomes = await holdPosts(deps, userId, ['post_1', 'post_2'], 'manual');
+
+      expect(outcomes.map((o) => o.kind)).toEqual(['failed', 'failed']);
+      expect(mutations).toBe(1);
+      expect(operations().filter((op) => op === 'ReadPosts')).toHaveLength(1);
+    });
+
     it('records a write refused with 401 as failed, since Buffer did not apply it', async () => {
       await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
@@ -500,7 +519,7 @@ describe('hold engine', () => {
       const holdId = await heldPost();
       change(mockPost('post_1'));
 
-      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'released' });
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'released' });
       expect(operations()).toEqual(['ReadPosts']);
       expect(holdRow(holdId).state).toBe('released');
       expect(messages().some((m) => m.includes('changed by you in Buffer'))).toBe(true);
@@ -511,7 +530,7 @@ describe('hold engine', () => {
       const original = holdRow(holdId).original_due_at;
       const textBefore = mockPost('post_1').text;
 
-      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'restored' });
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'restored' });
 
       const after = mockPost('post_1');
       expect(after).toMatchObject({ status: 'scheduled', dueAt: original, shareMode: 'customScheduled', text: textBefore });
@@ -532,29 +551,148 @@ describe('hold engine', () => {
       buffer.state.tags.push({ id: 'tag_user_2', orgId: ORG, name: 'later' });
       mockPost('post_1').tags.push({ id: 'tag_user_2', name: 'later' });
 
-      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'restored' });
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'restored' });
 
       expect(mockPost('post_1').tags.map((t) => t.id)).toEqual([USER_TAG.id, 'tag_user_2']);
     });
 
-    it('is too soon when the original time is under 10 minutes away, with 0 edits', async () => {
-      await syncPosts(post('post_1', { dueAt: new Date(clock.getTime() + 9 * MINUTE).toISOString() }));
+    describe('restore time (P3-02)', () => {
+      const daily = (time: string) =>
+        (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((day) => ({ day, paused: false, times: [time] }));
+      const withSchedule = (postingSchedule: ReturnType<typeof daily>) =>
+        upsertChannels(db, userId, ORG, [{ ...channel, timezone: 'UTC', postingSchedule }], clock);
+
+      it('restores at the original time when it is 10+ minutes away', async () => {
+        const holdId = await heldPost();
+        const original = String(holdRow(holdId).original_due_at);
+
+        expect(await restore(deps, userId, holdId)).toEqual({ holdId, kind: 'restored', at: original, slot: false });
+        expect(mockPost('post_1').dueAt).toBe(original);
+      });
+
+      it('restores at the next free slot when the original time has passed', async () => {
+        withSchedule(daily('09:00'));
+        const holdId = await heldPost();
+        // The original was yesterday 09:00; now is 08:55, so today's 09:00 is under 10 minutes away.
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+        clock = new Date('2026-10-31T08:55:00Z');
+
+        const outcome = await restore(deps, userId, holdId);
+
+        expect(outcome).toEqual({ holdId, kind: 'restored', at: '2026-11-01T09:00:00.000Z', slot: true });
+        expect(mockPost('post_1')).toMatchObject({ status: 'scheduled', dueAt: '2026-11-01T09:00:00.000Z' });
+        expect((edits()[0]!.variables.e0 as { dueAt: string }).dueAt).toBe('2026-11-01T09:00:00.000Z');
+        expect(db.prepare("SELECT due_at FROM posts WHERE id = 'post_1'").get()).toEqual({ due_at: '2026-11-01T09:00:00.000Z' });
+      });
+
+      it('two holds on one channel never get the same slot', async () => {
+        withSchedule(daily('09:00'));
+        await syncPosts(post('post_1'), post('post_2'));
+        seedVerdict('post_1', 'stale');
+        const held = await holdPosts(deps, userId, ['post_1', 'post_2'], 'manual');
+        const ids = held.map((o) => (o.kind === 'held' ? o.holdId : -1));
+        db.prepare('UPDATE holds SET original_due_at = ?').run('2026-10-30T09:00:00.000Z');
+        clock = new Date('2026-10-31T10:00:00Z');
+
+        const outcomes = await restoreHolds(deps, userId, ids, 'manual');
+
+        expect(outcomes.map((o) => o.kind === 'restored' && o.at)).toEqual(['2026-11-01T09:00:00.000Z', '2026-11-02T09:00:00.000Z']);
+      });
+
+      it('no slot → cant_restore with 0 requests, and the post stays held (empty schedule)', async () => {
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+
+        const outcome = await restore(deps, userId, holdId);
+
+        expect(outcome).toEqual({ holdId, kind: 'cant_restore', why: 'No free slot in the next 14 days' });
+        expect(ledger()).toBe(0);
+        expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: 'No free slot in the next 14 days' });
+      });
+
+      it('a fully paused schedule is no slot either', async () => {
+        withSchedule(daily('09:00').map((d) => ({ ...d, paused: true })));
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+
+        expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'cant_restore' });
+        expect(ledger()).toBe(0);
+      });
+
+      it('the original time 9 minutes away is never used', async () => {
+        await syncPosts(post('post_1', { dueAt: new Date(clock.getTime() + 9 * MINUTE).toISOString() }));
+        seedVerdict('post_1', 'stale');
+        const held = await hold(deps, userId, 'post_1');
+        if (held.kind !== 'held') throw new Error('not held');
+        buffer.requests.length = 0;
+
+        expect(await restore(deps, userId, held.holdId)).toMatchObject({ kind: 'cant_restore' });
+        expect(edits()).toEqual([]);
+      });
+    });
+
+    it('P3-04 hold then restore leaves text, assets, metadata and tags identical', async () => {
+      await syncPosts(post('post_1'));
       seedVerdict('post_1', 'stale');
+      const before = structuredClone(mockPost('post_1'));
+      const held = await hold(deps, userId, 'post_1');
+      if (held.kind !== 'held') throw new Error('not held');
+
+      expect(await restore(deps, userId, held.holdId)).toMatchObject({ kind: 'restored' });
+
+      const { updatedAt: _a, ...after } = mockPost('post_1');
+      const { updatedAt: _b, ...expected } = before;
+      expect(after).toEqual(expected);
+      for (const input of edits().flatMap((r) => Object.values(r.variables)) as Record<string, unknown>[]) {
+        expect(input).not.toHaveProperty('assets');
+        expect(input).not.toHaveProperty('metadata');
+      }
+    });
+
+    it('P3-11 a tagless hold is found through the hold log and restored', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
       const held = await hold(deps, userId, 'post_1');
       if (held.kind !== 'held') throw new Error('not held');
       buffer.requests.length = 0;
 
-      expect(await restore(deps, userId, held.holdId)).toEqual({ kind: 'too_soon' });
-      expect(edits()).toEqual([]);
-      expect(holdRow(held.holdId).state).toBe('held');
+      expect(await restore(deps, userId, held.holdId)).toMatchObject({ kind: 'restored' });
+      expect(buffer.requests[0]).toMatchObject({ operation: 'ReadPosts', variables: { p0: 'post_1' } });
+      expect(mockPost('post_1').status).toBe('scheduled');
     });
 
-    it('goes back to held with the error when the alias fails', async () => {
+    it('3 holds → one read, one edit', async () => {
+      await syncPosts(post('post_1'), post('post_2'), post('post_3'));
+      seedVerdict('post_1', 'stale');
+      const held = await holdPosts(deps, userId, ['post_1', 'post_2', 'post_3'], 'manual');
+      buffer.requests.length = 0;
+      db.prepare('DELETE FROM buffer_requests').run();
+
+      const outcomes = await restoreHolds(deps, userId, held.map((o) => (o.kind === 'held' ? o.holdId : -1)), 'auto');
+
+      expect(outcomes.map((o) => o.kind)).toEqual(['restored', 'restored', 'restored']);
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts']);
+      expect(ledger()).toBe(2);
+    });
+
+    it('retries a refused alias once, then reports it as cant_restore and stays held (Q12)', async () => {
       const holdId = await heldPost();
       buffer.failNext('e0', 'MutationError', 'Channel needs approval');
+      buffer.failNext('e0', 'MutationError', 'Channel needs approval');
 
-      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'failed', message: 'Channel needs approval' });
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'cant_restore', why: 'Channel needs approval' });
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts', 'ReadPosts', 'EditPosts']);
       expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: 'Channel needs approval' });
+      expect(mockPost('post_1').status).toBe('draft');
+    });
+
+    it('a refused alias that works on the retry is restored', async () => {
+      const holdId = await heldPost();
+      buffer.failNext('e0', 'MutationError', 'try again');
+
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'restored' });
+      expect(mockPost('post_1').status).toBe('scheduled');
     });
 
     it.each([
@@ -576,11 +714,12 @@ describe('hold engine', () => {
     it('stores at most 200 characters of a Buffer failure message', async () => {
       const holdId = await heldPost();
       buffer.failNext('e0', 'MutationError', 'y'.repeat(500));
+      buffer.failNext('e0', 'MutationError', 'y'.repeat(500));
 
       await restore(deps, userId, holdId);
 
       expect(holdRow(holdId).last_error).toBe('y'.repeat(200));
-      expect(messages().find((m) => m.startsWith('Restore failed'))).toBe(`Restore failed: ${'y'.repeat(200)}`);
+      expect(messages().find((m) => m.startsWith("Can't restore"))).toBe(`Can't restore: ${'y'.repeat(200)}`);
     });
 
     it('is not_found for a missing hold or another user’s hold, with 0 requests', async () => {
@@ -589,8 +728,8 @@ describe('hold engine', () => {
         clock.toISOString(),
       ) as { id: number };
 
-      expect(await restore(deps, other.id, holdId)).toEqual({ kind: 'not_found' });
-      expect(await restore(deps, userId, holdId + 100)).toEqual({ kind: 'not_found' });
+      expect(await restore(deps, other.id, holdId)).toMatchObject({ kind: 'not_found' });
+      expect(await restore(deps, userId, holdId + 100)).toMatchObject({ kind: 'not_found' });
       expect(ledger()).toBe(0);
     });
   });
@@ -689,7 +828,7 @@ describe('hold engine', () => {
         } else {
           holdId = await heldPost();
           loseNextEdit();
-          expect(await restore(deps, userId, holdId)).toEqual({ kind: 'uncertain' });
+          expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'uncertain' });
         }
         deps.gateway.fetch = real;
         change?.(mockPost('post_1'));
@@ -706,7 +845,7 @@ describe('hold engine', () => {
       const holdId = await heldPost();
       buffer.failAfterApply('EditPosts');
 
-      expect(await restore(deps, userId, holdId)).toEqual({ kind: 'uncertain' });
+      expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'uncertain' });
       expect(holdRow(holdId).state).toBe('restoring');
 
       expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
@@ -803,7 +942,7 @@ describe('hold engine', () => {
     const [held, restored] = await Promise.all([hold(deps, userId, 'post_2'), restore(deps, userId, holdId)]);
 
     expect(held.kind).toBe('held');
-    expect(restored).toEqual({ kind: 'restored' });
+    expect(restored).toMatchObject({ kind: 'restored' });
     const ids = buffer.requests.map((r) => [r.operation, (r.variables.p0 ?? (r.variables.e0 as { id: string }).id) as string]);
     expect(ids).toEqual([
       ['ReadPosts', 'post_2'],

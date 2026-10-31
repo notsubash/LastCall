@@ -64,6 +64,17 @@ export function channelForRestore(
   return { timeZone: row.timezone ?? 'UTC', schedule: row.posting_schedule ? (JSON.parse(row.posting_schedule) as ScheduleDay[]) : [] };
 }
 
+/** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
+export function occupiedTimes(db: Database, userId: number, channelId: string, exceptPostId: string): Date[] {
+  const rows = db
+    .prepare(
+      `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND id != ? AND status = 'scheduled'
+         AND left_queue_at IS NULL AND due_at IS NOT NULL`,
+    )
+    .all(userId, channelId, exceptPostId) as { due_at: string }[];
+  return rows.map((row) => new Date(row.due_at));
+}
+
 /** When this organization's channels were last read; the oldest channel counts. */
 export function channelsFetchedAt(db: Database, userId: number, orgId: string): Date | undefined {
   const row = db.prepare('SELECT min(fetched_at) AS at FROM channels WHERE user_id = ? AND org_id = ?').get(userId, orgId) as {
