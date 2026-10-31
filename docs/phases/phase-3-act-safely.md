@@ -114,3 +114,21 @@ Freeze (phase 5), digest (phase 5), Slack (stretch), public demo toggles (phase 
 
 ## Risks watched
 L1, L2, L5, L6, L8, L12, L14, L16, L19, L21, L22.
+
+## G3 self-check (2026-10-31)
+
+**Result: PASSED.** Branch `phase-3-act-safely`, PR #4. `npm test`: 908 passed; `npm run typecheck` clean; every commit passes both on its own. Reviews: `safety-reviewer` and `code-review` (both Opus, medium) on the whole branch; every Critical and Important finding fixed with a failing test first (see [decision log](../decision-log.md), phase 3 rows 3.13–3.27).
+
+| ID | Mandatory | Evidence |
+|---|---|---|
+| P3-02 | ✅ | `slots.test.ts` "never returns a time before now + 10 minutes (seed 20261031, 2,000 cases)"; `holdEngine.test.ts` "restore time (P3-02)" block; guard tests in `guards.test.ts` |
+| P3-04 | ✅ | `holdEngine.test.ts` "P3-04 hold then restore leaves text, assets, metadata and tags identical"; real run below, steps 4d and 5d (image post) |
+| P3-05 | ✅ | `holdEngine.test.ts` "releases a post the user changed in Buffer" × 3 (rescheduled, held tag removed, deleted) |
+| P3-06 | ✅ | `holdEngine.test.ts` "P3-06 re-running a hold on held posts makes 0 requests", "P3-06 1 of 3 aliases fails → re-read, retry once…", "P3-06 a second failure is reported…" |
+| P3-09 | ✅ | `tokenOwner.test.ts` "P3-09 …" tests (50 concurrent, crash before commit and restart, timeout, invalid_grant email, stale writer, 31st refresh alert) |
+| P3-12 | ✅ | Real run, 2026-10-31 11:45 UTC, throwaway Bluesky channel: every step PASS, **11 Buffer requests** (create, read, hold re-read, createTag refused as existing, tag lookup, hold edit, read, restore re-read, restore edit, read, delete). The user confirmed Buffer's usage counter matched. The first run (11:38, 8 requests) failed step 4b and found a real bug: an existing `held: sold out` tag made the hold tagless. Fixed (decision log 3.27) before the passing run |
+| P3-15 | ✅ | `autoActions.test.ts` "P3-15 Stale with the rule off…", "P3-15 Can't check → 0 writes under every rule", "P3-15 Checking (first tier-3 sighting) → 0 writes…" |
+
+Non-mandatory: P3-01, P3-03, P3-07, P3-10, P3-11, P3-13, P3-16, P3-17 have named tests (see the plan's tasks). Manual parts:
+- **P3-08 real send (2026-10-31):** the branch was deployed with `RESEND_API_KEY` and `EMAIL_FROM`; a stale email for a post linking the demo shop's sold-out tee arrived in Gmail with SPF and DKIM PASS, and both the HTML and plain-text parts rendered (user report).
+- **P3-14 (2026-10-31):** two tabs reloaded together while a scheduled sync was due, at 4 minutes before the stored expiry. The user stayed connected; the server's grant row shows `status: 'active'` and `refreshes_today: 1` for the day.
