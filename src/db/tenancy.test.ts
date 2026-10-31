@@ -206,7 +206,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
 
 describe('repository signatures (P1-07)', () => {
   /** Functions with no user to scope by. */
-  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity']);
+  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity', 'staleCandidates', 'restoreCandidates']);
   const FILES = ['queue.ts', 'holds.ts', 'activity.ts', 'rules.ts'];
 
   /** The top-level parameter declarations of the parameter list that opens at `open`, whitespace collapsed. */
@@ -246,7 +246,7 @@ describe('repository signatures (P1-07)', () => {
 
     // Guards against an empty or mis-parsed scan passing by accident.
     expect(names).toEqual(expect.arrayContaining(['listTimeline', 'getPostForHold', 'listActivity', 'startWrite']));
-    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'unreconciledWrites']);
+    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'restoreCandidates', 'staleCandidates', 'unreconciledWrites']);
     expect(offenders).toEqual([]);
   });
 });

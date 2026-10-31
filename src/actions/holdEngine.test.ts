@@ -585,6 +585,23 @@ describe('hold engine', () => {
         expect(db.prepare("SELECT due_at FROM posts WHERE id = 'post_1'").get()).toEqual({ due_at: '2026-11-01T09:00:00.000Z' });
       });
 
+      it('a slot restore whose answer was lost is reconciled as restored, with the cached time set to the slot', async () => {
+        withSchedule(daily('09:00'));
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+        clock = new Date('2026-10-31T08:55:00Z');
+        buffer.failAfterApply('EditPosts');
+
+        expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'uncertain' });
+        expect(await reconcile(deps, { olderThanMs: 0 })).toBe(1);
+
+        expect(holdRow(holdId).state).toBe('restored');
+        expect(db.prepare("SELECT status, due_at FROM posts WHERE id = 'post_1'").get()).toEqual({
+          status: 'scheduled',
+          due_at: '2026-11-01T09:00:00.000Z',
+        });
+      });
+
       it('two holds on one channel never get the same slot', async () => {
         withSchedule(daily('09:00'));
         await syncPosts(post('post_1'), post('post_2'));

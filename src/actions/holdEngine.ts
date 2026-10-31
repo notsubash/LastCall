@@ -27,6 +27,7 @@ import {
   type PostForHold,
 } from '../db/holds';
 import { channelForRestore, occupiedTimes } from '../db/queue';
+import { enqueue } from '../notify/outbox';
 import { withUserLock } from './userLock';
 
 export type HoldDeps = { db: Database; gateway: GatewayDeps; now: () => Date };
@@ -460,7 +461,17 @@ async function reconcileUser(deps: HoldDeps, userId: number, before: Date): Prom
     batch.forEach((write, j) => {
       const found = getHold(db, userId, write.holdId);
       const state = found ? shownState(db, userId, write, found, reads[j]!) : 'failed';
-      finishWrite(db, userId, write.id, `reconciled: ${state}`, state, state === 'failed' ? 'not confirmed by Buffer' : null, deps.now());
+      const dueAt = state === 'restored' ? write.intendedDueAt : undefined;
+      finishWrite(db, userId, write.id, `reconciled: ${state}`, state, state === 'failed' ? 'not confirmed by Buffer' : null, deps.now(), dueAt);
+      // The answer was lost, so no email went out with the write (FR-G1): the settled change gets its email now.
+      const refs = { holdId: write.holdId };
+      if (write.kind === 'hold' && state === 'held') enqueue(db, userId, 'held', `held:${write.holdId}`, write.postId, refs, deps.now());
+      if (write.kind === 'restore' && state === 'restored') {
+        enqueue(db, userId, 'restored', `restored:${write.holdId}`, write.postId, { ...refs, at: dueAt }, deps.now());
+      }
+      if (write.kind === 'hold' && state === 'failed') {
+        enqueue(db, userId, 'stale', `stale-unconfirmed:${write.holdId}`, write.postId, { couldNotHold: "Buffer didn't confirm the hold" }, deps.now());
+      }
       const message = state === 'released' ? CHANGED_BY_YOU : `Checked with Buffer after an unconfirmed change: ${state}`;
       logActivity(db, userId, 'reconciled', message, { postId: write.postId, holdId: write.holdId }, deps.now());
       count += 1;

@@ -3,7 +3,12 @@ import { budgetState, parseRateLimit, syncIntervalFor, WINDOW_SECONDS, type Wind
 import { pruneActivity } from '../db/activity';
 import { syncUser, type SyncDeps } from '../sync/sync';
 
-export type SchedulerDeps = SyncDeps & { checkDueLinks?: () => Promise<void>; reconcile?: () => Promise<void> };
+export type SchedulerDeps = SyncDeps & {
+  checkDueLinks?: () => Promise<void>;
+  autoActions?: () => Promise<void>;
+  reconcile?: () => Promise<void>;
+  sendEmails?: () => Promise<void>;
+};
 
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
@@ -42,7 +47,7 @@ export function currentBudget(db: Database, now: Date): ReturnType<typeof budget
   return budgetState({ ledger, header, users });
 }
 
-/** One scheduler pass: due scheduled syncs, link checks, reconcile, then hourly housekeeping. */
+/** One scheduler pass: due scheduled syncs, link checks, automatic actions, reconcile, emails, then hourly housekeeping. */
 export async function tick(deps: SchedulerDeps): Promise<void> {
   const { db } = deps;
   // The last attempt, not the last success, sets the next due time, so a failing sync is not retried every tick.
@@ -69,7 +74,9 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   }
 
   await deps.checkDueLinks?.();
+  await deps.autoActions?.();
   await deps.reconcile?.();
+  await deps.sendEmails?.();
 
   const now = deps.now();
   const last = housekept.get(db);
