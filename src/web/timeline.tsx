@@ -1,3 +1,4 @@
+import { route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
@@ -193,6 +194,44 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
   );
 }
 
+export type ScanSummary = { posts: number; withLinks: number; readable: number; blocked: number; pending: number };
+
+/** Platforms whose own feed answers for stock or status, before any check has run. */
+const FEED_CHECKERS = new Set(['shopify-feed', 'youtube-oembed']);
+
+/**
+ * The first-scan summary (§4 step 2), counted per post from routes and the checks so far, so it shows straight after
+ * the first sync (P4-04). A post is readable when any of its links is: a platform feed, or a page whose latest check
+ * found tier 1–2 evidence. It blocks checks when none is readable and one is walled or was blocked; it is pending
+ * when a page link has no check yet.
+ */
+export function scanSummary(rows: TimelineRow[]): ScanSummary {
+  const summary = { posts: rows.length, withLinks: 0, readable: 0, blocked: 0, pending: 0 };
+  for (const row of rows) {
+    const links = (row.links ?? []).filter((l) => !l.ignored);
+    if (links.length === 0) continue;
+    summary.withLinks++;
+    const kinds = links.map((l) => {
+      const checker = route(l.resolvedUrl ?? l.displayUrl);
+      if (FEED_CHECKERS.has(checker) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
+      if (checker === 'walled' || l.evidence.some((e) => e.detail === 'blocked')) return 'blocked';
+      return l.evidence.length === 0 ? 'pending' : 'other';
+    });
+    if (kinds.includes('readable')) summary.readable++;
+    else if (kinds.includes('blocked')) summary.blocked++;
+    else if (kinds.includes('pending')) summary.pending++;
+  }
+  return summary;
+}
+
+export function scanSentence(s: ScanSummary): string {
+  const parts = [`${s.posts} upcoming ${s.posts === 1 ? 'post' : 'posts'}, ${s.withLinks} with ${s.withLinks === 1 ? 'a link' : 'links'}.`];
+  if (s.withLinks > 0) parts.push(`We can read stock or status on ${s.readable}.`);
+  if (s.blocked > 0) parts.push(`${s.blocked} link to sites that block checks.`);
+  if (s.pending > 0) parts.push(`${s.pending} still being checked.`);
+  return parts.join(' ');
+}
+
 const LIVE_REFRESH = '3;url=/?live=1';
 
 export function TimelinePage(props: { email: string; groups: DayGroup[]; summary: Summary; csrf: string; notice?: string }) {
@@ -217,6 +256,7 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
         </p>
       )}
       <h2>Upcoming posts</h2>
+      <p class="scan">{scanSentence(scanSummary(rows))}</p>
       <p class="summary">
         {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
           <span>
