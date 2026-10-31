@@ -13,6 +13,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [plans/LASTCALL-REQUIREMENTS.md](plans/LASTCALL-REQUIREMENTS.md) | The spec: contest rules, FR IDs, verdict rules (§8), API facts (§9), token safety (§10), invariants (§11), risks (§12) | **Source of truth.** If anything below conflicts with it, stop and ask |
 | [GLOSSARY.md](GLOSSARY.md) | Domain terms (Post, Link, Evidence, Verdict, Hold, Restore, Release, Grant, …) | Use these words exactly in code, docs and UI copy |
 | [docs/decisions/](docs/decisions/) | ADRs: decisions that refine the spec | Binding once `Accepted` |
+| [docs/decision-log.md](docs/decision-log.md) | Every decision and implementation ruling, phase by phase, with why and when to revisit | Index; the linked source is the authority |
 | [docs/roadmap.md](docs/roadmap.md) | Strategy (tracer bullet), calendar, lean gates, critical path, cut list | |
 | [docs/phases/](docs/phases/) | One spec per phase: scope by FR ID, acceptance criteria (`P<n>-<nn>`), exit gate | What "done" means for a phase |
 | [docs/implementation/](docs/implementation/) | Task-level TDD plans, one per phase, written at phase start | What to do next |
@@ -45,6 +46,7 @@ These come from spec §10 and §11. Each one has a test. Never weaken one to mak
 - **Build order is a tracer bullet:** phase 1 drives one real post through sync → check → verdict → hold → restore before phases 2–3 widen each stage. Keep the chain working end to end after every task.
 - **Starting a phase:** use the `start-phase` skill. It reads the phase spec, checks entry criteria, writes the TDD implementation plan and **always creates the phase branch** `phase-<N>-<slug>` from an up-to-date `main`. No phase work happens on `main`.
 - **Lean code:** write only what a `P<N>-<nn>` criterion needs. No file, column, config key, dependency or abstraction "for later": the phase that needs it adds it.
+- **Decision log:** at phase start, add the phase's decisions to [docs/decision-log.md](docs/decision-log.md). At phase close, add the implementation rulings and any review fixes that changed behaviour, and the deferred items. To change a decision later, edit its row (dated) and its source.
 - **Ending a phase (before the gate):** a bloat review, then a code review.
   - `git diff --stat main...HEAD`: every added file maps to the plan's file map.
   - `npx knip` (a one-off run, not a dependency): remove unused files, exports and dependencies.

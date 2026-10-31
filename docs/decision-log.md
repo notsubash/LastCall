@@ -1,0 +1,135 @@
+# Decision log
+
+Every decision taken while building Lastcall, phase by phase, in one place, so any of them can be revisited and changed later. Each row says what was decided, why, and what would make it worth changing. The detail lives in the linked source.
+
+**How this file relates to the others**
+- [ADRs](decisions/) are the binding, hard-to-reverse decisions. Here each ADR gets one row that points to it.
+- [open-questions.md](open-questions.md) holds the `D#` decisions and the questions still waiting on Buffer (`Q#`).
+- Each phase's implementation plan has a "Decisions taken at phase start" table. The rows below summarise it.
+- Rulings made while implementing (choices the plan left open, or plan defects) are recorded here at phase close. They aren't kept anywhere else.
+
+**Keeping it current.** At phase start, add the phase's decisions here. At phase close, before the gate, add the implementation rulings and any review fixes that changed behaviour. To change a decision: edit its row (date the change), update the spec or ADR it came from, and if it's binding, write a superseding ADR.
+
+**Status values:** `Active` (in force) · `Superseded` (replaced; the row says by what) · `Revisit` (in force, but flagged to reconsider).
+
+---
+
+## Binding decisions (ADRs)
+
+| ADR | Decision | Why | Revisit if | Status |
+|---|---|---|---|---|
+| [0001](decisions/0001-hold-is-draft.md) | A hold makes the post a Buffer draft; every edit resends the just-read text and never sends assets or metadata | Day-1 runs 1–5: drafts work, edits without text fail, images survive text-only edits | Buffer changes `editPost` validation, or drafts start losing content | Active |
+| [0002](decisions/0002-stack-and-hosting.md) | Node 22 + Hono (JSX, htmx, SSE) + SQLite + Vitest + Resend on one Hetzner server (Docker Compose) | Cheapest single box; one process makes token ownership simple. Railway paused signups and Fly declined the card (2026-10-30) | More than one app instance is needed | Active (amended Oct 30) |
+| [0003](decisions/0003-token-ownership.md) | One token owner per grant: single-flight plus a DB lease, versioned commit before use, never resend after a lost answer | Buffer refresh tokens are single-use; reuse revokes the grant | Buffer documents a reuse grace window (Q1) | Active |
+| [0004](decisions/0004-deterministic-tiered-verdicts.md) | Verdicts are deterministic tiered rules (§8), no AI or scoring; walled hosts are Can't check | False Stale is the worst failure (L2); every verdict must be explainable | — | Active (amended Oct 28, 30, 31) |
+| [0005](decisions/0005-buffer-access-discipline.md) | Every Buffer request goes through one gateway: ledger, guards, 429 policy, aliases ≤ 30, WAL for writes | The rate limit is shared by every user and judge | — | Active |
+| [0006](decisions/0006-restore-strength-matches-hold.md) | Restore needs Fresh from a tier at least as strong as the one that caused the hold | A page-gone hold could otherwise never restore; a sold-out hold must not restore on "page loads" | — | Active |
+| [0007](decisions/0007-sync-cadence.md) | Scheduled sync every 3 hours (6 under budget pressure); an app open resets the timer | Hourly couldn't meet 12 requests per user per day | The rate pool grows, or users need fresher queues | Active |
+
+---
+
+## Phase 0: prove the risky bits (Oct 28–29)
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 0.1 | Build order is a tracer bullet: one real post through sync → check → verdict → hold → restore before widening | Proves the whole chain early | — | [roadmap](roadmap.md), D13 |
+| 0.2 | Lean gates: auditor at G2, G4, G5, G6; self-check at G0, G1, G3 | Time | — | [roadmap](roadmap.md), D14 |
+| 0.3 | Platform coverage: each platform gets its strongest legitimate signal; only hosts with none are walled (Can't check) | Coverage without evading blocks | A walled host offers a legitimate API | D2, [link-coverage](research/link-coverage.md) |
+| 0.4 | Judge path: the sample post gets a pre-ticked auto-hold rule scoped to the demo shop host; judges use "Restore now" | Judges see Held in seconds without waiting for §8.4 | — | D3, D11 |
+| 0.5 | Checker User-Agent always names Lastcall; never spoofed | Polite fetching (non-negotiable 9) | — | D4 |
+| 0.6 | Name Lastcall on two subdomains of `subash-pandey.com`; email through Resend on the app host | No purchase | — | D5, D6 |
+| 0.7 | Repo private; no build in public | Not a target award | — | D7 |
+| 0.8 | Token owner core in phase 1, fault injection in phase 3 | Order of risk | — | D9 |
+| 0.9 | Demo shop grows by phase: one product (1), all static states (2), public toggles (4) | Only what each phase needs | — | D10 |
+
+## Phase 1: one post end to end (Oct 30)
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 1.1 | Shop host `lastcall-shop.subash-pandey.com` | — | — | [phase 1 plan](implementation/2026-10-30-phase-1-tracer.md) |
+| 1.2 | Amazon is walled (its terms bar robots) | Terms | An ADR moves it to a 404-only check | D2 |
+| 1.3 | Sync every 3 hours, not hourly | Budget | See ADR-0007 | ADR-0007, D16 |
+| 1.4 | The tracer post is dated about 3 weeks ahead (inside the 30-day sync window), on the throwaway channel | Sync only reads 30 days ahead | Phase 4 sample posts are +6 months: sync must find them another way | D17 |
+| 1.5 | `RateLimit` headers report the app client's shared pool (observed) | Governor accuracy | Buffer changes the header | Q11 |
+| 1.6 | The gateway is keyed by grant; everything above it by user | Sign-in has no user yet | — | phase 1 plan |
+| 1.7 | Deferred: SSE live badges (to phase 4) | No phase 1 criterion | — | phase 1 plan |
+
+## Phase 2: know the truth (Oct 30)
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 2.1 | YouTube oEmbed 401/403 → "private or embedding disabled" (`none`), 400/404 → gone | Until E6 runs on a real private video | E6 shows 401/403 means removed | [phase 2 plan](implementation/2026-10-30-phase-2-truth.md), E6 |
+| 2.2 | Rules 3–5: tier 2 must agree with itself; a mixed tier 2 is Can't check, never Stale | The literal order made rule 5 unreachable | — | ADR-0004 amendment |
+| 2.3 | No microdata in tier 2 (JSON-LD only) | Spec §7 | The Woo checker (phase 5) needs it | phase 2 plan |
+| 2.4 | ATS links (Greenhouse, Lever, Ashby) use the page chain until their API checkers (phase 5) | Scope | — | phase 2 plan |
+| 2.5 | The nightly harness runs from a host crontab, not in-process | Simplest | — | D12, README |
+| 2.6 | Demo shop images deferred to phase 4 | No phase 2 criterion | — | phase 2 plan |
+| 2.7 | "Moved" means a product or job URL landing on a non-item page or a soft-404 flag; sign-in redirects are `none` | Removes false-Stale paths | — | ADR-0004 amendment |
+| 2.8 | Own harness items (Eventbrite, YouTube, Gumroad) postponed by the user | Time | Before the G4 audit, to cover non-Shopify tier 2 | G2 report |
+
+## Phase 3: act safely at scale (Oct 31)
+
+### At phase start
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 3.1 | **The first Stale on the latest check acts, whenever the post is due** (user). The "within 20 minutes" clause in §8.3 is emphasis; tier 3 still needs its 10-minute confirmation | D3's judge path must show Held within seconds; the 100% harness gate guards against a false hold | False holds appear in real use: require two Stale checks for posts due later than 20 minutes | spec §8.3, ADR-0004 amendment |
+| 3.2 | Tag names are exactly the spec's six; "event sold out" uses `held: sold out`, "page moved" uses `held: page gone`. The hold row keeps the true reason | Spec FR-F2 | Users want the finer reason in Buffer | [phase 3 plan](implementation/2026-10-31-phase-3-act-safely.md) |
+| 3.3 | Time zones through `Intl`, no date library. A wall time that occurs twice → the earlier instant; one that doesn't exist → skipped; an unknown zone → can't restore | No dependency; never guess a time | — | phase 3 plan |
+| 3.4 | Emails only for automatic actions and system events (stale found, auto-held, auto-restored, can't restore, reconnect, heads-up). A manual action shows its result on the page | Avoid emailing users about their own clicks | Users ask for confirmation emails | phase 3 plan |
+| 3.5 | An automatic hold is tried once per Stale run; a failing automatic restore waits 6 hours between tries | Rate budget (each try costs 2–4 requests) | 6 hours proves too slow for real restocks | phase 3 plan, review fix |
+| 3.6 | `RESEND_API_KEY` and `EMAIL_FROM` are both set or both unset; unset, emails stay queued | Local dev without email | — | phase 3 plan |
+| 3.7 | "Delete my data" deletes every user row; ledger rows lose the user and grant but stay (the shared rate pool counts them). Deleted user IDs are retired, never reused | The governor must keep counting; a reused ID let an old cookie open a new account (review fix) | — | phase 3 plan, migration 012 |
+| 3.8 | Q1 (refresh grace window) still open → never resend after a lost answer | Safety | Buffer answers Q1 | ADR-0003 |
+| 3.9 | Q8 (tag needs admin?) → hold without a tag and explain it | Agency users | Buffer answers Q8 | phase 3 plan |
+| 3.10 | Q12 (approval channels) → a restore Buffer refuses is reported "can't restore"; the post stays held | Never publish, never guess | Buffer answers Q12 | phase 3 plan |
+| 3.11 | The tick reconciler (every 30 s) replaces a per-sync reconcile run | It already runs more often | — | phase 3 plan |
+| 3.12 | Phase 1 holds with no causing tier are treated as tier 1 (strictest restore rule) | Never restore early | — | phase 3 plan |
+
+### While implementing (rulings)
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 3.13 | A failed alias is re-read and retried once. A refusal of the whole request (429, guard, lost grant) is reported at once, with no retry | §11 partial-failure rule; never ignore `Retry-After` (review fix) | — | `holdEngine.ts` |
+| 3.14 | A second refusal on restore is "can't restore" with Buffer's message | Q12 | — | `holdEngine.ts` |
+| 3.15 | Slots handed out within one restore call are tracked per channel, and a slot restore updates the cached due time | Two holds must never share a slot | — | `holdEngine.ts` |
+| 3.16 | The reconciler checks a restore against the time it meant to set (the slot, not always the original) | Slot restores | — | `holds.ts` |
+| 3.17 | The reconciler emails every settled hold or restore, manual ones included | A lost answer left the user with "will check again" | Users find the extra email noisy | `holdEngine.ts` |
+| 3.18 | Notification rows queued before emails existed are marked sent on upgrade (migration 009) | Don't email stale history on the first deploy | — | migration 009 |
+| 3.19 | Notification dedupe keys include the user where IDs could repeat across users | Keys are unique across the table | — | `autoActions.ts` |
+| 3.20 | Rule scope hosts are compared without a port | `SHOP_HOST` is a bare host | A scoped host on a non-default port | `core/policy/rules.ts` |
+| 3.21 | Every Buffer write gets a WAL row, including a delete the guard refuses (settled as "refused") | Non-negotiable 5: log every attempt | — | `client.ts` |
+| 3.22 | The operator demo toggle acts on products only | It could set a job to "sold out" | Phase 4 public toggles replace it | `operator.tsx` |
+| 3.23 | The real end-to-end script acts only on its own posts, scopes its hold rules to the shop host, cleans up every row it made, and refuses to run while a local server holds the port | It must never touch real posts or race the server (review fix) | — | `scripts/e2e-real.ts` |
+| 3.24 | Created test posts are recorded as samples one by one, before a later bad answer can throw | Otherwise Lastcall couldn't delete them | — | `client.ts` |
+| 3.25 | An automatic hold that throws still emails every post: held if its hold row says so, stale otherwise | A thrown error lost the email (review fix) | — | `autoActions.ts` |
+| 3.26 | One email that can't be rendered counts as a failed attempt, not a stuck outbox | Review fix | — | `outbox.ts` |
+
+### Deferred (known, accepted for now)
+
+| # | Item | Revisit when |
+|---|---|---|
+| 3.27 | Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag | Operator page work (phase 5) |
+| 3.28 | During delete-my-data, an automatic hold between the restore and the delete isn't listed | Before the judge rehearsal |
+| 3.29 | The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Privacy pass (phase 5) |
+| 3.30 | A held post whose only link is ignored never auto-restores, and nothing says so | Design pass (phase 5) |
+| 3.31 | A post skipped as "changed in Buffer" isn't auto-held again until a restart | If real users hit it |
+| 3.32 | The email's link line shows the normalised URL, not the one the user wrote | Design pass (phase 5) |
+| 3.33 | Small duplications (`hostOf` four times, the refresh-alert constant twice); the harness gate reads its folder every tick | Phase 5 cleanup |
+
+---
+
+## Still open (waiting on Buffer or an experiment)
+
+| Item | Current default | Where |
+|---|---|---|
+| Q1 refresh-token grace window | Never resend after a lost answer | [open-questions](open-questions.md) |
+| Q2 exact access-token lifetime | Assume `expires_in` | open-questions |
+| Q4 queue-slot behaviour after restore | Restore uses `customScheduled` at the original time | open-questions |
+| Q6 tags changing during judging | Tagless fallback exists | open-questions |
+| Q7 judges excluded from the rate limit | Ask again before Nov 13 | open-questions |
+| Q8 attaching a tag needs admin? | Tagless fallback | open-questions |
+| Q12 restoring on approval channels | Report "can't restore" | open-questions |
+| E1 Bluesky metadata survives a text-only edit | The real end-to-end run checks it | open-questions |
+| E2 queue-slot post through hold and restore | Not run | open-questions |
+| E6 YouTube private vs deleted | 401/403 → `none` | open-questions |
