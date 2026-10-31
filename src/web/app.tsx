@@ -13,6 +13,7 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
+import { listRules, setRule } from '../db/rules';
 import { nextCheckAt } from '../db/checks';
 import { listTimeline, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
@@ -29,6 +30,7 @@ import {
   SignInAgainPage,
 } from './pages';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
+import { REASONS, ruleField, SettingsPage } from './settings';
 import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 
 export type AppDeps = {
@@ -40,6 +42,8 @@ export type AppDeps = {
   sleep: (ms: number) => Promise<void>;
   /** The polite fetcher, for the operator's "Check now". */
   fetchPage: (url: string) => Promise<FetchResult>;
+  /** Spec §13.4: whether the accuracy gate lets users turn automatic holds on. Closed when not given. */
+  autoHoldAllowed?: () => boolean;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -171,6 +175,34 @@ export function createApp(deps: AppDeps): Hono {
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
     }),
   );
+
+  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
+
+  app.get('/settings', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    return c.html(
+      <SettingsPage
+        rules={listRules(deps.db, user.id)}
+        gateOpen={gateOpen()}
+        csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
+        saved={c.req.query('saved') === '1'}
+      />,
+    );
+  });
+
+  app.post('/settings', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    // P3-13: while the gate is closed, no rule can be turned on.
+    if (!gateOpen()) return c.text('Automatic holds are off until the accuracy check passes', 409);
+    const form = await c.req.parseBody();
+    deps.db.transaction(() => {
+      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
+    })();
+    return c.redirect('/settings?saved=1', 303);
+  });
 
   app.route('/operator', createOperatorApp(deps));
 

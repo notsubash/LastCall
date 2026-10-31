@@ -205,7 +205,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
 describe('repository signatures (P1-07)', () => {
   /** Functions with no user to scope by. */
   const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity']);
-  const FILES = ['queue.ts', 'holds.ts', 'activity.ts'];
+  const FILES = ['queue.ts', 'holds.ts', 'activity.ts', 'rules.ts'];
 
   /** The top-level parameter declarations of the parameter list that opens at `open`, whitespace collapsed. */
   function parameters(src: string, open: number): string[] {

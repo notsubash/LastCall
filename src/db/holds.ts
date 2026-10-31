@@ -65,7 +65,7 @@ export function getPostForHold(db: Database, userId: number, postId: string): Po
       `SELECT pl.match_key,
          (SELECT json_object('verdict', v.verdict, 'reason', v.reason, 'tier', v.tier_used, 'evidence', v.evidence_ids)
           FROM verdicts v WHERE v.match_key = pl.match_key ORDER BY v.decided_at DESC, v.id DESC LIMIT 1) AS latest
-       FROM post_links pl WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
+       FROM post_links pl WHERE pl.user_id = ? AND pl.post_id = ? AND pl.ignored = 0 ORDER BY pl.match_key`,
     )
     .all(userId, postId) as { match_key: string; latest: string | null }[];
   type Latest = { verdict: VerdictValue; reason: string | null; tier: number | null; evidence: string | null };

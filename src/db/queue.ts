@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import { matchKey, route, type ExtractedLink } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
+import { logActivity } from './activity';
 import { evidenceForPost, type LinkEvidence } from './checks';
 import type { CachedPost, FreshPost } from '../sync/diff';
 import type { ScheduleDay } from '../core/schedule/slots';
@@ -62,6 +63,16 @@ export function channelForRestore(
     | undefined;
   if (!row) return undefined;
   return { timeZone: row.timezone ?? 'UTC', schedule: row.posting_schedule ? (JSON.parse(row.posting_schedule) as ScheduleDay[]) : [] };
+}
+
+/** FR-F4 "Ignore this link": the link no longer counts toward the post's verdict. False for another user's post. */
+export function ignoreLink(db: Database, userId: number, postId: string, matchKey: string, now: Date): boolean {
+  const changed = db
+    .prepare('UPDATE post_links SET ignored = 1 WHERE user_id = ? AND post_id = ? AND match_key = ?')
+    .run(userId, postId, matchKey).changes;
+  if (changed === 0) return false;
+  logActivity(db, userId, 'link_ignored', `Ignored a link: ${hostOf(matchKey)}`, { postId, matchKey }, now);
+  return true;
 }
 
 /** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
@@ -206,7 +217,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     is_disconnected: number | null;
   }[];
   const links = db.prepare(
-    `SELECT l.display_url,
+    `SELECT l.display_url, pl.ignored,
        (SELECT json_object('verdict', v.verdict, 'reason', v.reason) FROM verdicts v
         WHERE v.match_key = pl.match_key ORDER BY v.decided_at DESC, v.id DESC LIMIT 1) AS latest
      FROM post_links pl JOIN links l ON l.match_key = pl.match_key
@@ -217,9 +228,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
   );
 
   return posts.map((p) => {
-    const rows = links.all(userId, p.id) as { display_url: string; latest: string | null }[];
+    const rows = links.all(userId, p.id) as { display_url: string; ignored: number; latest: string | null }[];
     type Latest = { verdict: VerdictValue; reason: string | null };
-    const verdicts = rows.map((r) => (r.latest === null ? undefined : (JSON.parse(r.latest) as Latest)));
+    // An ignored link stays in the drawer but not in the post verdict (FR-F4).
+    const verdicts = rows.filter((r) => r.ignored === 0).map((r) => (r.latest === null ? undefined : (JSON.parse(r.latest) as Latest)));
     const row: TimelineRow = {
       postId: p.id,
       channelName: p.name ?? 'Unknown channel',

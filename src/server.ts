@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
+import { autoHoldAllowed } from './actions/harnessGate';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
@@ -23,7 +24,7 @@ const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, con
 // Link checks fetch the linked sites only, never Buffer.
 const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl) });
 
-const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage });
+const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: () => autoHoldAllowed('harness/reports') });
 
 // Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')

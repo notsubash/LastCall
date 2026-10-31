@@ -121,16 +121,18 @@ export type LinkEvidence = {
   resolvedUrl?: string;
   verdict?: Verdict & { decidedAt: Date };
   evidence: (Evidence & { id: number })[];
+  /** The user chose "Ignore this link": it no longer counts toward the post verdict. */
+  ignored: boolean;
 };
 
 /** The post's links with their latest verdict and the evidence that verdict cites. Scoped to the user's post. */
 export function evidenceForPost(db: Database, userId: number, postId: string): LinkEvidence[] {
   const links = db
     .prepare(
-      `SELECT l.match_key, l.resolved_url FROM post_links pl JOIN links l ON l.match_key = pl.match_key
+      `SELECT l.match_key, l.resolved_url, pl.ignored FROM post_links pl JOIN links l ON l.match_key = pl.match_key
        WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
     )
-    .all(userId, postId) as { match_key: string; resolved_url: string | null }[];
+    .all(userId, postId) as { match_key: string; resolved_url: string | null; ignored: number }[];
   const cited = db.prepare(
     `SELECT id, tier, source, says, reason, notice, detail, raw_excerpt, fetched_at FROM evidence
      WHERE id IN (SELECT value FROM json_each(
@@ -148,6 +150,7 @@ export function evidenceForPost(db: Database, userId: number, postId: string): L
     const entry: LinkEvidence = {
       // The shared match key, not `display_url`: that is the first poster's URL, tracking parameters included.
       displayUrl: link.match_key,
+      ignored: link.ignored === 1,
       evidence: (cited.all(link.match_key) as Row[]).map((row) => {
         const e: Evidence & { id: number } = {
           id: row.id,

@@ -183,6 +183,7 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
       <nav>
         <span>Signed in as {email}</span>
         <a href="/activity">Activity</a>
+        <a href="/settings">Settings</a>
       </nav>
       {notice && (
         <p class="notice" role="status">

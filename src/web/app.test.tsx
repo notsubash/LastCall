@@ -542,6 +542,7 @@ describe('timeline, hold and restore', () => {
   let app: ReturnType<typeof createApp>;
   let userId: number;
   let cookie: string;
+  let gateOpen: boolean;
 
   const ledger = () => count(db, 'buffer_requests');
   const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
@@ -591,10 +592,51 @@ describe('timeline, hold and restore', () => {
     ];
     saveOrganizations(db, userId, buffer.state.organizations, clock);
     const fetchPage = async () => ({ ok: false as const, error: 'network' as const, redirects: [] });
-    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage });
+    gateOpen = false;
+    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen });
     cookie = await sessionCookie(userId);
   });
   afterEach(() => db.close());
+
+  describe('settings (FR-F5, P3-13)', () => {
+    it('P3-13 settings toggles are disabled while the gate is closed, and a POST saves nothing', async () => {
+      const html = await (await home('/settings')).text();
+      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      expect(boxes).toHaveLength(7);
+      for (const box of boxes) expect(box).toContain('disabled');
+      expect(html).toContain('Automatic holds are off until');
+
+      const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
+
+      expect(res.status).toBe(409);
+      expect(count(db, 'rules')).toBe(0);
+    });
+
+    it('with the gate open, ticking sold out stores a hold rule and the page shows it ticked', async () => {
+      gateOpen = true;
+
+      const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/settings?saved=1');
+      expect(db.prepare("SELECT reason, scope_host, action FROM rules WHERE action = 'hold'").all()).toEqual([
+        { reason: 'sold out', scope_host: '', action: 'hold' },
+      ]);
+      const html = await (await home('/settings?saved=1')).text();
+      expect(html).toMatch(/<input[^>]*name="hold:sold out"[^>]*checked/);
+      expect(html).not.toMatch(/<input[^>]*name="hold:job closed"[^>]*checked/);
+    });
+
+    it('POST /settings without CSRF → 403', async () => {
+      gateOpen = true;
+      expect((await submit('/settings', { 'hold:sold out': '1' })).status).toBe(403);
+      expect(count(db, 'rules')).toBe(0);
+    });
+
+    it('the timeline links to settings', async () => {
+      expect(await (await home()).text()).toContain('href="/settings"');
+    });
+  });
 
   it('GET / syncs on open, then lists the synced posts by day with text badges and no script', async () => {
     const res = await home();
