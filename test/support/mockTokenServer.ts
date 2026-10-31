@@ -26,7 +26,7 @@ export function createMockTokenServer(bufferFetch?: typeof fetch) {
   const refreshTokens = new Map<string, { chain: Chain; spent: boolean }>();
   let calls = 0;
   let refreshCalls = 0;
-  let nextFailure: 'invalid_grant' | 'network' | undefined;
+  let nextFailure: 'invalid_grant' | 'network' | 'timeout' | undefined;
   let parked: Promise<void> | undefined;
 
   const issue = (chain: Chain): TokenPair => {
@@ -88,6 +88,11 @@ export function createMockTokenServer(bufferFetch?: typeof fetch) {
       nextFailure = undefined;
       throw new TypeError('fetch failed');
     }
+    if (nextFailure === 'timeout') {
+      // What fetch raises once the client's AbortSignal.timeout fires, without waiting 10 seconds.
+      nextFailure = undefined;
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
     return response;
   };
 
@@ -122,8 +127,8 @@ export function createMockTokenServer(bufferFetch?: typeof fetch) {
         release();
       };
     },
-    /** The next token request answers `invalid_grant`, or is acted on and then its response is lost. */
-    failNext(kind: 'invalid_grant' | 'network'): void {
+    /** The next token request answers `invalid_grant`, or is acted on and then its response is lost or times out. */
+    failNext(kind: 'invalid_grant' | 'network' | 'timeout'): void {
       nextFailure = kind;
     },
     /** Token-endpoint calls only. */

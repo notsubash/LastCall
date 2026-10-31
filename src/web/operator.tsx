@@ -4,7 +4,11 @@ import type { AppDeps } from './app';
 import { Layout } from './pages';
 import { csrfToken, readSession, verifyCsrf } from './session';
 
-// Hidden operator controls (W1.7): the demo item toggle and "Check now". Anyone but the operator gets a 404.
+// Hidden operator controls (W1.7): the demo item toggle and "Check now", plus refresh counts (TS-9). Anyone but the
+// operator gets a 404.
+
+/** TS-9: more than this many refreshes in a UTC day is flagged (expected about 24). */
+const REFRESH_ALERT_OVER = 30;
 
 type DemoState = 'in_stock' | 'sold_out';
 type DemoItem = { id: string; kind: string; state: DemoState };
@@ -36,6 +40,10 @@ export function createOperatorApp(deps: AppDeps): Hono {
     if (!session) return c.notFound();
     const csrf = csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch);
     const items = deps.db.prepare('SELECT id, kind, state FROM demo_items ORDER BY id').all() as DemoItem[];
+    // TS-9: a count from an earlier UTC day is not today's.
+    const refreshes = deps.db
+      .prepare("SELECT id, CASE WHEN refreshes_day = ? THEN refreshes_today ELSE 0 END AS today FROM grants WHERE user_id IS NOT NULL ORDER BY id")
+      .all(deps.now().toISOString().slice(0, 10)) as { id: number; today: number }[];
     return c.html(
       <Layout title="Operator · Lastcall">
         <h2>Demo shop</h2>
@@ -52,6 +60,14 @@ export function createOperatorApp(deps: AppDeps): Hono {
             </form>
           );
         })}
+        <h2>Refreshes today</h2>
+        <ul>
+          {refreshes.map((g) => (
+            <li>
+              Grant {g.id}: {g.today} refreshes today{g.today > REFRESH_ALERT_OVER ? ', Alert' : ''}
+            </li>
+          ))}
+        </ul>
         <h2>Links</h2>
         <form method="post" action="/operator/check-now">
           <input type="hidden" name="csrf" value={csrf} />
