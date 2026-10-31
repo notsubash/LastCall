@@ -3,6 +3,9 @@ import type { Database } from 'better-sqlite3';
 import { openDb } from './db';
 import { saveCheck } from './checks';
 import { getPostForHold } from './holds';
+import { listActivity } from './activity';
+import { ignoreLink, listTimeline } from './queue';
+import { listRules, setRule } from './rules';
 
 const NOW = new Date('2026-10-30T12:00:00.000Z');
 const KEY = 'https://s.test/products/tee';
@@ -35,5 +38,40 @@ describe('getPostForHold', () => {
     );
     const decidingId = (db.prepare("SELECT id FROM evidence WHERE source = 'jsonld'").get() as { id: number }).id;
     expect(getPostForHold(db, 1, 'p1')!.stale).toEqual({ reason: 'sold out', tier: 2, evidenceId: decidingId });
+  });
+
+  it('P3-16 an ignored Stale link no longer makes the post Stale, and the drawer still shows it as ignored', () => {
+    const KEY2 = 'https://s.test/products/other';
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (1, 'p1', ?, 'text')").run(KEY2);
+    for (const key of [KEY, KEY2]) {
+      db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify', ?)").run(key, key, NOW.toISOString());
+    }
+    const stale = { verdict: 'stale' as const, reason: 'sold out', tierUsed: 1 as const, conflicts: [] };
+    const fresh = { verdict: 'fresh' as const, reason: 'in stock', tierUsed: 1 as const, conflicts: [] };
+    const e = { tier: 1 as const, source: 'shopify-feed', detail: '', rawExcerpt: '', fetchedAt: NOW };
+    saveCheck(db, KEY, [{ ...e, says: 'unavailable', reason: 'sold out' }], stale, NOW);
+    saveCheck(db, KEY2, [{ ...e, says: 'available' }], fresh, NOW);
+    expect(getPostForHold(db, 1, 'p1')!.verdict).toBe('stale');
+
+    expect(ignoreLink(db, 1, 'p1', KEY, NOW)).toBe(true);
+
+    expect(getPostForHold(db, 1, 'p1')!.verdict).toBe('fresh');
+    const [row] = listTimeline(db, 1);
+    expect(row!.linkVerdicts).toEqual(['fresh']);
+    expect(row!.links!.map((l) => [l.displayUrl, l.ignored])).toEqual([
+      [KEY2, false],
+      [KEY, true],
+    ].sort());
+    expect(listActivity(db, 1, 10)).toMatchObject([{ kind: 'link_ignored', message: 'Ignored a link: s.test' }]);
+  });
+
+  it("ignoreLink and listRules don't cross users", () => {
+    db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (2, 'b', 'b@example.com', ?)`).run(NOW.toISOString());
+    setRule(db, 1, 'sold out', 'hold');
+
+    expect(ignoreLink(db, 2, 'p1', KEY, NOW)).toBe(false);
+    expect(listRules(db, 2)).toEqual([]);
+    expect(listRules(db, 1)).toEqual([{ reason: 'sold out', scopeHost: '', action: 'hold' }]);
+    expect(db.prepare('SELECT ignored FROM post_links WHERE user_id = 1').get()).toEqual({ ignored: 0 });
   });
 });

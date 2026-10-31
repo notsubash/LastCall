@@ -35,6 +35,8 @@ const REFRESH_AHEAD_MS = 5 * 60_000;
 const EXPIRY_MARGIN_MS = 60_000;
 const LEASE_MS = 30_000;
 const LEASE_POLL_MS = 250;
+/** TS-9: more refreshes than this for one grant in a UTC day raises an operator alert (expected about 24). */
+const REFRESH_ALERT_OVER = 30;
 const UNCONFIRMED_MESSAGE =
   'Could not confirm a renewal of the Buffer connection. Using the current one until it expires.';
 
@@ -158,23 +160,31 @@ export function createTokenOwner(deps: TokenOwnerDeps): TokenOwner {
 
       unstored = true;
       const expiresAt = new Date(deps.now().getTime() + pair.expires_in * 1000 - EXPIRY_MARGIN_MS);
+      const day = deps.now().toISOString().slice(0, 10);
       const committed = db
         .prepare(
           `UPDATE grants SET access_enc = ?, refresh_enc = ?, version = version + 1, expires_at = ?,
-             lease_owner = NULL, lease_until = NULL
-           WHERE id = ? AND version = ?`,
+             lease_owner = NULL, lease_until = NULL,
+             refreshes_today = CASE WHEN refreshes_day = ? THEN refreshes_today + 1 ELSE 1 END, refreshes_day = ?
+           WHERE id = ? AND version = ?
+           RETURNING refreshes_today`,
         )
-        .run(
+        .get(
           seal(pair.access_token, deps.tokenKey),
           seal(pair.refresh_token, deps.tokenKey),
           expiresAt.toISOString(),
+          day,
+          day,
           grantId,
           row.version,
-        );
+        ) as { refreshes_today: number } | undefined;
       unstored = false;
-      if (committed.changes === 0) {
+      if (!committed) {
         // A stale writer: someone else committed first. Their pair wins and ours is discarded.
         return stored(grantId);
+      }
+      if (committed.refreshes_today === REFRESH_ALERT_OVER + 1) {
+        console.warn(`Refresh alert: grant ${grantId} refreshed ${committed.refreshes_today} times today`);
       }
       if (row.user_id !== null) {
         logActivity(db, row.user_id, 'token_refreshed', 'Renewed the Buffer connection.', { grantId }, deps.now());

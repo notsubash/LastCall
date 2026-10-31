@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { serve } from '@hono/node-server';
+import { autoHoldAllowed } from './actions/harnessGate';
+import { runAutoActions } from './actions/autoActions';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
@@ -9,6 +11,8 @@ import { loadConfig } from './config';
 import { openDb } from './db/db';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
+import { resendMailer } from './notify/mailer';
+import { sendPending } from './notify/outbox';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -23,7 +27,12 @@ const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, con
 // Link checks fetch the linked sites only, never Buffer.
 const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl) });
 
-const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage });
+const gate = () => autoHoldAllowed('harness/reports');
+const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: gate });
+
+// Without a Resend key and sender (local dev), emails stay queued in `notifications`.
+const mailer = config.resendApiKey && config.emailFrom ? resendMailer({ apiKey: config.resendApiKey, from: config.emailFrom, fetch }) : undefined;
+if (!mailer) console.log('Email disabled: RESEND_API_KEY and EMAIL_FROM are not set');
 
 // Local dev needs HTTPS for the OAuth redirect URI; in production Caddy terminates TLS in front of it.
 const tls = config.appBaseUrl.startsWith('https://localhost')
@@ -51,7 +60,13 @@ startScheduler({
   checkDueLinks: async () => {
     await checkDueLinks({ db, fetchPage, now });
   },
+  autoActions: () => runAutoActions({ ...holdDeps, autoHoldAllowed: gate }),
   reconcile: async () => {
     await reconcile(holdDeps, { olderThanMs: 60_000 });
   },
+  ...(mailer && {
+    sendEmails: async () => {
+      await sendPending({ db, mailer, appBaseUrl: config.appBaseUrl, now });
+    },
+  }),
 });

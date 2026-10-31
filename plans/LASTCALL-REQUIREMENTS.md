@@ -238,6 +238,7 @@ Event informational statuses (postponed, rescheduled, moved online) produce **Fr
 - **Stale** + rule set to auto-hold → hold. Otherwise notify.
 - **Can't check** → never act. Optionally notify (rule 8).
 - A verdict must be **Stale on the latest check** at the time of acting. If a post is due within 20 minutes, act on the first Stale from tier 1 or 2. Tier 3 still needs its confirmation.
+  *Amended 2026-10-31 ([ADR-0004](../docs/decisions/0004-deterministic-tiered-verdicts.md)): the first Stale from tier 1 or 2 on the latest check acts whenever the post is due. The 20-minute clause stresses that pre-flight never waits for a later check. Tier 3 Stale still needs rule 6's confirmation.*
 
 ### 8.4 Restore rule
 A held post is restored when **every** link on it is Fresh on **two consecutive checks at least 5 minutes apart**, from a tier **at least as strong as the tier that caused the hold**, or when the user restores it by hand (amended 2026-10-28, [ADR-0006](../docs/decisions/0006-restore-strength-matches-hold.md)):

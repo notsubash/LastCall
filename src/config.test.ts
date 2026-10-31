@@ -118,3 +118,19 @@ describe('loadConfig', () => {
     expect(loadConfig({ ...validEnv(), PORT: '8080' }).port).toBe(8080);
   });
 });
+
+describe('loadConfig: email', () => {
+  it('reads RESEND_API_KEY and EMAIL_FROM together', () => {
+    const config = loadConfig({ ...validEnv(), RESEND_API_KEY: 're_key', EMAIL_FROM: 'Lastcall <notify@lastcall.example>' });
+    expect(config).toMatchObject({ resendApiKey: 're_key', emailFrom: 'Lastcall <notify@lastcall.example>' });
+  });
+
+  it('leaves email off when both are unset', () => {
+    expect(loadConfig(validEnv())).toMatchObject({ resendApiKey: undefined, emailFrom: undefined });
+  });
+
+  it('refuses one without the other, without echoing the key', () => {
+    expect(() => loadConfig({ ...validEnv(), RESEND_API_KEY: SENTINEL })).toThrow('RESEND_API_KEY and EMAIL_FROM must be set together');
+    expect(() => loadConfig({ ...validEnv(), RESEND_API_KEY: SENTINEL })).not.toThrow(SENTINEL);
+  });
+});

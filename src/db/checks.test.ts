@@ -82,7 +82,7 @@ describe('verdict storage', () => {
     });
 
     it('an unchecked link has no verdict and no evidence', () => {
-      expect(evidenceForPost(db, 1, 'p1')).toEqual([{ displayUrl: KEY, resolvedUrl: 'https://s.test/en-gb/products/tee', evidence: [] }]);
+      expect(evidenceForPost(db, 1, 'p1')).toEqual([{ displayUrl: KEY, resolvedUrl: 'https://s.test/en-gb/products/tee', evidence: [], ignored: false }]);
     });
 
     it("shows the shared match key, never the first poster's tracking parameters", () => {

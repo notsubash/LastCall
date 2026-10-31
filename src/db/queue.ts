@@ -1,8 +1,10 @@
 import type { Database } from 'better-sqlite3';
 import { matchKey, route, type ExtractedLink } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
+import { logActivity } from './activity';
 import { evidenceForPost, type LinkEvidence } from './checks';
 import type { CachedPost, FreshPost } from '../sync/diff';
+import type { ScheduleDay } from '../core/schedule/slots';
 import type { SyncedChannel } from '../sync/parse';
 
 // The cached queue: organizations, channels, posts and their links. Posts keep an 80-character excerpt and a hash,
@@ -36,16 +38,71 @@ export function listOrganizations(db: Database, userId: number): { id: string; n
 
 export function upsertChannels(db: Database, userId: number, orgId: string, channels: SyncedChannel[], now: Date): void {
   const upsert = db.prepare(
-    `INSERT INTO channels (user_id, id, org_id, name, service, timezone, is_disconnected, fetched_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO channels (user_id, id, org_id, name, service, timezone, is_disconnected, posting_schedule, fetched_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (user_id, id) DO UPDATE SET org_id = excluded.org_id, name = excluded.name, service = excluded.service,
-       timezone = excluded.timezone, is_disconnected = excluded.is_disconnected, fetched_at = excluded.fetched_at`,
+       timezone = excluded.timezone, is_disconnected = excluded.is_disconnected,
+       posting_schedule = excluded.posting_schedule, fetched_at = excluded.fetched_at`,
   );
   db.transaction(() => {
     for (const c of channels) {
-      upsert.run(userId, c.id, orgId, c.name, c.service, c.timezone, c.isDisconnected ? 1 : 0, now.toISOString());
+      const schedule = JSON.stringify(c.postingSchedule ?? []);
+      upsert.run(userId, c.id, orgId, c.name, c.service, c.timezone, c.isDisconnected ? 1 : 0, schedule, now.toISOString());
     }
   })();
+}
+
+/** The channel's zone and posting schedule, for choosing a restore slot. */
+export function channelForRestore(
+  db: Database,
+  userId: number,
+  channelId: string,
+): { timeZone: string; schedule: ScheduleDay[] } | undefined {
+  const row = db.prepare('SELECT timezone, posting_schedule FROM channels WHERE user_id = ? AND id = ?').get(userId, channelId) as
+    | { timezone: string | null; posting_schedule: string | null }
+    | undefined;
+  if (!row) return undefined;
+  return { timeZone: row.timezone ?? 'UTC', schedule: row.posting_schedule ? (JSON.parse(row.posting_schedule) as ScheduleDay[]) : [] };
+}
+
+/** What a confirm page shows about the user's post, with its links' match keys. Undefined for another user's post. */
+export function postSummary(
+  db: Database,
+  userId: number,
+  postId: string,
+): { excerpt: string; channelName: string; matchKeys: string[] } | undefined {
+  const post = db
+    .prepare(
+      `SELECT p.text_excerpt, c.name FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
+       WHERE p.user_id = ? AND p.id = ?`,
+    )
+    .get(userId, postId) as { text_excerpt: string; name: string | null } | undefined;
+  if (!post) return undefined;
+  const keys = db.prepare('SELECT match_key FROM post_links WHERE user_id = ? AND post_id = ? ORDER BY match_key').all(userId, postId) as {
+    match_key: string;
+  }[];
+  return { excerpt: post.text_excerpt, channelName: post.name ?? 'Unknown channel', matchKeys: keys.map((k) => k.match_key) };
+}
+
+/** FR-F4 "Ignore this link": the link no longer counts toward the post's verdict. False for another user's post. */
+export function ignoreLink(db: Database, userId: number, postId: string, matchKey: string, now: Date): boolean {
+  const changed = db
+    .prepare('UPDATE post_links SET ignored = 1 WHERE user_id = ? AND post_id = ? AND match_key = ?')
+    .run(userId, postId, matchKey).changes;
+  if (changed === 0) return false;
+  logActivity(db, userId, 'link_ignored', `Ignored a link: ${hostOf(matchKey)}`, { postId, matchKey }, now);
+  return true;
+}
+
+/** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
+export function occupiedTimes(db: Database, userId: number, channelId: string, exceptPostId: string): Date[] {
+  const rows = db
+    .prepare(
+      `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND id != ? AND status = 'scheduled'
+         AND left_queue_at IS NULL AND due_at IS NOT NULL`,
+    )
+    .all(userId, channelId, exceptPostId) as { due_at: string }[];
+  return rows.map((row) => new Date(row.due_at));
 }
 
 /** When this organization's channels were last read; the oldest channel counts. */
@@ -83,17 +140,10 @@ export function cachedPosts(db: Database, userId: number, orgId: string): Cached
 }
 
 /**
- * One transaction: upserts this sync's posts and their links (new links are due for a check now), then marks cached
- * posts this sync did not return as left the queue, except posts with a live hold. Returns the IDs it marked.
+ * Upserts posts and their links (new links are due for a check now), stamped with `syncId`. Never marks other posts
+ * as left the queue: the end-to-end script caches its own test posts this way, outside the sync window.
  */
-export function applyPosts(
-  db: Database,
-  userId: number,
-  orgId: string,
-  posts: QueuePost[],
-  syncId: string,
-  now: Date,
-): { leftQueue: string[] } {
+export function upsertPosts(db: Database, userId: number, orgId: string, posts: QueuePost[], syncId: string, now: Date): void {
   const at = now.toISOString();
   const upsertPost = db.prepare(
     `INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, share_mode, text_excerpt, text_hash, tag_ids,
@@ -110,15 +160,7 @@ export function applyPosts(
     `INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (match_key) DO UPDATE SET checker_id = excluded.checker_id`,
   );
-  const markLeft = db.prepare(
-    `UPDATE posts SET left_queue_at = ?
-     WHERE user_id = ? AND org_id = ? AND left_queue_at IS NULL AND last_seen_sync IS NOT ?
-       AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = posts.user_id AND h.post_id = posts.id
-                       AND h.state IN ('holding', 'held', 'restoring'))
-     RETURNING id`,
-  );
-
-  return db.transaction(() => {
+  db.transaction(() => {
     for (const p of posts) {
       const tagIds = JSON.stringify(p.tagIds);
       upsertPost.run(userId, p.id, orgId, p.channelId, p.status, p.dueAt, p.shareMode, p.excerpt, p.textHash, tagIds, at, syncId);
@@ -129,7 +171,31 @@ export function applyPosts(
         insertLink.run(key, link.url, route(link.url), at);
       }
     }
-    const left = markLeft.all(at, userId, orgId, syncId) as { id: string }[];
+  })();
+}
+
+/**
+ * One transaction: upserts this sync's posts and their links, then marks cached posts this sync did not return as
+ * left the queue, except posts with a live hold. Returns the IDs it marked.
+ */
+export function applyPosts(
+  db: Database,
+  userId: number,
+  orgId: string,
+  posts: QueuePost[],
+  syncId: string,
+  now: Date,
+): { leftQueue: string[] } {
+  const markLeft = db.prepare(
+    `UPDATE posts SET left_queue_at = ?
+     WHERE user_id = ? AND org_id = ? AND left_queue_at IS NULL AND last_seen_sync IS NOT ?
+       AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = posts.user_id AND h.post_id = posts.id
+                       AND h.state IN ('holding', 'held', 'restoring'))
+     RETURNING id`,
+  );
+  return db.transaction(() => {
+    upsertPosts(db, userId, orgId, posts, syncId, now);
+    const left = markLeft.all(now.toISOString(), userId, orgId, syncId) as { id: string }[];
     return { leftQueue: left.map((row) => row.id) };
   })();
 }
@@ -157,7 +223,7 @@ export type TimelineRow = {
   /** Each link with its latest verdict and cited evidence (the evidence drawer). */
   links?: LinkEvidence[];
   /** The post's latest hold, in any state. */
-  hold?: { id: number; state: string; reason: string; originalDueAt: string; lastError?: string };
+  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
@@ -179,20 +245,21 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     is_disconnected: number | null;
   }[];
   const links = db.prepare(
-    `SELECT l.display_url,
+    `SELECT l.display_url, pl.ignored,
        (SELECT json_object('verdict', v.verdict, 'reason', v.reason) FROM verdicts v
         WHERE v.match_key = pl.match_key ORDER BY v.decided_at DESC, v.id DESC LIMIT 1) AS latest
      FROM post_links pl JOIN links l ON l.match_key = pl.match_key
      WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
   );
   const latestHold = db.prepare(
-    'SELECT id, state, reason, original_due_at, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
+    'SELECT id, state, reason, original_due_at, tagless, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
 
   return posts.map((p) => {
-    const rows = links.all(userId, p.id) as { display_url: string; latest: string | null }[];
+    const rows = links.all(userId, p.id) as { display_url: string; ignored: number; latest: string | null }[];
     type Latest = { verdict: VerdictValue; reason: string | null };
-    const verdicts = rows.map((r) => (r.latest === null ? undefined : (JSON.parse(r.latest) as Latest)));
+    // An ignored link stays in the drawer but not in the post verdict (FR-F4).
+    const verdicts = rows.filter((r) => r.ignored === 0).map((r) => (r.latest === null ? undefined : (JSON.parse(r.latest) as Latest)));
     const row: TimelineRow = {
       postId: p.id,
       channelName: p.name ?? 'Unknown channel',
@@ -208,10 +275,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as
-      | { id: number; state: string; reason: string; original_due_at: string; last_error: string | null }
+      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null }
       | undefined;
     if (hold) {
-      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at };
+      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1 };
       if (hold.last_error !== null) row.hold.lastError = hold.last_error;
     }
     return row;

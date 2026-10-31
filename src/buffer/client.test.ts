@@ -9,7 +9,8 @@ import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createMockBuffer, type MockPost } from '../../test/support/mockBuffer';
 import { CREATE_TAG, editPostsDocument, readPostsDocument } from './documents';
 import { BufferError, type GatewayDeps } from './gateway';
-import { createTag, editPosts, readPosts } from './client';
+import { createPosts, createTag, deletePosts, editPosts, readPosts } from './client';
+import { UnsafeRequestError } from './guards';
 
 const tokenKey = Buffer.alloc(32, 9);
 const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
@@ -52,6 +53,7 @@ describe('typed client', () => {
   let buffer: ReturnType<typeof createMockBuffer>;
   let gw: GatewayDeps;
   let grantId: number;
+  let userId: number;
 
   const post = (id: string, over: Partial<MockPost> = {}): MockPost => ({
     id,
@@ -76,7 +78,7 @@ describe('typed client', () => {
     buffer = createMockBuffer(server);
     const tokens = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey, config, sleep: async () => {}, ownerId: 'test' });
     grantId = insertPendingGrant(db, server.seedGrant(), tokenKey, clock);
-    attachGrant(db, grantId, buffer.state.account, clock);
+    userId = attachGrant(db, grantId, buffer.state.account, clock);
     gw = { db, fetch: buffer.fetch, now, tokens, sleep: async () => {} };
     buffer.state.posts = [post('post_1'), post('post_2')];
   });
@@ -167,6 +169,67 @@ describe('typed client', () => {
         message: 'You must be an admin',
       });
       expect(buffer.state.tags).toEqual([]);
+    });
+  });
+  describe('createPosts and deletePosts (end-to-end script, P3-17)', () => {
+    const input = (n: number) => ({
+      channelId: 'chan_fake_0001',
+      text: `[Lastcall test] ${n}`,
+      schedulingType: 'automatic' as const,
+      mode: 'customScheduled' as const,
+      dueAt: DUE,
+    });
+    const writes = () => db.prepare('SELECT kind, result, reconciled_at FROM buffer_writes ORDER BY id').all();
+    const ledger = () => (db.prepare('SELECT count(*) AS n FROM buffer_requests').get() as { n: number }).n;
+
+    it('creates every post in one aliased request, logs the write and records each as a sample post', async () => {
+      buffer.state.posts = [];
+      const results = await createPosts(gw, grantId, userId, [input(1), input(2)], 'e2e create');
+
+      expect(results.every((r) => r.ok)).toBe(true);
+      expect(buffer.requests.map((r) => [r.operation, Object.keys(r.variables)])).toEqual([['CreatePosts', ['c0', 'c1']]]);
+      const ids = results.map((r) => (r.ok ? r.value.id : ''));
+      expect(db.prepare('SELECT post_id FROM sample_posts WHERE user_id = ? ORDER BY post_id').all(userId)).toEqual(ids.sort().map((post_id) => ({ post_id })));
+      expect(writes()).toEqual([{ kind: 'createPost', result: `ok:${ids.join(',')}`, reconciled_at: expect.any(String) }]);
+      expect(String((db.prepare('SELECT request_body FROM buffer_writes').get() as { request_body: string }).request_body)).not.toContain('[Lastcall test]');
+    });
+
+    it('records each created post as a sample before a bad answer for a later alias throws', async () => {
+      buffer.state.posts = [];
+      const real = gw.fetch;
+      gw.fetch = (async (input, init) => {
+        const res = await real(input, init);
+        if (!String(init?.body).includes('mutation CreatePosts')) return res;
+        const body = (await res.json()) as { data: Record<string, { post: Record<string, unknown> }> };
+        delete body.data.c1!.post.id;
+        return new Response(JSON.stringify(body), { status: 200 });
+      }) as typeof fetch;
+
+      await expect(createPosts(gw, grantId, userId, [input(1), input(2)], 'e2e create')).rejects.toThrow('without an id');
+
+      const first = buffer.state.posts[0]!.id;
+      expect(db.prepare('SELECT post_id FROM sample_posts WHERE user_id = ?').all(userId)).toEqual([{ post_id: first }]);
+      expect(writes()).toEqual([{ kind: 'createPost', result: `ok:${first}; failed: 1`, reconciled_at: expect.any(String) }]);
+    });
+
+    it('deletes the posts it created in one aliased request', async () => {
+      buffer.state.posts = [];
+      const created = await createPosts(gw, grantId, userId, [input(1), input(2)], 'e2e create');
+      const ids = created.map((r) => (r.ok ? r.value.id : ''));
+
+      const results = await deletePosts(gw, grantId, userId, ids, 'e2e delete');
+
+      expect(results.every((r) => r.ok)).toBe(true);
+      expect(buffer.state.posts).toEqual([]);
+      expect(buffer.requests.at(-1)).toEqual({ operation: 'DeletePosts', variables: { d0: ids[0], d1: ids[1] } });
+    });
+
+    it('P3-17 deletePosts refuses a post Lastcall did not create, before any request', async () => {
+      await expect(deletePosts(gw, grantId, userId, ['post_1'], 'e2e delete')).rejects.toBeInstanceOf(UnsafeRequestError);
+
+      expect(ledger()).toBe(0);
+      expect(buffer.state.posts.map((p) => p.id)).toContain('post_1');
+      expect(writes()).toEqual([{ kind: 'deletePost', result: expect.stringMatching(/^refused: /), reconciled_at: expect.any(String) }]);
     });
   });
 });

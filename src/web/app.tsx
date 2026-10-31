@@ -7,14 +7,17 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
-import { hold, restore, type HoldDeps } from '../actions/holdEngine';
+import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
-import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
+import { listRules, setRule } from '../db/rules';
 import { nextCheckAt } from '../db/checks';
-import { listTimeline, saveOrganizations } from '../db/queue';
+import { getHold } from '../db/holds';
+import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import type { FetchResult } from '../fetcher/fetcher';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
@@ -24,11 +27,15 @@ import {
   AboutCheckerPage,
   ActivityPage,
   BufferUnavailablePage,
+  ConfirmPage,
+  DeleteAccountPage,
+  DeletedPage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
 } from './pages';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
+import { REASONS, ruleField, SettingsPage } from './settings';
 import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 
 export type AppDeps = {
@@ -40,6 +47,8 @@ export type AppDeps = {
   sleep: (ms: number) => Promise<void>;
   /** The polite fetcher, for the operator's "Check now". */
   fetchPage: (url: string) => Promise<FetchResult>;
+  /** Spec §13.4: whether the accuracy gate lets users turn automatic holds on. Closed when not given. */
+  autoHoldAllowed?: () => boolean;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -156,20 +165,122 @@ export function createApp(deps: AppDeps): Hono {
 
   app.post('/posts/:id/hold', (c) =>
     act(c, async (userId) => {
-      const outcome = await hold(holdDeps, userId, c.req.param('id'));
-      if (outcome.kind === 'held') return 'held';
-      if (outcome.kind !== 'skipped') return 'failed';
-      return outcome.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome.why];
+      const [outcome] = await hold(holdDeps, userId, [c.req.param('id')], 'manual');
+      if (outcome!.kind === 'held') return 'held';
+      if (outcome!.kind !== 'skipped') return 'failed';
+      return outcome!.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome!.why];
     }),
   );
 
   app.post('/holds/:id{[0-9]+}/restore', (c) =>
     act(c, async (userId) => {
-      const outcome = await restore(holdDeps, userId, Number(c.req.param('id')));
-      if (outcome.kind === 'failed') return outcome.message === NOT_HELD ? 'not_held' : 'failed';
-      return outcome.kind === 'uncertain' ? 'failed' : outcome.kind;
+      const [outcome] = await restore(holdDeps, userId, [Number(c.req.param('id'))], 'manual');
+      if (outcome!.kind === 'failed') return outcome!.message === NOT_HELD ? 'not_held' : 'failed';
+      if (outcome!.kind === 'restored') return outcome!.slot ? 'restored_slot' : 'restored';
+      return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
     }),
   );
+
+  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
+
+  app.get('/settings', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    return c.html(
+      <SettingsPage
+        rules={listRules(deps.db, user.id)}
+        gateOpen={gateOpen()}
+        csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
+        saved={c.req.query('saved') === '1'}
+      />,
+    );
+  });
+
+  app.post('/settings', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    // P3-13: while the gate is closed, no rule can be turned on.
+    if (!gateOpen()) return c.text('Automatic holds are off until the accuracy check passes', 409);
+    const form = await c.req.parseBody();
+    deps.db.transaction(() => {
+      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
+    })();
+    return c.redirect('/settings?saved=1', 303);
+  });
+
+  // Email action links land here. GET only shows a form; the POST to the action's own route does the work.
+  app.get('/confirm', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    const csrf = csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch);
+    const action = c.req.query('action');
+    if (action === 'restore') {
+      const found = getHold(deps.db, user.id, Number(c.req.query('hold')));
+      const post = found && postSummary(deps.db, user.id, found.postId);
+      if (!found || !post) return c.notFound();
+      return c.html(
+        <ConfirmPage question="Restore this post?" {...post} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
+      );
+    }
+    const postId = c.req.query('post') ?? '';
+    const post = postSummary(deps.db, user.id, postId);
+    if (!post) return c.notFound();
+    const path = `/posts/${encodeURIComponent(postId)}`;
+    if (action === 'hold') {
+      return c.html(<ConfirmPage question="Hold this post?" {...post} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
+    }
+    const link = c.req.query('link') ?? '';
+    if (action === 'ignore' && post.matchKeys.includes(link)) {
+      return c.html(
+        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
+      );
+    }
+    return c.notFound();
+  });
+
+  app.post('/posts/:id/ignore', (c) =>
+    act(c, async (userId) => {
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
+    }),
+  );
+
+  /** The user's held posts, for the delete pages. */
+  const heldPosts = (userId: number) =>
+    listTimeline(deps.db, userId)
+      .filter((row) => row.hold?.state === 'held')
+      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName }));
+
+  app.get('/account/delete', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    return c.html(<DeleteAccountPage held={heldPosts(user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
+  });
+
+  app.post('/account/delete', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const userId = session.user.id;
+    const form = await c.req.parseBody();
+    const held = heldPosts(userId);
+    let restored = new Set<number>();
+    if (form.restoreFirst === '1' && held.length > 0) {
+      // A restore that fails doesn't block the deletion: the page lists what's left in Drafts.
+      try {
+        const outcomes = await restore(holdDeps, userId, held.map((h) => h.holdId), 'manual');
+        restored = new Set(outcomes.filter((o) => o.kind === 'restored' || o.kind === 'released').map((o) => o.holdId));
+      } catch (err) {
+        console.error(`Restore before delete failed: ${errorLabel(err)}`);
+      }
+    }
+    await withUserLock(userId, async () => deleteUserData(deps.db, userId));
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.html(<DeletedPage leftInDrafts={held.filter((h) => !restored.has(h.holdId))} />);
+  });
 
   app.route('/operator', createOperatorApp(deps));
 
@@ -265,8 +376,6 @@ export function createApp(deps: AppDeps): Hono {
 }
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
-/** The message restore() gives for a hold that exists but isn't `held`. */
-const NOT_HELD = 'This post is not held';
 
 type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
 

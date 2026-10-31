@@ -233,6 +233,15 @@ describe('scheduler', () => {
     });
   });
 
+  it('runs checks, then automatic actions, then reconcile, then emails', async () => {
+    const order: string[] = [];
+    const step = (name: string) => async () => void order.push(name);
+
+    await tick({ ...deps, checkDueLinks: step('checks'), autoActions: step('auto'), reconcile: step('reconcile'), sendEmails: step('emails') });
+
+    expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails']);
+  });
+
   it('runs link checks and reconcile on every tick', async () => {
     const checkDueLinks = vi.fn(async () => {});
     const reconcile = vi.fn(async () => {});

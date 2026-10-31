@@ -24,7 +24,9 @@ export function attachGrant(db: Database, grantId: number, account: { id: string
   return db.transaction(() => {
     const { id: userId } = db
       .prepare(
-        `INSERT INTO users (buffer_account_id, email, created_at) VALUES (?, ?, ?)
+        // A new user's ID is above every ID in use or retired (deleteUserData): an ID is never reused.
+        `INSERT INTO users (id, buffer_account_id, email, created_at)
+         VALUES (max(coalesce((SELECT max(id) FROM users), 0), coalesce((SELECT max(id) FROM retired_user_ids), 0)) + 1, ?, ?, ?)
          ON CONFLICT (buffer_account_id) DO UPDATE SET email = excluded.email
          RETURNING id`,
       )
@@ -36,6 +38,19 @@ export function attachGrant(db: Database, grantId: number, account: { id: string
     // The sign-in's own requests were logged before the user existed.
     db.prepare('UPDATE buffer_requests SET user_id = ? WHERE grant_id = ? AND user_id IS NULL').run(userId, grantId);
     return userId;
+  })();
+}
+
+/**
+ * FR-A5: deletes every row of the user. Every per-user table cascades from `users`. Ledger rows only lose the user
+ * and grant: the rate limit is shared by every user, so the governor still counts them. The user ID is retired, never
+ * reused, so an old session cookie can't open a later account.
+ */
+export function deleteUserData(db: Database, userId: number): void {
+  db.transaction(() => {
+    db.prepare('UPDATE buffer_requests SET user_id = NULL, grant_id = NULL WHERE user_id = ?').run(userId);
+    db.prepare('INSERT OR IGNORE INTO retired_user_ids (id) VALUES (?)').run(userId);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
   })();
 }
 

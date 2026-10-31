@@ -26,7 +26,7 @@ export function syncDocument(opts: { channels: boolean; held: boolean }): string
     `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
   ];
   if (opts.channels) {
-    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected }');
+    fields.unshift('  channels: channels(input: {organizationId: $org}) { id name service timezone isDisconnected postingSchedule { day paused times } }');
   }
   if (opts.held) {
     fields.push(
@@ -83,8 +83,32 @@ export function editPostsDocument(n: number): string {
   return `mutation EditPosts(${params}) {\n${fields}\n}`;
 }
 
+/** The end-to-end script's test posts in one request, aliased c0…c(n−1). Variables are `{ c0: CreatePostInput, … }`. */
+export function createPostsDocument(n: number): string {
+  const aliases = aliasesFor('createPostsDocument', 'c', n);
+  const params = aliases.map((a) => `$${a}: CreatePostInput!`).join(', ');
+  const fields = aliases.map((a) => `  ${a}: createPost(input: $${a}) { ${POST_ACTION_RESULT} }`).join('\n');
+  return `mutation CreatePosts(${params}) {\n${fields}\n}`;
+}
+
+/** Deletes posts Lastcall created, aliased d0…d(n−1). DeletePostPayload has no InvalidInputError member. */
+export function deletePostsDocument(n: number): string {
+  const aliases = aliasesFor('deletePostsDocument', 'd', n);
+  const params = aliases.map((a) => `$${a}: PostId!`).join(', ');
+  const fields = aliases
+    .map((a) => `  ${a}: deletePost(input: { id: $${a} }) { __typename ... on DeletePostSuccess { id } ... on MutationError { message } }`)
+    .join('\n');
+  return `mutation DeletePosts(${params}) {\n${fields}\n}`;
+}
+
 /** Colour of every held tag Lastcall creates. */
 export const HELD_TAG_COLOR = '#B45309';
+
+/**
+ * The organization's tags (first page of up to 100, sorted by name), read only when creating a held tag fails:
+ * the tag may already exist from an earlier install or a deleted account.
+ */
+export const HELD_TAGS = 'query HeldTags($org: OrganizationId!) { tagsV2(first: 100, input: { organizationId: $org }) { edges { node { id name } } } }';
 
 /** CreateTagPayload is TagActionSuccess or a MutationError member; it has no InvalidInputError (docs reference). */
 export const CREATE_TAG =

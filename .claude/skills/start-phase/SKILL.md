@@ -22,7 +22,8 @@ The phase spec says **what** done means. This skill produces the plan that says 
    - Real-API tasks state their Buffer request cost and require the user's go-ahead.
    - The plan's last task is **Phase close**: the bloat review and code review from `CLAUDE.md` → "Ending a phase", then the gate.
 7. **Branch:** always create `phase-<N>-<slug>` (for example `phase-1-tracer`) from an up-to-date `main` (the previous phase merged), with `git switch -c`. The user has given standing approval for this. Never do phase work on `main`.
-8. **Update** the `Current phase:` line in `CLAUDE.md`.
+8. **Update** the `Current phase:` line in `CLAUDE.md`, and add the plan's "Decisions taken at phase start" to `docs/decision-log.md` under a new phase section.
+   At phase close, the same section gets the implementation rulings, the review fixes that changed behaviour, and the deferred items.
 9. **Hand off** with the execution choice from writing-plans (subagent-driven or native).
 
 ## Red flags

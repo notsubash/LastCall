@@ -1,3 +1,5 @@
+import type { ScheduleDay } from '../../src/core/schedule/slots';
+
 const ENDPOINT = 'https://api.buffer.com';
 
 export type MockPost = {
@@ -21,6 +23,7 @@ export type MockChannel = {
   service: string;
   timezone: string;
   isDisconnected: boolean;
+  postingSchedule?: ScheduleDay[];
 };
 type MockState = {
   account: { id: string; email: string };
@@ -98,7 +101,14 @@ const handlers: Record<string, Handler> = {
     if (/\bchannels:/.test(query)) {
       data.channels = state.channels
         .filter((c) => c.orgId === v.org)
-        .map(({ id, name, service, timezone, isDisconnected }) => ({ id, name, service, timezone, isDisconnected }));
+        .map(({ id, name, service, timezone, isDisconnected, postingSchedule = [] }) => ({
+          id,
+          name,
+          service,
+          timezone,
+          isDisconnected,
+          postingSchedule,
+        }));
     }
     if (/\bheld:/.test(query)) {
       const heldTags = new Set(v.heldTags as string[]);
@@ -132,9 +142,66 @@ const handlers: Record<string, Handler> = {
       }),
     ),
 
+  CreatePosts: (state, _query, v, ctx) =>
+    Object.fromEntries(
+      Object.entries(v).map(([alias, raw]) => {
+        const failure = ctx.failure(alias);
+        if (failure) return [alias, failure];
+        const input = raw as Vars & { assets?: { image: { url: string; metadata: { altText: string } } }[] };
+        const channel = state.channels.find((c) => c.id === input.channelId);
+        const p: MockPost = {
+          id: `post_fake_created_${state.posts.length + 1}`,
+          orgId: channel?.orgId ?? '',
+          channelId: String(input.channelId),
+          status: 'scheduled',
+          dueAt: String(input.dueAt),
+          shareMode: String(input.mode),
+          text: String(input.text),
+          tags: [],
+          metadata: { __typename: 'BlueskyPostMetadata', linkAttachment: null },
+          assets: (input.assets ?? []).map((a) => ({ __typename: 'ImageAsset', source: a.image.url, mimeType: 'image/png', image: { altText: a.image.metadata.altText } })),
+          updatedAt: new Date(0).toISOString(),
+        };
+        state.posts.push(p);
+        const { id, status, dueAt, text, shareMode } = p;
+        return [alias, { __typename: 'PostActionSuccess', post: { id, status, dueAt, text, shareMode } }];
+      }),
+    ),
+
+  DeletePosts: (state, _query, v, ctx) =>
+    Object.fromEntries(
+      Object.entries(v).map(([alias, id]) => {
+        const failure = ctx.failure(alias);
+        if (failure) return [alias, failure];
+        const i = state.posts.findIndex((p) => p.id === id);
+        if (i < 0) return [alias, { __typename: 'NotFoundError', message: 'Post not found' }];
+        state.posts.splice(i, 1);
+        return [alias, { __typename: 'DeletePostSuccess', id }];
+      }),
+    ),
+
+  /** The end-to-end script's full read: content fields included, to compare before and after. */
+  E2ERead: (state, _query, v, ctx) =>
+    Object.fromEntries(
+      Object.entries(v).map(([alias, id]) => {
+        const p = state.posts.find((post) => post.id === id);
+        if (!p) return [alias, ctx.notFound(alias)];
+        const { status, dueAt, text, shareMode, metadata, assets } = p;
+        return [alias, { id: p.id, status, dueAt, text, shareMode, tags: tagRefs(p), metadata, assets }];
+      }),
+    ),
+
+  HeldTags: (state, _query, v) => ({
+    tagsV2: { edges: state.tags.filter((t) => t.orgId === v.org).map((t) => ({ node: { id: t.id, name: t.name } })) },
+  }),
+
   CreateTag: (state, _query, v, ctx) => {
     const failure = ctx.failure('createTag');
     if (failure) return { createTag: failure };
+    // As Buffer answers (real run, 2026-10-31): one name per organization.
+    if (state.tags.some((t) => t.orgId === v.org && t.name === v.name)) {
+      return { createTag: { __typename: 'MutationError', message: 'Tag with the same name already exists' } };
+    }
     const tag = { id: `tag_fake_${state.tags.length + 1}`, orgId: String(v.org), name: String(v.name) };
     state.tags.push(tag);
     return { createTag: { __typename: 'TagActionSuccess', tag: { id: tag.id, name: tag.name } } };
@@ -158,7 +225,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     tags: [],
   };
   const requests: MockRequest[] = [];
-  const failures = new Map<string, Failure>();
+  const failures = new Map<string, Failure[]>();
   const applyThenFail = new Set<string>();
   const queuedErrors = new Map<string, GqlError>();
   let hook: ((operation: string, variables: Vars) => void) | undefined;
@@ -179,11 +246,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     const errors: GqlError[] = [];
     const ctx: Ctx = {
       notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
-      failure: (alias) => {
-        const failure = failures.get(alias);
-        failures.delete(alias);
-        return failure;
-      },
+      failure: (alias) => failures.get(alias)?.shift(),
       queuedError: (alias) => {
         const error = queuedErrors.get(alias);
         if (!error) return false;
@@ -197,8 +260,9 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     return json(errors.length > 0 ? { data, errors } : { data }, 200);
   }) as typeof fetch;
 
+  /** Queues a failure: each call fails one more answer for that alias. */
   const failNext = (alias: string, typename: string, message: string) =>
-    failures.set(alias, { __typename: typename, message });
+    failures.set(alias, [...(failures.get(alias) ?? []), { __typename: typename, message }]);
 
   const onRequest = (fn: (operation: string, variables: Vars) => void) => (hook = fn);
   const failAfterApply = (operation: string) => applyThenFail.add(operation);

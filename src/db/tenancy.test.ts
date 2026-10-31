@@ -5,7 +5,9 @@ import { Hono } from 'hono';
 import { setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { openDb } from './db';
-import { attachGrant, insertPendingGrant } from './accounts';
+import { attachGrant, deleteUserData, insertPendingGrant } from './accounts';
+import { setRule } from './rules';
+import { enqueue } from '../notify/outbox';
 import { listActivity } from './activity';
 import { getPostForHold, liveHold } from './holds';
 import { cachedPosts, heldTagIds, listTimeline, saveOrganizations, upsertChannels } from './queue';
@@ -41,6 +43,8 @@ const config: Config = {
   databasePath: ':memory:',
   shopHost: 'shop.example.com',
   operatorAccountId: undefined,
+  resendApiKey: undefined,
+  emailFrom: undefined,
 };
 
 describe('two users whose Buffer views share post p1 and its URL', () => {
@@ -83,7 +87,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (A)`), post('p2', `Only A's post ${SHOP_URL}`)];
     await syncUser(deps, aId, 'scheduled');
     seedStale();
-    expect(await hold(deps, aId, 'p2')).toMatchObject({ kind: 'held' });
+    expect((await hold(deps, aId, ['p2'], 'manual'))[0]).toMatchObject({ kind: 'held' });
 
     buffer.state.posts = [post('p1', `Last few tees left ${SHOP_URL} (B)`)];
     await syncUser(deps, bId, 'scheduled');
@@ -119,6 +123,53 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     });
   });
   afterEach(() => db.close());
+
+  it('P3-10 deleteUserData removes every user-scoped row of one user, in every table, and keeps the other user', async () => {
+    await syncBoth();
+    setRule(db, aId, 'sold out', 'hold');
+    setRule(db, bId, 'sold out', 'hold');
+    for (const userId of [aId, bId]) {
+      enqueue(db, userId, 'stale', `stale:${userId}:p1:1`, 'p1', {}, clock);
+      db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, `sample-${userId}`, clock.toISOString());
+      db.prepare("INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, 'held: job closed', ?)").run(userId, ORG, `tag-${userId}`);
+      db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, 'createTag', '{}', ?)").run(userId, clock.toISOString());
+    }
+    // Every table with a user_id column, found from the schema so a new table can't slip past this test.
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[])
+      .map((t) => t.name)
+      .filter((name) => (db.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]).some((c) => c.name === 'user_id'));
+    const rowsOf = (table: string, userId: number) =>
+      (db.prepare(`SELECT count(*) AS n FROM "${table}" WHERE user_id = ?`).get(userId) as { n: number }).n;
+    const before = Object.fromEntries(tables.map((t) => [t, [rowsOf(t, aId), rowsOf(t, bId)]]));
+    for (const table of tables) expect(before[table]![0], `seed ${table} for user A`).toBeGreaterThan(0);
+    const ledgerRows = ledger();
+
+    deleteUserData(db, aId);
+
+    for (const table of tables) {
+      expect(rowsOf(table, aId), table).toBe(0);
+      expect(rowsOf(table, bId), table).toBe(before[table]![1]);
+    }
+    expect(db.prepare('SELECT count(*) AS n FROM users WHERE id = ?').get(aId)).toEqual({ n: 0 });
+    // The shared rate pool still counts A's requests, without the account.
+    expect(ledger()).toBe(ledgerRows);
+    expect((db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE user_id IS NULL').get() as { n: number }).n).toBe(before.buffer_requests![0]);
+  });
+
+  it("after the newest user deletes their data, the next sign-up gets a new ID and the old cookie can't open it", async () => {
+    await syncBoth();
+    const oldCookie = await sessionCookie(bId);
+    deleteUserData(db, bId);
+    expect(db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE grant_id IS NOT NULL AND user_id IS NULL').get()).toEqual({ n: 0 });
+
+    const grantId = insertPendingGrant(db, { access_token: 'a', refresh_token: 'r', expires_in: 3600 }, config.tokenKey, clock);
+    const newcomer = attachGrant(db, grantId, { id: 'acct_fake_new', email: 'new@example.com' }, clock);
+
+    expect(newcomer).not.toBe(bId);
+    const html = await (await app.request(`${BASE}/`, { headers: { cookie: oldCookie } })).text();
+    expect(html).toContain('Sign in with Buffer');
+    expect(html).not.toContain('new@example.com');
+  });
 
   it('each user sees only their own rows in the timeline, cache and activity', async () => {
     await syncBoth();
@@ -160,7 +211,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     const aPostBefore = postRow(aId, 'p1');
     const editsBefore = buffer.requests.filter((r) => r.operation === 'EditPosts').length;
 
-    expect(await hold(deps, bId, 'p1')).toMatchObject({ kind: 'held' });
+    expect((await hold(deps, bId, ['p1'], 'manual'))[0]).toMatchObject({ kind: 'held' });
 
     expect(buffer.requests.filter((r) => r.operation === 'EditPosts')).toHaveLength(editsBefore + 1);
     expect(liveHold(db, bId, 'p1')?.state).toBe('held');
@@ -169,7 +220,8 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     expect(listActivity(db, aId, 100)).toEqual(aActivity);
     expect(heldTagIds(db, aId, ORG)).toEqual(aTags);
     expect(heldTagIds(db, bId, ORG)).toHaveLength(1);
-    expect(heldTagIds(db, bId, ORG)[0]).not.toBe(aTags[0]);
+    // Both users' Buffer views are one organization, which allows one tag per name: B finds and caches it itself.
+    expect(heldTagIds(db, bId, ORG)[0]).toBe(aTags[0]);
     expect(postRow(aId, 'p1')).toEqual(aPostBefore);
     expect(liveHold(db, aId, 'p1')).toBeUndefined();
   });
@@ -178,7 +230,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     await syncBoth();
     const before = ledger();
 
-    expect(await hold(deps, bId, 'p2')).toEqual({ kind: 'skipped', why: 'not found' });
+    expect((await hold(deps, bId, ['p2'], 'manual'))[0]).toEqual({ postId: 'p2', kind: 'skipped', why: 'not found' });
 
     expect(ledger()).toBe(before);
   });
@@ -204,8 +256,8 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
 
 describe('repository signatures (P1-07)', () => {
   /** Functions with no user to scope by. */
-  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity']);
-  const FILES = ['queue.ts', 'holds.ts', 'activity.ts'];
+  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity', 'staleCandidates', 'restoreCandidates']);
+  const FILES = ['queue.ts', 'holds.ts', 'activity.ts', 'rules.ts'];
 
   /** The top-level parameter declarations of the parameter list that opens at `open`, whitespace collapsed. */
   function parameters(src: string, open: number): string[] {
@@ -244,7 +296,7 @@ describe('repository signatures (P1-07)', () => {
 
     // Guards against an empty or mis-parsed scan passing by accident.
     expect(names).toEqual(expect.arrayContaining(['listTimeline', 'getPostForHold', 'listActivity', 'startWrite']));
-    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'unreconciledWrites']);
+    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'restoreCandidates', 'staleCandidates', 'unreconciledWrites']);
     expect(offenders).toEqual([]);
   });
 });

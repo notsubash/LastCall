@@ -44,6 +44,8 @@ const config: Config = {
   databasePath: ':memory:',
   shopHost: 'shop.example.com',
   operatorAccountId: undefined,
+  resendApiKey: undefined,
+  emailFrom: undefined,
 };
 const now = new Date('2026-10-29T12:00:00Z');
 const BASE = 'https://localhost:3443';
@@ -542,6 +544,7 @@ describe('timeline, hold and restore', () => {
   let app: ReturnType<typeof createApp>;
   let userId: number;
   let cookie: string;
+  let gateOpen: boolean;
 
   const ledger = () => count(db, 'buffer_requests');
   const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
@@ -591,10 +594,51 @@ describe('timeline, hold and restore', () => {
     ];
     saveOrganizations(db, userId, buffer.state.organizations, clock);
     const fetchPage = async () => ({ ok: false as const, error: 'network' as const, redirects: [] });
-    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage });
+    gateOpen = false;
+    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen });
     cookie = await sessionCookie(userId);
   });
   afterEach(() => db.close());
+
+  describe('settings (FR-F5, P3-13)', () => {
+    it('P3-13 settings toggles are disabled while the gate is closed, and a POST saves nothing', async () => {
+      const html = await (await home('/settings')).text();
+      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      expect(boxes).toHaveLength(7);
+      for (const box of boxes) expect(box).toContain('disabled');
+      expect(html).toContain('Automatic holds are off until');
+
+      const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
+
+      expect(res.status).toBe(409);
+      expect(count(db, 'rules')).toBe(0);
+    });
+
+    it('with the gate open, ticking sold out stores a hold rule and the page shows it ticked', async () => {
+      gateOpen = true;
+
+      const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/settings?saved=1');
+      expect(db.prepare("SELECT reason, scope_host, action FROM rules WHERE action = 'hold'").all()).toEqual([
+        { reason: 'sold out', scope_host: '', action: 'hold' },
+      ]);
+      const html = await (await home('/settings?saved=1')).text();
+      expect(html).toMatch(/<input[^>]*name="hold:sold out"[^>]*checked/);
+      expect(html).not.toMatch(/<input[^>]*name="hold:job closed"[^>]*checked/);
+    });
+
+    it('POST /settings without CSRF → 403', async () => {
+      gateOpen = true;
+      expect((await submit('/settings', { 'hold:sold out': '1' })).status).toBe(403);
+      expect(count(db, 'rules')).toBe(0);
+    });
+
+    it('the timeline links to settings', async () => {
+      expect(await (await home()).text()).toContain('href="/settings"');
+    });
+  });
 
   it('GET / syncs on open, then lists the synced posts by day with text badges and no script', async () => {
     const res = await home();
@@ -646,6 +690,164 @@ describe('timeline, hold and restore', () => {
     expect(restored.status).toBe(303);
     expect(restored.headers.get('location')).toBe('/?notice=restored');
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+  });
+
+  describe('disconnect and delete my data (FR-A5, P3-10)', () => {
+    const holdStale = async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+      buffer.requests.length = 0;
+    };
+
+    it('the delete page lists held posts and offers to restore them first', async () => {
+      await holdStale();
+
+      const html = await (await home('/account/delete')).text();
+
+      expect(html).toContain('Last few tees left');
+      expect(html).toContain('name="restoreFirst" value="1"');
+      expect(html).toContain('name="restoreFirst" value="0"');
+      expect(await (await home()).text()).toContain('href="/account/delete"');
+    });
+
+    it('P3-10 restore first, then delete: the held post is back in the queue and every row is gone', async () => {
+      await holdStale();
+
+      const res = await submit('/account/delete', { csrf: csrf(), restoreFirst: '1' });
+
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('Your Lastcall data is deleted');
+      expect(buffer.requests.map((r) => r.operation)).toEqual(['ReadPosts', 'EditPosts']);
+      expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+      expect(count(db, 'users')).toBe(0);
+      expect(count(db, 'holds')).toBe(0);
+    });
+
+    it('delete without restoring leaves the held post in Drafts and says so', async () => {
+      await holdStale();
+
+      const html = await (await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' })).text();
+
+      expect(buffer.requests).toEqual([]);
+      expect(mockPost('post_stale').status).toBe('draft');
+      expect(html).toContain('Last few tees left');
+      expect(count(db, 'users')).toBe(0);
+    });
+
+    it('without CSRF → 403 and nothing deleted', async () => {
+      await home();
+      expect((await submit('/account/delete', { restoreFirst: '0' })).status).toBe(403);
+      expect(count(db, 'users')).toBe(1);
+    });
+
+    it('after deletion the old session cookie is signed out', async () => {
+      await home();
+      await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' });
+
+      expect(await (await home()).text()).toContain('Sign in with Buffer');
+    });
+  });
+
+  describe('email action links and ignore (P3-16)', () => {
+    const anonymous = (path: string) => app.request(`${BASE}${path}`);
+
+    it('P3-16 email link while signed out shows sign-in, not a form', async () => {
+      const html = await (await anonymous('/confirm?action=hold&post=post_stale')).text();
+      expect(html).toContain('href="/auth/login"');
+      expect(html).not.toContain('<form');
+    });
+
+    it('P3-16 email link while signed in shows a POST form with CSRF, and changes nothing', async () => {
+      await home();
+      const before = ledger();
+
+      const hold = await (await home('/confirm?action=hold&post=post_stale')).text();
+      const ignore = await (await home(`/confirm?action=ignore&post=post_stale&link=${encodeURIComponent(matchKey(SHOP_URL))}`)).text();
+
+      expect(hold).toMatch(/<form method="post" action="\/posts\/post_stale\/hold">/);
+      expect(hold).toContain(`name="csrf" value="${csrf()}"`);
+      expect(hold).toContain('Last few tees left');
+      expect(ignore).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
+      expect(ignore).toContain(`name="matchKey" value="${matchKey(SHOP_URL)}"`);
+      expect(ledger()).toBe(before);
+      expect(count(db, 'holds')).toBe(0);
+    });
+
+    it('P3-16 the restore link confirms with a POST to the hold', async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+      const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
+
+      const html = await (await home(`/confirm?action=restore&hold=${holdId}`)).text();
+
+      expect(html).toMatch(new RegExp(`<form method="post" action="/holds/${holdId}/restore">`));
+    });
+
+    it("an unknown action, post, link or another user's hold on /confirm → 404", async () => {
+      await home();
+      expect((await home('/confirm?action=publish&post=post_stale')).status).toBe(404);
+      expect((await home('/confirm?action=hold&post=nope')).status).toBe(404);
+      expect((await home('/confirm?action=restore&hold=999')).status).toBe(404);
+      expect((await home('/confirm?action=ignore&post=post_stale&link=https%3A%2F%2Fnope.example')).status).toBe(404);
+    });
+
+    it('P3-16 ignore removes the link from the post verdict and logs it, with 0 requests', async () => {
+      await home();
+      seedStale();
+      const before = ledger();
+
+      const res = await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?notice=ignored');
+      const page = await (await home('/?notice=ignored')).text();
+      expect(page).toContain('Ignored that link.');
+      expect(page).not.toContain('>Stale: sold out<');
+      expect(page).toContain('>Ignored<');
+      expect(ledger()).toBe(before);
+      expect(db.prepare("SELECT message FROM activity_log WHERE kind = 'link_ignored'").get()).toEqual({ message: 'Ignored a link: shop.example.com' });
+    });
+
+    it('P3-16 the drawer offers Ignore for each link it still counts', async () => {
+      await home();
+      seedStale();
+      const page = await (await home()).text();
+      expect(page).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
+    });
+
+    it('ignore without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      expect((await submit('/posts/post_stale/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
+    it('P3-11 a tagless hold says so on the timeline', async () => {
+      await home();
+      seedStale();
+      buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+
+      const page = await (await home()).text();
+
+      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|')t let Lastcall add one\./);
+    });
+  });
+
+  it('Restore when the original time has passed and the channel has no slot → cant_restore, 0 edits', async () => {
+    await home();
+    seedStale();
+    await submit('/posts/post_stale/hold', { csrf: csrf() });
+    const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
+    clock = new Date('2026-11-02T03:25:00Z');
+    const before = ledger();
+
+    const res = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
+
+    expect(res.headers.get('location')).toBe('/?notice=cant_restore');
+    expect(ledger()).toBe(before);
+    expect(mockPost('post_stale').status).toBe('draft');
   });
 
   it.each<{ name: string; form: Record<string, string> }>([

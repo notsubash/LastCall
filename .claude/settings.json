@@ -10,6 +10,8 @@
       "Read(./**/*.key)"
     ],
     "ask": [
+      "Bash(*scripts/oauth-hold-test.ts*)",
+      "Bash(*scripts/e2e-real.ts*)",
       "Bash(node plans/lastcall-hold-test.mjs*)",
       "Bash(*lastcall-hold-test.mjs*)",
       "Bash(*BUFFER_API_KEY=*)",

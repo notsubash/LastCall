@@ -29,7 +29,9 @@ const NOTICES = {
   held: "Held. It's in your Buffer drafts.",
   restored: 'Restored to its original time.',
   released: 'Changed by you in Buffer, so Lastcall let it go.',
-  too_soon: "Can't restore yet: the original time is less than 10 minutes away or has passed.",
+  restored_slot: "Restored to the next free slot in its channel's posting schedule.",
+  cant_restore: "Can't restore this post. The reason is on the post; it stays in your Buffer drafts.",
+  ignored: "Ignored that link. The post's badge no longer counts it.",
   changed: 'This post changed in Buffer since the last sync. Reload and try again.',
   not_stale: 'Only Stale posts can be held.',
   already_held: 'This post is already held.',
@@ -82,8 +84,11 @@ function badgeText(row: TimelineRow, badge: Badge): string {
 
 const EVIDENCE_COLUMNS = ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched'];
 
-/** Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice. */
-function EvidenceDrawer({ links, summary }: { links: LinkEvidence[]; summary: string }) {
+/**
+ * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
+ * "Ignore this link" (FR-F4) for each link that still counts.
+ */
+function EvidenceDrawer({ postId, links, summary, csrf }: { postId: string; links: LinkEvidence[]; summary: string; csrf: string }) {
   return (
     <details>
       <summary>Why: {summary}</summary>
@@ -94,6 +99,17 @@ function EvidenceDrawer({ links, summary }: { links: LinkEvidence[]; summary: st
             {link.resolvedUrl && link.resolvedUrl !== link.displayUrl ? ` → ${link.resolvedUrl}` : ''}
           </p>
           <p>{link.verdict ? `Last checked ${utcTime(link.verdict.decidedAt)}` : 'Not checked yet'}</p>
+          {link.ignored ? (
+            <p>
+              <strong>Ignored</strong>
+            </p>
+          ) : (
+            <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
+              <input type="hidden" name="csrf" value={csrf} />
+              <input type="hidden" name="matchKey" value={link.displayUrl} />
+              <button type="submit">Ignore this link</button>
+            </form>
+          )}
           {link.verdict?.notice && <p>Notice: {link.verdict.notice}</p>}
           {link.evidence.length > 0 && (
             <table>
@@ -151,7 +167,8 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
       </div>
       <p class="excerpt">{row.excerpt}</p>
       {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
-      {row.links && row.links.length > 0 && <EvidenceDrawer links={row.links} summary={badgeText(row, badge)} />}
+      {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} summary={badgeText(row, badge)} csrf={csrf} />}
+      {badge === 'Held' && row.hold?.tagless && <p>Held without a tag: Buffer didn't let Lastcall add one. It's in your Buffer drafts.</p>}
       {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
         <p>
           {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
@@ -182,6 +199,8 @@ export function TimelinePage(props: { email: string; groups: DayGroup[]; summary
       <nav>
         <span>Signed in as {email}</span>
         <a href="/activity">Activity</a>
+        <a href="/settings">Settings</a>
+        <a href="/account/delete">Disconnect and delete my data</a>
       </nav>
       {notice && (
         <p class="notice" role="status">

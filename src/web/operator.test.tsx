@@ -110,6 +110,18 @@ describe('operator controls', () => {
       expect(html.split(`name="csrf" value="${csrfToken(SECRET, operatorId, 0)}"`)).toHaveLength(3);
     });
 
+    it('TS-9 shows refreshes today per grant, with an alert over 30', async () => {
+      db.prepare("UPDATE grants SET refreshes_today = 31, refreshes_day = '2026-10-30' WHERE user_id = ?").run(otherId);
+      db.prepare("UPDATE grants SET refreshes_today = 9, refreshes_day = '2026-10-29' WHERE user_id = ?").run(operatorId);
+
+      const html = await (await get(await sessionCookie(operatorId))).text();
+
+      expect(html).toContain('Refreshes today');
+      expect(html).toMatch(/Grant \d+: 31 refreshes today, Alert/);
+      // Yesterday's count is not today's.
+      expect(html).toMatch(/Grant \d+: 0 refreshes today</);
+    });
+
     it('missing session → 404', async () => {
       expect((await get()).status).toBe(404);
     });
@@ -168,6 +180,12 @@ describe('operator controls', () => {
 
     it('missing session → 404', async () => {
       expect((await post('/operator/demo/lastcall-tee', { state: 'sold_out' })).status).toBe(404);
+    });
+
+    it('a job item is not toggled by the product toggle → 404, state unchanged', async () => {
+      const res = await post('/operator/demo/barista', { csrf: csrfToken(SECRET, operatorId, 0), state: 'sold_out' }, await sessionCookie(operatorId));
+      expect(res.status).toBe(404);
+      expect(db.prepare("SELECT state FROM demo_items WHERE id = 'barista'").get()).toEqual({ state: 'open' });
     });
 
     it('an unknown state → 400', async () => {

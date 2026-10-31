@@ -7,6 +7,8 @@ import { listActivity } from '../db/activity';
 import { createMockTokenServer, MOCK_ACCESS_PREFIX, MOCK_REFRESH_PREFIX } from '../../test/support/mockTokenServer';
 import { open, seal } from './seal';
 import { createTokenOwner, SignInAgainError, type TokenOwnerDeps } from './tokenOwner';
+import { sendPending } from '../notify/outbox';
+import { createMemoryMailer } from '../../test/support/memoryMailer';
 
 const tokenKey = Buffer.alloc(32, 5);
 const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
@@ -60,7 +62,7 @@ describe('token owner', () => {
   });
   afterEach(() => db.close());
 
-  it('50 concurrent callers at expiry share exactly 1 refresh and all get the new token', async () => {
+  it('P3-09 50 concurrent callers at expiry share exactly 1 refresh and all get the new token', async () => {
     const owner = createTokenOwner(deps());
     now = new Date(firstExpiry.getTime() - minutes(4));
     const release = server.hold();
@@ -131,7 +133,7 @@ describe('token owner', () => {
     const failCommit = () =>
       db.exec("CREATE TEMP TRIGGER no_commit BEFORE UPDATE OF access_enc ON grants BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END");
 
-    it('marks the grant uncertain, so the next caller never resends the spent refresh token', async () => {
+    it('P3-09 marks the grant uncertain, so the next caller never resends the spent refresh token', async () => {
       const owner = createTokenOwner(deps());
       now = new Date(firstExpiry.getTime() - minutes(4));
       failCommit();
@@ -159,6 +161,94 @@ describe('token owner', () => {
       expect(await owner.getAccessToken(grantId)).toEqual({ token: seeded.access_token, version: 1 });
       expect(grant().status).toBe('uncertain');
       expect(server.refreshCalls).toBe(1);
+    });
+  });
+
+  it('P3-09 a token-endpoint timeout → uncertain, and 10 later callers make no second token call', async () => {
+    const owner = createTokenOwner(deps());
+    now = new Date(firstExpiry.getTime() - minutes(4));
+    server.failNext('timeout');
+
+    expect(await owner.getAccessToken(grantId)).toEqual({ token: seeded.access_token, version: 1 });
+    const results = await Promise.all(Array.from({ length: 10 }, () => owner.getAccessToken(grantId)));
+
+    expect(results.every((r) => r.token === seeded.access_token)).toBe(true);
+    expect(grant().status).toBe('uncertain');
+    expect(server.refreshCalls).toBe(1);
+  });
+
+  it('P3-09 after a crash before commit, a new token owner (a restart) never calls the token endpoint', async () => {
+    now = new Date(firstExpiry.getTime() - minutes(4));
+    db.exec("CREATE TEMP TRIGGER no_commit BEFORE UPDATE OF access_enc ON grants BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END");
+    db.exec("CREATE TEMP TRIGGER no_status BEFORE UPDATE OF status ON grants BEGIN SELECT RAISE(ABORT, 'disk I/O error'); END");
+    await expect(createTokenOwner(deps('before-crash')).getAccessToken(grantId)).rejects.toThrow('disk I/O error');
+    db.exec('DROP TRIGGER no_commit');
+    db.exec('DROP TRIGGER no_status');
+
+    now = new Date(now.getTime() + minutes(1));
+    const restarted = createTokenOwner(deps('after-restart'));
+
+    expect(await restarted.getAccessToken(grantId)).toEqual({ token: seeded.access_token, version: 1 });
+    expect(grant().status).toBe('uncertain');
+    expect(server.refreshCalls).toBe(1);
+  });
+
+  it('P3-09 invalid_grant → exactly one reconnect email listing held posts, holds untouched, no more token calls', async () => {
+    db.prepare(
+      `INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, text_excerpt, text_hash, updated_at)
+       VALUES (?, 'p1', 'o1', 'c1', 'draft', '2026-11-20T12:00:00.000Z', 'Held tee post', 'h', ?)`,
+    ).run(userId, now.toISOString());
+    for (let i = 0; i < 2; i++) {
+      db.prepare(
+        `INSERT INTO holds (user_id, post_id, org_id, channel_id, original_due_at, reason, state, held_at, updated_at)
+         VALUES (?, 'p1', 'o1', 'c1', '2026-11-20T12:00:00.000Z', 'sold out', 'held', ?, ?)`,
+      ).run(userId, now.toISOString(), now.toISOString());
+    }
+    const owner = createTokenOwner(deps());
+    now = new Date(firstExpiry.getTime() - minutes(4));
+    server.failNext('invalid_grant');
+    await expect(owner.getAccessToken(grantId)).rejects.toBeInstanceOf(SignInAgainError);
+    const mailer = createMemoryMailer();
+
+    await sendPending({ db, mailer, appBaseUrl: 'https://lastcall.example', now: () => now });
+    await sendPending({ db, mailer, appBaseUrl: 'https://lastcall.example', now: () => now });
+
+    expect(mailer.sent.map((e) => [e.to, e.subject])).toEqual([['user@example.com', 'Reconnect Lastcall to Buffer']]);
+    expect(mailer.sent[0]!.text).toContain('Held tee post');
+    expect(db.prepare("SELECT count(*) AS n FROM holds WHERE state = 'held'").get()).toEqual({ n: 2 });
+    const calls = server.calls;
+    for (let i = 0; i < 3; i++) await expect(owner.getAccessToken(grantId)).rejects.toBeInstanceOf(SignInAgainError);
+    expect(server.calls).toBe(calls);
+  });
+
+  it('P3-09 the 31st refresh in a UTC day warns once; the count resets the next day', async () => {
+    const owner = createTokenOwner(deps());
+    const alerts = () => captured.filter((line) => line.startsWith('Refresh alert')).length;
+    const before = alerts();
+    now = new Date('2026-10-30T00:30:00Z');
+    const refreshNow = async () => {
+      db.prepare('UPDATE grants SET expires_at = ? WHERE id = ?').run(new Date(now.getTime() + minutes(4)).toISOString(), grantId);
+      await owner.getAccessToken(grantId);
+      now = new Date(now.getTime() + minutes(1));
+    };
+
+    for (let i = 0; i < 30; i++) await refreshNow();
+    expect(db.prepare('SELECT refreshes_today, refreshes_day FROM grants WHERE id = ?').get(grantId)).toEqual({
+      refreshes_today: 30,
+      refreshes_day: '2026-10-30',
+    });
+    expect(alerts()).toBe(before);
+
+    await refreshNow();
+    await refreshNow();
+    expect(alerts()).toBe(before + 1);
+    expect(captured.find((line) => line.startsWith('Refresh alert'))).toBe(`Refresh alert: grant ${grantId} refreshed 31 times today`);
+
+    now = new Date('2026-10-31T00:05:00Z');
+    await refreshNow();
+    expect(db.prepare('SELECT refreshes_today, refreshes_day FROM grants WHERE id = ?').get(grantId)).toEqual({
+      refreshes_today: 1,
+      refreshes_day: '2026-10-31',
     });
   });
 
@@ -195,7 +285,7 @@ describe('token owner', () => {
     expect(server.isAccessTokenValid(fresh.token)).toBe(true);
   });
 
-  it('invalid_grant → needs_reconnect, one notification, a grant_status row, then no further token calls', async () => {
+  it('P3-09 invalid_grant → needs_reconnect, one notification, a grant_status row, then no further token calls', async () => {
     const owner = createTokenOwner(deps());
     now = new Date(firstExpiry.getTime() - minutes(4));
     server.failNext('invalid_grant');
@@ -234,7 +324,7 @@ describe('token owner', () => {
     expect(notifications()).toHaveLength(1);
   });
 
-  it('a stale writer discards its pair and returns the one written behind its back', async () => {
+  it('P3-09 a stale writer discards its pair and returns the one written behind its back', async () => {
     const owner = createTokenOwner(deps());
     now = new Date(firstExpiry.getTime() - minutes(4));
     const release = server.hold();

@@ -1,4 +1,5 @@
 import { BufferError } from '../buffer/gateway';
+import type { ScheduleDay, Weekday } from '../core/schedule/slots';
 
 export type SyncedPost = {
   id: string;
@@ -10,7 +11,14 @@ export type SyncedPost = {
   tagIds: string[];
   metadata: unknown;
 };
-export type SyncedChannel = { id: string; name: string; service: string; timezone: string; isDisconnected: boolean };
+export type SyncedChannel = {
+  id: string;
+  name: string;
+  service: string;
+  timezone: string;
+  isDisconnected: boolean;
+  postingSchedule?: ScheduleDay[];
+};
 export type SyncPage = { channels?: SyncedChannel[]; upcoming: SyncedPost[]; held: SyncedPost[]; next: string | null };
 
 type Obj = Record<string, unknown>;
@@ -70,6 +78,24 @@ function connection(value: unknown, path: string): { posts: SyncedPost[]; next: 
   return { posts, next };
 }
 
+const WEEKDAYS = new Set<string>(['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']);
+
+/**
+ * The channel's posting schedule. It only feeds restore slots, so a day or time Lastcall can't read is dropped
+ * rather than failing the sync.
+ */
+function schedule(value: unknown): ScheduleDay[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((entry): ScheduleDay[] => {
+    if (typeof entry !== 'object' || entry === null) return [];
+    const { day, paused, times } = entry as Obj;
+    const weekday = typeof day === 'string' ? day.toLowerCase() : '';
+    if (!WEEKDAYS.has(weekday) || typeof paused !== 'boolean' || !Array.isArray(times)) return [];
+    const valid = times.filter((t): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t));
+    return [{ day: weekday as Weekday, paused, times: valid }];
+  });
+}
+
 function channel(value: unknown, path: string): SyncedChannel {
   const c = obj(value, path);
   return {
@@ -78,6 +104,7 @@ function channel(value: unknown, path: string): SyncedChannel {
     service: str(c, 'service', path),
     timezone: str(c, 'timezone', path),
     isDisconnected: bool(c, 'isDisconnected', path),
+    postingSchedule: schedule(c.postingSchedule),
   };
 }
 

@@ -46,7 +46,7 @@ describe('groupByDay', () => {
 });
 
 describe('badgeFor', () => {
-  const hold = (state: string) => ({ id: 1, state, reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z' });
+  const hold = (state: string) => ({ id: 1, state, reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z', tagless: false });
 
   it.each<{ name: string; over: Partial<TimelineRow>; badge: Badge }>([
     { name: 'no links', over: { hosts: [], linkVerdicts: [] }, badge: 'No link' },
@@ -70,7 +70,7 @@ describe('TimelinePage markup', () => {
     channelDisconnected: true,
     linkVerdicts: ['stale'],
     staleReason: 'sold out',
-    hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T14:30:00.000Z' },
+    hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T14:30:00.000Z', tagless: false },
   });
 
   const render = async (notice?: string) =>
@@ -139,6 +139,7 @@ describe('evidence drawer (P2-10)', () => {
     links: [
       {
         displayUrl: 'https://bit.ly/tee',
+        ignored: false,
         resolvedUrl: 'https://shop.example.com/products/tee',
         verdict: { verdict: 'stale', reason: 'sold out', tierUsed: 1, conflicts: ['jsonld: in stock'], decidedAt },
         evidence: [
@@ -146,7 +147,7 @@ describe('evidence drawer (P2-10)', () => {
           { id: 2, tier: 2, source: 'jsonld', says: 'available', detail: 'in stock', rawExcerpt: 'availability: InStock', fetchedAt },
         ],
       },
-      { displayUrl: 'https://gig.example.com/e/1', verdict: { verdict: 'fresh', reason: 'in stock', tierUsed: 2, conflicts: [], notice: 'event postponed', decidedAt }, evidence: [] },
+      { displayUrl: 'https://gig.example.com/e/1', ignored: false, verdict: { verdict: 'fresh', reason: 'in stock', tierUsed: 2, conflicts: [], notice: 'event postponed', decidedAt }, evidence: [] },
     ],
   });
   const render = async () =>
