@@ -105,17 +105,19 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 3.25 | An automatic hold that throws still emails every post: held if its hold row says so, stale otherwise | A thrown error lost the email (review fix) | — | `autoActions.ts` |
 | 3.26 | One email that can't be rendered counts as a failed attempt, not a stuck outbox | Review fix | — | `outbox.ts` |
 
+| 3.27 | When creating a `held:` tag fails, Lastcall looks the tag up by name (`tagsV2`, first 100) and uses it; only if it isn't there does the hold go tagless. Costs one extra read, only on that failure | The real end-to-end run found `held: sold out` already in the organization (left from an earlier run), so the hold went tagless. Same for a re-signup after "delete my data" | The organization has more than 100 tags | `holdEngine.ts`, `client.ts` |
+
 ### Deferred (known, accepted for now)
 
 | # | Item | Revisit when |
 |---|---|---|
-| 3.27 | Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag | Operator page work (phase 5) |
-| 3.28 | During delete-my-data, an automatic hold between the restore and the delete isn't listed | Before the judge rehearsal |
-| 3.29 | The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Privacy pass (phase 5) |
-| 3.30 | A held post whose only link is ignored never auto-restores, and nothing says so | Design pass (phase 5) |
-| 3.31 | A post skipped as "changed in Buffer" isn't auto-held again until a restart | If real users hit it |
-| 3.32 | The email's link line shows the normalised URL, not the one the user wrote | Design pass (phase 5) |
-| 3.33 | Small duplications (`hostOf` four times, the refresh-alert constant twice); the harness gate reads its folder every tick | Phase 5 cleanup |
+| 3.28 | Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag | Operator page work (phase 5) |
+| 3.29 | During delete-my-data, an automatic hold between the restore and the delete isn't listed | Before the judge rehearsal |
+| 3.30 | The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Privacy pass (phase 5) |
+| 3.31 | A held post whose only link is ignored never auto-restores, and nothing says so | Design pass (phase 5) |
+| 3.32 | A post skipped as "changed in Buffer" isn't auto-held again until a restart | If real users hit it |
+| 3.33 | The email's link line shows the normalised URL, not the one the user wrote | Design pass (phase 5) |
+| 3.34 | Small duplications (`hostOf` four times, the refresh-alert constant twice); the harness gate reads its folder every tick | Phase 5 cleanup |
 
 ---
 

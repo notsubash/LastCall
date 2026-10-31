@@ -1,7 +1,7 @@
 import type { EditPostInput, ReadPost } from '../core/edits/edits';
 import { logActivity } from '../db/activity';
 import { finishLoggedWrite, logWrite } from '../db/holds';
-import { CREATE_TAG, createPostsDocument, deletePostsDocument, editPostsDocument, HELD_TAG_COLOR, readPostsDocument } from './documents';
+import { CREATE_TAG, createPostsDocument, HELD_TAGS, deletePostsDocument, editPostsDocument, HELD_TAG_COLOR, readPostsDocument } from './documents';
 import { UnsafeRequestError } from './guards';
 import { type AliasResult, BufferError, type GatewayDeps, request, toResult } from './gateway';
 
@@ -80,6 +80,21 @@ export async function createTag(
     throw new BufferError(200, 'Buffer returned a tag without an id');
   }
   return { ok: true, value: { id: result.value.id } };
+}
+
+/**
+ * The ID of the organization's tag with exactly this name, or undefined. Tags are an experimental surface, so an
+ * answer of another shape reads as "not found" rather than an error.
+ */
+export async function findTag(gw: GatewayDeps, grantId: number, orgId: string, name: string): Promise<string | undefined> {
+  // shortcut: reads the first 100 tags only; an organization with more needs `after` paging.
+  const data = await request<Raw>(gw, grantId, HELD_TAGS, { org: orgId }, 'find tag');
+  const edges = isObject(data.tagsV2) && Array.isArray(data.tagsV2.edges) ? data.tagsV2.edges : [];
+  for (const edge of edges) {
+    const node = isObject(edge) && isObject(edge.node) ? edge.node : undefined;
+    if (node && node.name === name && typeof node.id === 'string') return node.id;
+  }
+  return undefined;
 }
 
 /** A test post for the end-to-end script. Creating a post may carry an image; no edit ever carries assets (ADR-0001). */

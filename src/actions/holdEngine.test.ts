@@ -268,6 +268,29 @@ describe('hold engine', () => {
       expect(holdRow(outcome.holdId).tagless).toBe(1);
     });
 
+    it('uses a held tag that already exists in Buffer but not in the local cache', async () => {
+      // Left behind by an earlier install or a deleted account: Buffer refuses a second tag with the same name.
+      buffer.state.tags.push({ id: 'tag_existing_sold_out', orgId: ORG, name: 'held: sold out' });
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+
+      const outcome = await hold(deps, userId, 'post_1');
+
+      expect(outcome).toMatchObject({ kind: 'held', tagless: false });
+      expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'HeldTags', 'EditPosts']);
+      expect(mockPost('post_1').tags.map((t) => t.id)).toEqual([USER_TAG.id, 'tag_existing_sold_out']);
+      expect(db.prepare('SELECT name, tag_id FROM held_tags').all()).toEqual([{ name: 'held: sold out', tag_id: 'tag_existing_sold_out' }]);
+    });
+
+    it('stays tagless when the tag can neither be created nor found', async () => {
+      await syncPosts(post('post_1'));
+      seedVerdict('post_1', 'stale');
+      buffer.failNext('createTag', 'UnauthorizedError', 'Only organization admins can create tags');
+
+      expect(await hold(deps, userId, 'post_1')).toMatchObject({ kind: 'held', tagless: true });
+      expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'HeldTags', 'EditPosts']);
+    });
+
     it('reuses a cached held tag', async () => {
       await heldPost('post_1');
       await syncPosts(post('post_2'));

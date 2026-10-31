@@ -104,6 +104,12 @@ export function deletePostsDocument(n: number): string {
 /** Colour of every held tag Lastcall creates. */
 export const HELD_TAG_COLOR = '#B45309';
 
+/**
+ * The organization's tags (first page of up to 100, sorted by name), read only when creating a held tag fails:
+ * the tag may already exist from an earlier install or a deleted account.
+ */
+export const HELD_TAGS = 'query HeldTags($org: OrganizationId!) { tagsV2(first: 100, input: { organizationId: $org }) { edges { node { id name } } } }';
+
 /** CreateTagPayload is TagActionSuccess or a MutationError member; it has no InvalidInputError (docs reference). */
 export const CREATE_TAG =
   'mutation CreateTag($org: OrganizationId!, $name: String!, $color: String!) { createTag(input: { organizationId: $org, tag: { name: $name, color: $color } }) { __typename ... on TagActionSuccess { tag { id name } } ... on MutationError { message } } }';

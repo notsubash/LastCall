@@ -220,7 +220,8 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     expect(listActivity(db, aId, 100)).toEqual(aActivity);
     expect(heldTagIds(db, aId, ORG)).toEqual(aTags);
     expect(heldTagIds(db, bId, ORG)).toHaveLength(1);
-    expect(heldTagIds(db, bId, ORG)[0]).not.toBe(aTags[0]);
+    // Both users' Buffer views are one organization, which allows one tag per name: B finds and caches it itself.
+    expect(heldTagIds(db, bId, ORG)[0]).toBe(aTags[0]);
     expect(postRow(aId, 'p1')).toEqual(aPostBefore);
     expect(liveHold(db, aId, 'p1')).toBeUndefined();
   });

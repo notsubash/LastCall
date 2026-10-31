@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Database } from 'better-sqlite3';
-import { createTag, editPosts, readPosts } from '../buffer/client';
+import { createTag, editPosts, findTag, readPosts } from '../buffer/client';
 import { BufferError, RateLimitedError, SignInAgainError, type GatewayDeps } from '../buffer/gateway';
 import { UnsafeRequestError } from '../buffer/guards';
 import { heldTagName, holdEdit, restoreEdit, type EditPostInput, type ReadPost } from '../core/edits/edits';
@@ -254,6 +254,16 @@ async function ensureTag(
     // A refusal before or at Buffer (429, guard) was not applied; a lost answer stays for the reconciler.
     if (err instanceof RateLimitedError) finishLoggedWrite(db, userId, writeId, `failed: ${err.message}`, deps.now());
     else if (!(err instanceof BufferError)) throw err;
+  }
+  // The tag may already exist (an earlier install, a deleted account, or an answer that was lost): use it.
+  try {
+    const existing = await findTag(deps.gateway, grantId, orgId, name);
+    if (existing) {
+      saveHeldTag(db, userId, orgId, name, existing);
+      return existing;
+    }
+  } catch (err) {
+    if (!(err instanceof BufferError || err instanceof RateLimitedError)) throw err;
   }
   logActivity(deps.db, userId, 'hold_tagless', `Couldn't create the tag "${name}", so the hold has no tag`, refs, deps.now());
   return null;

@@ -191,9 +191,17 @@ const handlers: Record<string, Handler> = {
       }),
     ),
 
+  HeldTags: (state, _query, v) => ({
+    tagsV2: { edges: state.tags.filter((t) => t.orgId === v.org).map((t) => ({ node: { id: t.id, name: t.name } })) },
+  }),
+
   CreateTag: (state, _query, v, ctx) => {
     const failure = ctx.failure('createTag');
     if (failure) return { createTag: failure };
+    // As Buffer answers (real run, 2026-10-31): one name per organization.
+    if (state.tags.some((t) => t.orgId === v.org && t.name === v.name)) {
+      return { createTag: { __typename: 'MutationError', message: 'Tag with the same name already exists' } };
+    }
     const tag = { id: `tag_fake_${state.tags.length + 1}`, orgId: String(v.org), name: String(v.name) };
     state.tags.push(tag);
     return { createTag: { __typename: 'TagActionSuccess', tag: { id: tag.id, name: tag.name } } };
