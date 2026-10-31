@@ -3,7 +3,7 @@ import { BlockList, isIPv6 } from 'node:net';
 import { isChallenge } from '../core/parse/challenge';
 
 // The polite fetcher (FR-D2, FR-D3, non-negotiable 9): Lastcall User-Agent, one request per host per 5 s (every
-// redirect hop included), 10 s timeout, 2 MB cap, at most 5 redirects, Retry-After honoured, a 5-minute cache.
+// redirect hop included), 10 s timeout, 2 MB cap, at most 5 redirects, Retry-After honoured, a 5-minute cache (except for the demo shop).
 // No cookies or auth, and a bot wall is `blocked`, never retried. Links come from users' posts, so every hop must
 // resolve to a public address: private, loopback, link-local and metadata addresses are refused (SSRF).
 // shortcut: the cache and backoff live in this process's memory, fine with one app container; move them to SQLite
@@ -76,6 +76,8 @@ export function createFetcher(deps: {
   lookup?: (hostname: string) => Promise<string[]>;
   /** Tests only: allow loopback so a local server can stand in for a site. */
   allowPrivate?: boolean;
+  /** A host whose results are never cached: the demo shop, so a toggle is seen at once (FR-I4). Spacing still applies. */
+  uncachedHost?: string;
 }): (url: string, options?: FetchOptions) => Promise<FetchResult> {
   const lookup = deps.lookup ?? resolveAll;
   const nextAllowed = new Map<string, number>();
@@ -151,6 +153,7 @@ export function createFetcher(deps: {
     for (const [host, until] of backedOffUntil) if (until <= nowMs) backedOffUntil.delete(host);
     for (const [host, next] of nextAllowed) if (next <= nowMs) nextAllowed.delete(host);
 
+    if (deps.uncachedHost !== undefined && new URL(url).host.replace(/^www\./, '') === deps.uncachedHost) return get(url, options);
     const key = options.follow ? `${url} (resolve)` : url;
     const hit = cache.get(key);
     if (hit) return hit.result;

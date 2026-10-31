@@ -7,6 +7,7 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
+import { runAutoActions } from '../actions/autoActions';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
@@ -21,6 +22,7 @@ import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
+import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { syncUser } from '../sync/sync';
 import { createOperatorApp } from './operator';
@@ -50,6 +52,8 @@ export type AppDeps = {
   fetchPage: (url: string) => Promise<FetchResult>;
   /** Spec §13.4: whether the accuracy gate lets users turn automatic holds on. Closed when not given. */
   autoHoldAllowed?: () => boolean;
+  /** Tests only: receives each demo toggle's check, to await it. */
+  onDemoChecked?: (job: Promise<void>) => void;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -83,19 +87,36 @@ function sameString(a: string, b: string): boolean {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
+  const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
+  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
+
+  // FR-I4: a toggle makes the item's links due at once (so a tick sees it even if this check fails), then checks
+  // them and runs the automatic actions for their posts. One demo check at a time, in toggle order.
+  // A toggle of an item that already has a check waiting adds nothing: that check will see the latest state.
+  let demoChecks = Promise.resolve();
+  const queuedItems = new Set<string>();
+  const onDemoChange = (id: string) => {
+    const { db, now } = deps;
+    const keys = makeShopLinksDue(db, deps.config.shopHost, TOGGLES[id]!.path, now());
+    if (queuedItems.has(id)) return;
+    queuedItems.add(id);
+    const job = demoChecks.then(async () => {
+      queuedItems.delete(id);
+      const postIds = await checkLinksNow({ db, fetchPage: deps.fetchPage, now }, keys);
+      if (postIds.length > 0) await runAutoActions({ ...holdDeps, autoHoldAllowed: gateOpen }, new Set(postIds));
+    });
+    demoChecks = job.catch((err: unknown) => console.error(`Demo check failed: ${errorLabel(err)}`));
+    deps.onDemoChecked?.(demoChecks);
+  };
+
   // The demo shop answers on its own host, and only there; nothing else is served on it.
-  const shop = createShopApp({
-    db: deps.db,
-    now: deps.now,
-    onDemoChange: (id) => makeShopLinksDue(deps.db, deps.config.shopHost, TOGGLES[id]!.path, deps.now()),
-  });
+  const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
     await next();
   });
-  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
-  const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
   app.get('/health', (c) => c.json({ ok: true }));
   app.get('/privacy', (c) => c.html(<PrivacyPage />));
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
@@ -185,8 +206,6 @@ export function createApp(deps: AppDeps): Hono {
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
     }),
   );
-
-  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
 
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);

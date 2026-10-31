@@ -219,7 +219,7 @@ export function makeShopLinksDue(db: Database, shopHost: string, path: string, n
   const keys = links
     .filter(({ display_url }) => {
       const url = URL.parse(display_url);
-      return url !== null && url.host.replace(/^www\./, '') === shopHost && url.pathname.replace(/\/$/, '') === path;
+      return url !== null && url.hostname.replace(/^www\./, '') === shopHost && url.pathname.replace(/\/$/, '') === path;
     })
     .map((link) => link.match_key);
   db.transaction(() => {

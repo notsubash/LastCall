@@ -27,7 +27,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
 
 // Link checks fetch the linked sites only, never Buffer.
-const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl) });
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost });
 
 const gate = () => autoHoldAllowed('harness/reports');
 const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: gate });
