@@ -156,6 +156,21 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     expect((db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE user_id IS NULL').get() as { n: number }).n).toBe(before.buffer_requests![0]);
   });
 
+  it("after the newest user deletes their data, the next sign-up gets a new ID and the old cookie can't open it", async () => {
+    await syncBoth();
+    const oldCookie = await sessionCookie(bId);
+    deleteUserData(db, bId);
+    expect(db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE grant_id IS NOT NULL AND user_id IS NULL').get()).toEqual({ n: 0 });
+
+    const grantId = insertPendingGrant(db, { access_token: 'a', refresh_token: 'r', expires_in: 3600 }, config.tokenKey, clock);
+    const newcomer = attachGrant(db, grantId, { id: 'acct_fake_new', email: 'new@example.com' }, clock);
+
+    expect(newcomer).not.toBe(bId);
+    const html = await (await app.request(`${BASE}/`, { headers: { cookie: oldCookie } })).text();
+    expect(html).toContain('Sign in with Buffer');
+    expect(html).not.toContain('new@example.com');
+  });
+
   it('each user sees only their own rows in the timeline, cache and activity', async () => {
     await syncBoth();
     const activityA = listActivity(db, aId, 100);
