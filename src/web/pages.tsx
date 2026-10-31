@@ -76,6 +76,63 @@ export function ConfirmPage(props: {
   );
 }
 
+/** A held post as the delete pages list it. */
+export type HeldLine = { excerpt: string; channelName: string };
+
+/** FR-A5: offers to restore held posts first, then deletes. */
+export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: string }) {
+  const form = (restoreFirst: '0' | '1', label: string) => (
+    <form method="post" action="/account/delete">
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="restoreFirst" value={restoreFirst} />
+      <button type="submit">{label}</button>
+    </form>
+  );
+  return (
+    <Layout title="Delete my data · Lastcall">
+      <h2>Disconnect and delete my data</h2>
+      <p>This deletes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
+      {held.length > 0 && (
+        <>
+          <p>These posts are held in your Buffer drafts:</p>
+          <ul>
+            {held.map((h) => (
+              <li>
+                {h.channelName}: {h.excerpt}
+              </li>
+            ))}
+          </ul>
+          {form('1', 'Restore held posts, then delete')}
+        </>
+      )}
+      {form('0', held.length > 0 ? 'Delete without restoring' : 'Delete my data')}
+      <p>
+        <a href="/">Back to the timeline</a>
+      </p>
+    </Layout>
+  );
+}
+
+export function DeletedPage({ leftInDrafts }: { leftInDrafts: HeldLine[] }) {
+  return (
+    <Layout title="Deleted · Lastcall">
+      <p>Your Lastcall data is deleted. To remove Lastcall's access in Buffer, open Buffer, then Settings, then Apps.</p>
+      {leftInDrafts.length > 0 && (
+        <>
+          <p>These posts are still in your Buffer drafts. Schedule them again in Buffer if you want them:</p>
+          <ul>
+            {leftInDrafts.map((h) => (
+              <li>
+                {h.channelName}: {h.excerpt}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </Layout>
+  );
+}
+
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">
@@ -154,8 +211,9 @@ export function PrivacyPage() {
       <p>Nothing is sold. No trackers, no analytics.</p>
       <h3>Deleting your data</h3>
       <p>
-        For now, deletion is on request: contact the operator through the address on the Lastcall listing. An in-app
-        "Disconnect and delete my data" button comes later.
+        "Disconnect and delete my data" on the timeline deletes everything above. It offers to restore your held posts
+        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer's rate
+        limit is shared by every Lastcall user.
       </p>
     </Layout>
   );

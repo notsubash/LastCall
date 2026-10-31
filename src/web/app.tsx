@@ -8,10 +8,11 @@ import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
-import { attachGrant, deleteGrant, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
 import { nextCheckAt } from '../db/checks';
@@ -27,6 +28,8 @@ import {
   ActivityPage,
   BufferUnavailablePage,
   ConfirmPage,
+  DeleteAccountPage,
+  DeletedPage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
@@ -244,6 +247,40 @@ export function createApp(deps: AppDeps): Hono {
       return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
     }),
   );
+
+  /** The user's held posts, for the delete pages. */
+  const heldPosts = (userId: number) =>
+    listTimeline(deps.db, userId)
+      .filter((row) => row.hold?.state === 'held')
+      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName }));
+
+  app.get('/account/delete', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    return c.html(<DeleteAccountPage held={heldPosts(user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
+  });
+
+  app.post('/account/delete', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const userId = session.user.id;
+    const form = await c.req.parseBody();
+    const held = heldPosts(userId);
+    let restored = new Set<number>();
+    if (form.restoreFirst === '1' && held.length > 0) {
+      // A restore that fails doesn't block the deletion: the page lists what's left in Drafts.
+      try {
+        const outcomes = await restore(holdDeps, userId, held.map((h) => h.holdId), 'manual');
+        restored = new Set(outcomes.filter((o) => o.kind === 'restored' || o.kind === 'released').map((o) => o.holdId));
+      } catch (err) {
+        console.error(`Restore before delete failed: ${errorLabel(err)}`);
+      }
+    }
+    await withUserLock(userId, async () => deleteUserData(deps.db, userId));
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.html(<DeletedPage leftInDrafts={held.filter((h) => !restored.has(h.holdId))} />);
+  });
 
   app.route('/operator', createOperatorApp(deps));
 

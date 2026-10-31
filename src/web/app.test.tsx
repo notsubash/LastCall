@@ -692,6 +692,63 @@ describe('timeline, hold and restore', () => {
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
   });
 
+  describe('disconnect and delete my data (FR-A5, P3-10)', () => {
+    const holdStale = async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/hold', { csrf: csrf() });
+      buffer.requests.length = 0;
+    };
+
+    it('the delete page lists held posts and offers to restore them first', async () => {
+      await holdStale();
+
+      const html = await (await home('/account/delete')).text();
+
+      expect(html).toContain('Last few tees left');
+      expect(html).toContain('name="restoreFirst" value="1"');
+      expect(html).toContain('name="restoreFirst" value="0"');
+      expect(await (await home()).text()).toContain('href="/account/delete"');
+    });
+
+    it('P3-10 restore first, then delete: the held post is back in the queue and every row is gone', async () => {
+      await holdStale();
+
+      const res = await submit('/account/delete', { csrf: csrf(), restoreFirst: '1' });
+
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain('Your Lastcall data is deleted');
+      expect(buffer.requests.map((r) => r.operation)).toEqual(['ReadPosts', 'EditPosts']);
+      expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+      expect(count(db, 'users')).toBe(0);
+      expect(count(db, 'holds')).toBe(0);
+    });
+
+    it('delete without restoring leaves the held post in Drafts and says so', async () => {
+      await holdStale();
+
+      const html = await (await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' })).text();
+
+      expect(buffer.requests).toEqual([]);
+      expect(mockPost('post_stale').status).toBe('draft');
+      expect(html).toContain('Last few tees left');
+      expect(count(db, 'users')).toBe(0);
+    });
+
+    it('without CSRF → 403 and nothing deleted', async () => {
+      await home();
+      expect((await submit('/account/delete', { restoreFirst: '0' })).status).toBe(403);
+      expect(count(db, 'users')).toBe(1);
+    });
+
+    it('after deletion the old session cookie is signed out', async () => {
+      await home();
+      await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' });
+
+      expect(await (await home()).text()).toContain('Sign in with Buffer');
+    });
+  });
+
   describe('email action links and ignore (P3-16)', () => {
     const anonymous = (path: string) => app.request(`${BASE}${path}`);
 

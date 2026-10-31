@@ -5,7 +5,9 @@ import { Hono } from 'hono';
 import { setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { openDb } from './db';
-import { attachGrant, insertPendingGrant } from './accounts';
+import { attachGrant, deleteUserData, insertPendingGrant } from './accounts';
+import { setRule } from './rules';
+import { enqueue } from '../notify/outbox';
 import { listActivity } from './activity';
 import { getPostForHold, liveHold } from './holds';
 import { cachedPosts, heldTagIds, listTimeline, saveOrganizations, upsertChannels } from './queue';
@@ -121,6 +123,38 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     });
   });
   afterEach(() => db.close());
+
+  it('P3-10 deleteUserData removes every user-scoped row of one user, in every table, and keeps the other user', async () => {
+    await syncBoth();
+    setRule(db, aId, 'sold out', 'hold');
+    setRule(db, bId, 'sold out', 'hold');
+    for (const userId of [aId, bId]) {
+      enqueue(db, userId, 'stale', `stale:${userId}:p1:1`, 'p1', {}, clock);
+      db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, `sample-${userId}`, clock.toISOString());
+      db.prepare("INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, 'held: job closed', ?)").run(userId, ORG, `tag-${userId}`);
+      db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, 'createTag', '{}', ?)").run(userId, clock.toISOString());
+    }
+    // Every table with a user_id column, found from the schema so a new table can't slip past this test.
+    const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[])
+      .map((t) => t.name)
+      .filter((name) => (db.prepare(`PRAGMA table_info("${name}")`).all() as { name: string }[]).some((c) => c.name === 'user_id'));
+    const rowsOf = (table: string, userId: number) =>
+      (db.prepare(`SELECT count(*) AS n FROM "${table}" WHERE user_id = ?`).get(userId) as { n: number }).n;
+    const before = Object.fromEntries(tables.map((t) => [t, [rowsOf(t, aId), rowsOf(t, bId)]]));
+    for (const table of tables) expect(before[table]![0], `seed ${table} for user A`).toBeGreaterThan(0);
+    const ledgerRows = ledger();
+
+    deleteUserData(db, aId);
+
+    for (const table of tables) {
+      expect(rowsOf(table, aId), table).toBe(0);
+      expect(rowsOf(table, bId), table).toBe(before[table]![1]);
+    }
+    expect(db.prepare('SELECT count(*) AS n FROM users WHERE id = ?').get(aId)).toEqual({ n: 0 });
+    // The shared rate pool still counts A's requests, without the account.
+    expect(ledger()).toBe(ledgerRows);
+    expect((db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE user_id IS NULL').get() as { n: number }).n).toBe(before.buffer_requests![0]);
+  });
 
   it('each user sees only their own rows in the timeline, cache and activity', async () => {
     await syncBoth();

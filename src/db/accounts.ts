@@ -39,6 +39,17 @@ export function attachGrant(db: Database, grantId: number, account: { id: string
   })();
 }
 
+/**
+ * FR-A5: deletes every row of the user. Every per-user table cascades from `users`. Ledger rows only lose the user:
+ * the rate limit is shared by every user, so the governor still counts them.
+ */
+export function deleteUserData(db: Database, userId: number): void {
+  db.transaction(() => {
+    db.prepare('UPDATE buffer_requests SET user_id = NULL WHERE user_id = ?').run(userId);
+    db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+  })();
+}
+
 export function deleteGrant(db: Database, grantId: number): void {
   db.prepare('DELETE FROM grants WHERE id = ?').run(grantId);
 }
