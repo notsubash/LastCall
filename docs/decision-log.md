@@ -120,6 +120,26 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 
 ---
 
+## Phase 4: judge-ready (Oct 31)
+
+### At phase start
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 4.1 | Sample posts stay cached because each per-org sync document aliases `post(input:{id})` for the user's tracked samples (user) | They're dated +6 months, outside the 30-day sync window; this costs 0 extra requests and sees edits and deletes in Buffer | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.2 | Live updates are a meta refresh to `/?live=1`, which renders from the cache and never syncs (user). No htmx or SSE yet | P4-02's 10 seconds without JS or a new dependency; reloads cost 0 requests | Design pass wants smoother updates | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.3 | Four demo items get public toggles: tee, gig, job, and a new deletable cap (user) | W4.1's states; the cap's 404 stays tier 3, so it takes 10 minutes to confirm | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md), migration 013 |
+| 4.4 | The first-scan summary counts routes plus the checks so far, and shows pages not checked yet as "still being checked" (user) | 40 links on one domain take over 3 minutes at 1 request per 5 s; P4-04 asks for 60 s | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.5 | At most 3 live sample posts per user, dated now + 183 days | Abuse and budget | Judges ask for more | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.6 | The sample's held tag is aliased into the create only when it isn't cached; if creating it fails, one `findTag` follows (9 requests on that path) | Judge path ≤ 10 | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.7 | Toggles: 10 per minute per IP (the last `X-Forwarded-For` entry, written by Caddy), in memory; reset to defaults hourly in housekeeping | L18 | A second container | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.8 | A toggle writes only `demo_items`; its immediate check goes through `checkLink` and `runAutoActions`, and the fetcher's cache is off for `SHOP_HOST` only | FR-I4 without a second action path | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.9 | "Delete sample posts" is one aliased request; a live hold on a deleted sample is closed with "sample post deleted"; the scoped shop rules stay | P4-06 | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.10 | Shared demo state between judges is accepted; the hourly reset bounds it | Spec W4.1 | Judges collide in practice | phase 4 spec |
+| 4.11 | Q7 (judges and the shared limit) still open; the judge path's 8 requests are the mitigation | L13 | Buffer answers Q7 | open-questions |
+
+---
+
 ## Still open (waiting on Buffer or an experiment)
 
 | Item | Current default | Where |
