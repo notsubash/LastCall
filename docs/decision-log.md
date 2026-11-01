@@ -138,6 +138,33 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 4.10 | Shared demo state between judges is accepted; the hourly reset bounds it | Spec W4.1 | Judges collide in practice | phase 4 spec |
 | 4.11 | Q7 (judges and the shared limit) still open; the judge path's 8 requests are the mitigation | L13 | Buffer answers Q7 | open-questions |
 
+### While implementing (rulings and review fixes)
+
+| # | Decision | Why | Revisit if | Source |
+|---|---|---|---|---|
+| 4.12 | A toggle makes the item's links due at once, then `checkLinksNow(matchKeys)` checks them (the plan named it `checkDemoItem(path)`) | A failed immediate check still leaves the next tick to see the change | — | `checkJob.ts`, `app.tsx` |
+| 4.13 | The operator's demo toggle is removed: public toggles replace it (3.22) | One way to change demo state | — | `operator.tsx` |
+| 4.14 | The first-scan summary is a pure function over timeline rows (`scanSummary` in `timeline.tsx`), not a SQL query in `queue.ts` | The rows already carry each link's evidence | 50+ posts load slowly | `timeline.tsx` |
+| 4.15 | **Automatic actions on sample posts are capped:** at most 6 emails about a user's samples in 24 hours (each automatic hold and restore sends one), so at most 3 hold-and-restore cycles, 12 action requests per user per day, on top of the scheduled syncs (about 8 more; accepted 2026-11-02, safety re-review). Manual actions and real posts are never capped | Review fix (safety, code review): anyone can toggle the shop, and each cycle cost 4 requests per judge, unbounded | Judges need more cycles in a day | `autoActions.ts` |
+| 4.16 | Toggles of an item that already has a check queued merge into it | Review fix: unbounded queue and the per-user check cap | — | `app.tsx` |
+| 4.17 | `createSample` and `syncUser` run under the per-user lock | Review fix: a double submit passed the 3-sample limit; a sync in flight could drop a just-created sample or bring back a just-deleted one | Syncs become slow enough to delay holds | `samples.ts`, `sync.ts` |
+| 4.18 | The gateway's `tolerate` option nulls an error scoped to a named alias; the sample's `t0` uses it, so a tag error never hides the created post. A lost create answer gets one recovery read (the sync document within a minute of that `dueAt`, matched on the channel and the sample's opening words, since Buffer may drop seconds or shorten the link; the sample's `dueAt` is a whole minute) that records the post as a sample and settles its WAL row (safety re-review, 2026-11-02) | Review fix: an orphaned sample would publish to the judge's channel 6 months later | — | `gateway.ts`, `samples.ts` |
+| 4.19 | "Delete my data" deletes sample posts in Buffer first (1 request) and names any left | Review fix: nothing could delete them afterwards | — | `app.tsx`, `pages.tsx` |
+| 4.20 | A delete answered not-found (alias error or `NotFoundError`) counts as deleted | Review fix: one sample deleted by hand blocked "Delete sample posts" | — | `client.ts` |
+| 4.21 | Live refresh: while a sample is live, or for 10 minutes after a sync while a checkable link has no check yet. The skeleton shows only while a sync is actually running | Review fix: an unroutable link or a paused budget looped the page forever | — | `timeline.tsx` |
+| 4.22 | Deferred 3.29 fixed: held posts are listed again inside the lock that deletes the data | A hold landing after the restore went unlisted | — | `app.tsx` |
+
+### Deferred (known, accepted for now)
+
+| # | Item | Revisit when |
+|---|---|---|
+| 4.23 | A lost create answer whose recovery read also fails leaves the post untracked (the WAL row reconciles as unknown) | If it happens in the rehearsal |
+| 4.24 | A nightly harness report below 100% Stale precision closes the auto-hold gate, so the judge's sample goes Stale but not Held | Before judging: check the newest report (README production checks) |
+| 4.25 | `/try` loads the whole timeline to decide whether the demo shop is down | Design pass (phase 5) |
+| 4.26 | The sample email quota counts through `sample_posts`, so deleting samples and making new ones resets it for the day (the user's own 2+ manual requests each time) | If the ledger shows it |
+| 4.27 | "Delete my data" with "restore first" restores held samples (2 requests), then deletes them; it could skip them | Phase 5 cleanup |
+| 4.28 | The judge path is 8 requests with a frozen clock; app-open syncs after 5 minutes, or a `held:` tag left in Buffer by an earlier account (`findTag`), can take it to 9–11 | Read the ledger in rehearsal 1 |
+
 ---
 
 ## Still open (waiting on Buffer or an experiment)
