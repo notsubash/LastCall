@@ -112,6 +112,26 @@ export async function checkDueLinks(deps: CheckDeps): Promise<number> {
 }
 
 /**
+ * Checks these links now, whatever their next check time (a demo toggle, FR-I4). Returns the IDs of the queued posts
+ * that carry them. A failed link is logged by error name and skipped.
+ */
+export async function checkLinksNow(deps: CheckDeps, matchKeys: string[]): Promise<string[]> {
+  const find = deps.db.prepare("SELECT match_key, display_url, checker_id FROM links WHERE match_key = ? AND checker_id <> 'unrouted'");
+  const postIds = new Set<string>();
+  for (const key of matchKeys) {
+    const row = find.get(key) as { match_key: string; display_url: string; checker_id: DueLink['checkerId'] } | undefined;
+    if (!row) continue;
+    try {
+      await checkLink(deps, { matchKey: row.match_key, displayUrl: row.display_url, checkerId: row.checker_id });
+    } catch (err) {
+      console.error(`Link check failed: ${errorName(err)}`);
+    }
+    for (const post of queuedPostsWithLink(deps.db, key)) postIds.add(post.postId);
+  }
+  return [...postIds];
+}
+
+/**
  * A shortened link (FR-C2): its redirects followed through the polite fetcher up to the first non-shortener URL,
  * reused for 24 hours, then checked as that target.
  * The redirect chain is evidence that says nothing, kept last so a failure's own detail is the Can't check reason.

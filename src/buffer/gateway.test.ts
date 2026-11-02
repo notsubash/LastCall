@@ -393,6 +393,15 @@ describe('gateway request', () => {
       expect((thrown as BufferError).message).not.toContain(error.message);
     });
 
+    it('tolerate: any error on a named alias nulls only that alias; one on another alias still throws', async () => {
+      const forbidden = { message: 'Forbidden', path: ['p0'], extensions: { code: 'FORBIDDEN' } };
+
+      const data = await request<Record<string, unknown>>(deps(scripted(answer(forbidden)).fn), grantId, ACCOUNT, {}, 'x', { tolerate: ['p0'] });
+      expect(data).toEqual({ p0: null, p1: { id: 'post_1' } });
+
+      await expect(request(deps(scripted(answer(forbidden)).fn), grantId, ACCOUNT, {}, 'x', { tolerate: ['p1'] })).rejects.toBeInstanceOf(BufferError);
+    });
+
     it('an error without a path still throws', async () => {
       const noPath = JSON.stringify({ data: { p1: { id: 'post_1' } }, errors: [{ message: 'boom' }] });
       const fake = scripted(() => new Response(noPath, { status: 200, headers }));

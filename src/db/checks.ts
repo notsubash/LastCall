@@ -205,3 +205,25 @@ export function checksToday(db: Database, userId: number, now: Date): number {
   };
   return row.n;
 }
+
+/**
+ * Makes every link to one demo shop page due now (its `?variant=` forms, a trailing slash and `www.` included), so
+ * the next check sees a toggle or reset. Returns their match keys.
+ */
+export function makeShopLinksDue(db: Database, shopHost: string, path: string, now: Date): string[] {
+  // The LIKE narrows the scan to rows naming the host; the URL check below is the exact match.
+  const links = db
+    .prepare("SELECT match_key, display_url FROM links WHERE display_url LIKE '%' || ? || '%'")
+    .all(shopHost) as { match_key: string; display_url: string }[];
+  const due = db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?');
+  const keys = links
+    .filter(({ display_url }) => {
+      const url = URL.parse(display_url);
+      return url !== null && url.hostname.replace(/^www\./, '') === shopHost && url.pathname.replace(/\/$/, '') === path;
+    })
+    .map((link) => link.match_key);
+  db.transaction(() => {
+    for (const key of keys) due.run(now.toISOString(), key);
+  })();
+  return keys;
+}

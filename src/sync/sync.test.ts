@@ -5,13 +5,13 @@ import type { Config } from '../config';
 import { openDb } from '../db/db';
 import { attachGrant, insertPendingGrant } from '../db/accounts';
 import { listActivity } from '../db/activity';
-import { channelForRestore, saveOrganizations, upsertChannels } from '../db/queue';
+import { channelForRestore, saveOrganizations, upsertChannels, upsertPosts } from '../db/queue';
 import { createTokenOwner } from '../auth/tokenOwner';
 import { BufferError, SignInAgainError } from '../buffer/gateway';
-import { PAGE_SIZE } from '../buffer/documents';
+import { PAGE_SIZE, syncDocument } from '../buffer/documents';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
-import { syncUser, type SyncDeps } from './sync';
+import { syncUser, toQueuePost, type SyncDeps } from './sync';
 
 const tokenKey = Buffer.alloc(32, 9);
 const config = { clientId: 'client-test-id', clientSecret: 'client-secret-test' } as Config;
@@ -283,6 +283,87 @@ describe('syncUser', () => {
 
       expect(postRow('p1').left_queue_at).toBeNull();
       expect(kinds()).not.toContain('post_left_queue');
+    });
+  });
+
+  describe('sample posts (dated 6 months ahead, outside the window)', () => {
+    /** A sample in Buffer, cached and tracked as Lastcall's sample creation leaves it. */
+    const addSample = (id: string, orgId = ORG, channelId = channel.id) => {
+      const p = post(id, { orgId, channelId, dueAt: inDays(183), text: `Lastcall test post. Safe to delete. https://shop.test/products/lastcall-tee` });
+      buffer.state.posts.push(p);
+      const { text, dueAt, shareMode, metadata } = p;
+      upsertPosts(db, userId, orgId, [toQueuePost({ id, channelId, status: 'scheduled', dueAt, shareMode, text: text ?? '', tagIds: [], metadata })], 'created', clock);
+      db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, id, clock.toISOString());
+      return p;
+    };
+
+    it('re-reads a tracked sample in the same request, and keeps it in the queue', async () => {
+      addSample('s1');
+
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(ledger()).toBe(1);
+      expect(buffer.requests[0]!.variables.s0).toBe('s1');
+      expect(postRow('s1').left_queue_at).toBeNull();
+      expect(kinds()).not.toContain('post_left_queue');
+    });
+
+    it('sends no sample alias without a tracked sample', async () => {
+      await syncUser(deps, userId, 'scheduled');
+      expect(buffer.requests[0]!.variables).not.toHaveProperty('s0');
+    });
+
+    it('the sync document reads samples by ID, on the first page only', () => {
+      expect(syncDocument({ channels: false, held: false, samples: 2 })).toContain('$s0: PostId!, $s1: PostId!');
+      expect(syncDocument({ channels: false, held: false, samples: 2 })).toMatch(/s1: post\(input: \{ id: \$s1 \}\) \{ id status/);
+      expect(syncDocument({ channels: false, held: false, samples: 0 })).not.toContain('$s0');
+    });
+
+    it('a sample deleted in Buffer leaves the queue', async () => {
+      addSample('s1');
+      buffer.state.posts = [];
+
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(postRow('s1').left_queue_at).not.toBeNull();
+      expect(kinds()).toContain('post_left_queue');
+    });
+
+    it('a sample that is no longer scheduled or a draft (sent) leaves the queue', async () => {
+      addSample('s1').status = 'sent';
+
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(postRow('s1').left_queue_at).not.toBeNull();
+    });
+
+    it('a held sample read through both the held and sample aliases is cached once', async () => {
+      const HELD_TAG = { id: 'tag_held_0001', name: 'held: sold out' };
+      Object.assign(addSample('s1'), { status: 'draft', tags: [HELD_TAG] });
+      db.prepare('INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, ?, ?)').run(userId, ORG, HELD_TAG.name, HELD_TAG.id);
+
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(postRow('s1')).toMatchObject({ status: 'draft', left_queue_at: null });
+      expect(kinds().filter((k) => k === 'post_new')).toHaveLength(0);
+    });
+
+    it("never sends another organization's sample", async () => {
+      const ORG_B = 'org_fake_0002';
+      const channelB: MockChannel = { ...channel, id: 'chan_fake_0002', orgId: ORG_B };
+      buffer.state.organizations.push({ id: ORG_B, name: 'Fake Org Two' });
+      buffer.state.channels.push(channelB);
+      saveOrganizations(db, userId, buffer.state.organizations, clock);
+      upsertChannels(db, userId, ORG_B, [channelB], new Date(clock.getTime() - HOUR));
+      addSample('sB', ORG_B, channelB.id);
+
+      await syncUser(deps, userId, 'scheduled');
+
+      const [a, b] = buffer.requests;
+      expect(a!.variables.org).toBe(ORG);
+      expect(a!.variables).not.toHaveProperty('s0');
+      expect(b!.variables).toMatchObject({ org: ORG_B, s0: 'sB' });
+      expect(postRow('sB').left_queue_at).toBeNull();
     });
   });
 

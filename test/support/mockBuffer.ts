@@ -6,7 +6,7 @@ export type MockPost = {
   id: string;
   orgId: string;
   channelId: string;
-  status: 'scheduled' | 'draft';
+  status: 'scheduled' | 'draft' | 'sent';
   dueAt: string;
   shareMode: string;
   /** Null for a media-only post, as Buffer sends it. */
@@ -90,7 +90,7 @@ function applyEdit(p: MockPost, input: Vars, tags: MockState['tags']) {
 const handlers: Record<string, Handler> = {
   Account: (state) => ({ account: { ...state.account, organizations: state.organizations } }),
 
-  Sync: (state, query, v) => {
+  Sync: (state, query, v, ctx) => {
     const inOrg = state.posts.filter((p) => p.orgId === v.org);
     const start = Date.parse(String(v.start));
     const end = Date.parse(String(v.end));
@@ -114,6 +114,10 @@ const handlers: Record<string, Handler> = {
       const heldTags = new Set(v.heldTags as string[]);
       const held = inOrg.filter((p) => p.status === 'draft' && p.tags.some((t) => heldTags.has(t.id)));
       data.held = connection(held, Number(v.first), undefined);
+    }
+    for (const [alias, id] of Object.entries(v).filter(([key]) => /^s\d+$/.test(key))) {
+      const p = state.posts.find((post) => post.id === id);
+      data[alias] = p ? node(p) : ctx.notFound(alias);
     }
     return data;
   },
@@ -168,9 +172,22 @@ const handlers: Record<string, Handler> = {
       }),
     ),
 
+  /** A sample post (FR-I2): `t0` creates the held tag when asked, then `c0` creates the post. */
+  CreateSample: (state, query, v, ctx) => {
+    const data: Vars = {};
+    if (/\bt0:/.test(query)) {
+      data.t0 = ctx.queuedError('t0') ? null : (handlers.CreateTag!(state, query, v, { ...ctx, failure: () => ctx.failure('t0') }) as Vars).createTag;
+    }
+    const created = (handlers.CreatePosts!(state, query, { c0: v.post }, ctx) as Vars).c0 as Vars;
+    if (created.__typename === 'PostActionSuccess') (created.post as Vars).tags = [];
+    data.c0 = created;
+    return data;
+  },
+
   DeletePosts: (state, _query, v, ctx) =>
     Object.fromEntries(
       Object.entries(v).map(([alias, id]) => {
+        if (ctx.queuedError(alias)) return [alias, null];
         const failure = ctx.failure(alias);
         if (failure) return [alias, failure];
         const i = state.posts.findIndex((p) => p.id === id);
@@ -215,6 +232,7 @@ const handlers: Record<string, Handler> = {
  * `onRequest(fn)` calls `fn(operation, variables)` before each handler runs.
  * `failAfterApply(operation)` makes the next request for that operation apply to `state`, then fail as a network error.
  * `errorNext(alias, error)` makes the next read of that alias null, with the given GraphQL error.
+ * `rateLimitNext(seconds)` answers the next API request 429 with that Retry-After.
  */
 export function createMockBuffer(tokens: { isAccessTokenValid(token: string): boolean; fetch: typeof fetch }) {
   const state: MockState = {
@@ -229,6 +247,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
   const applyThenFail = new Set<string>();
   const queuedErrors = new Map<string, GqlError>();
   let hook: ((operation: string, variables: Vars) => void) | undefined;
+  let rateLimitedFor: number | undefined;
 
   const fakeFetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -243,6 +262,11 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
     if (!handler) throw new Error(`mock Buffer: no handler for operation "${operation}"`);
     requests.push({ operation, variables });
     hook?.(operation, variables);
+    if (rateLimitedFor !== undefined) {
+      const seconds = rateLimitedFor;
+      rateLimitedFor = undefined;
+      return new Response('{}', { status: 429, headers: { 'retry-after': String(seconds) } });
+    }
     const errors: GqlError[] = [];
     const ctx: Ctx = {
       notFound: (alias) => (errors.push({ message: 'Post not found', path: [alias], extensions: { code: 'NOT_FOUND' } }), null),
@@ -267,6 +291,7 @@ export function createMockBuffer(tokens: { isAccessTokenValid(token: string): bo
   const onRequest = (fn: (operation: string, variables: Vars) => void) => (hook = fn);
   const failAfterApply = (operation: string) => applyThenFail.add(operation);
   const errorNext = (alias: string, error: GqlError) => queuedErrors.set(alias, error);
+  const rateLimitNext = (seconds: number) => (rateLimitedFor = seconds);
 
-  return { fetch: fakeFetch, state, requests, failNext, onRequest, failAfterApply, errorNext };
+  return { fetch: fakeFetch, state, requests, failNext, onRequest, failAfterApply, errorNext, rateLimitNext };
 }

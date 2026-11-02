@@ -8,7 +8,9 @@ import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
 import { loadConfig } from './config';
+import { makeShopLinksDue } from './db/checks';
 import { openDb } from './db/db';
+import { resetDemo, TOGGLES } from './demo/toggles';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
@@ -25,7 +27,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
 
 // Link checks fetch the linked sites only, never Buffer.
-const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl) });
+const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost });
 
 const gate = () => autoHoldAllowed('harness/reports');
 const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: gate });
@@ -63,6 +65,9 @@ startScheduler({
   autoActions: () => runAutoActions({ ...holdDeps, autoHoldAllowed: gate }),
   reconcile: async () => {
     await reconcile(holdDeps, { olderThanMs: 60_000 });
+  },
+  resetDemo: () => {
+    for (const id of resetDemo(db, now())) makeShopLinksDue(db, config.shopHost, TOGGLES[id]!.path, now());
   },
   ...(mailer && {
     sendEmails: async () => {

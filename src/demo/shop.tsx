@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 import { Hono } from 'hono';
 import type { Child } from 'hono/jsx';
 import { EVENTS, JOBS, PRODUCTS, RENAMED, type Product } from './catalogue';
+import { createToggleLimiter, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
 
 // The demo shop (FR-I1): a fictional store on SHOP_HOST with one product in every state Lastcall reads.
 // It answers the same signals real sites give: the Shopify `.js` feed, schema.org JSON-LD and plain HTTP.
@@ -13,7 +14,9 @@ const PRICE = '25.00';
 const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock');
 
 const STYLE = `body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1d3b4a; background: #f4f8f9; }
-.banner { background: #fff3c4; padding: 0.5rem 1rem; }`;
+.banner { background: #fff3c4; padding: 0.5rem 1rem; }
+.toggle { border-top: 1px solid #c9d8de; margin-top: 2rem; padding-top: 1rem; }
+.toggle form { display: inline; margin-right: 0.5rem; }`;
 
 /** A full HTML page with the demo banner and, when given, one JSON-LD block. */
 function render(title: string, jsonLd: object | null, body: Child): string {
@@ -35,6 +38,24 @@ function render(title: string, jsonLd: object | null, body: Child): string {
     </html>
   );
   return `<!doctype html>${page}`;
+}
+
+/** The public toggle for a demo item (FR-I1): one button per state it isn't in. */
+function Toggle({ id, state }: { id: string; state: string }) {
+  const others = TOGGLES[id]!.states.filter((s) => s !== state);
+  return (
+    <section class="toggle">
+      <p>
+        Demo control. Now: <strong>{STATE_LABEL[state]}</strong>. Anyone can change this; it resets every hour.
+      </p>
+      {others.map((next) => (
+        <form method="post" action={`/demo/toggle/${id}`}>
+          <input type="hidden" name="state" value={next} />
+          <button type="submit">Mark {STATE_LABEL[next]!.toLowerCase()}</button>
+        </form>
+      ))}
+    </section>
+  );
 }
 
 function productLd(product: Product, pageUrl: string): object {
@@ -62,20 +83,45 @@ function productLd(product: Product, pageUrl: string): object {
   };
 }
 
-export function createShopApp(deps: { db: Database; now: () => Date; random?: () => number }): Hono {
+export function createShopApp(deps: {
+  db: Database;
+  now: () => Date;
+  random?: () => number;
+  /** Called after a public toggle changes an item's state (FR-I4). */
+  onDemoChange?: (id: string) => void;
+}): Hono {
   const shop = new Hono();
   const random = deps.random ?? Math.random;
+  const allowToggle = createToggleLimiter(deps.now);
   const origin = (url: string) => `https://${new URL(url).host}`;
   const fromNow = (days: number) => new Date(deps.now().getTime() + days * DAY_MS).toISOString();
 
-  /** The catalogue product, with `lastcall-tee`'s stock read from demo_items (no row → not found). */
+  /** The toggled state of a demo item, or undefined for an item with no demo_items row (its state is in the catalogue). */
+  const demoState = (id: string): string | undefined =>
+    (deps.db.prepare('SELECT state FROM demo_items WHERE id = ?').get(id) as { state: string } | undefined)?.state;
+
+  /** The catalogue product, with a toggled product's stock from demo_items. A deleted one is not found. */
   const find = (handle: string): Product | undefined => {
     const product = PRODUCTS[handle];
-    if (!product || handle !== 'lastcall-tee') return product;
-    const row = deps.db.prepare("SELECT state FROM demo_items WHERE id = ? AND kind = 'product'").get(handle) as
-      | { state: 'in_stock' | 'sold_out' }
-      | undefined;
-    return row && { ...product, variants: product.variants.map((v) => ({ ...v, available: row.state === 'in_stock' })) };
+    const state = product && demoState(handle);
+    if (!product || state === undefined) return product;
+    if (state === 'deleted') return undefined;
+    return { ...product, variants: product.variants.map((v) => ({ ...v, available: state !== 'sold_out' })) };
+  };
+
+  /** The catalogue event, with a toggled event's status and offer from demo_items. */
+  const findEvent = (slug: string) => {
+    const event = EVENTS[slug];
+    const state = event && demoState(slug);
+    if (!event || state === undefined) return event;
+    if (state === 'cancelled') return { name: event.name, status: 'EventCancelled' as const };
+    return { name: event.name, status: 'EventScheduled' as const, offer: state === 'sold_out' ? ('SoldOut' as const) : ('InStock' as const) };
+  };
+
+  /** The catalogue job; a toggled job that is closed reads as closed yesterday. */
+  const findJob = (slug: string) => {
+    const job = JOBS[slug];
+    return job && demoState(slug) === 'closed' ? { ...job, openDays: -1 } : job;
   };
 
   shop.get('/products/:handle', (c) => {
@@ -85,6 +131,10 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
     const renamed = RENAMED[handle];
     if (renamed) return c.redirect(`/products/${renamed}${feed ? '.js' : ''}`, 301);
     const product = find(handle);
+    const state = demoState(handle);
+    if (!product && state === 'deleted' && !feed) {
+      return c.html(render('Not found', null, <><h2>This product was deleted</h2><Toggle id={handle} state={state} /></>), 404);
+    }
     if (!product) return c.notFound();
     const { id, title, variants } = product;
     const available = variants.some((v) => v.available);
@@ -108,14 +158,17 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
               ))}
             </ul>
           )}
+          {state !== undefined && <Toggle id={handle} state={state} />}
         </>,
       ),
     );
   });
 
   shop.get('/events/:slug', (c) => {
-    const event = EVENTS[c.req.param('slug')];
+    const slug = c.req.param('slug');
+    const event = findEvent(slug);
     if (!event) return c.notFound();
+    const state = demoState(slug);
     const startDate = fromNow(30);
     const ld = {
       '@type': 'Event',
@@ -134,13 +187,16 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
           <p>
             {startDate.slice(0, 10)} · {status}
           </p>
+          {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
       ),
     );
   });
 
   shop.get('/jobs.json', (c) => {
-    const open = Object.entries(JOBS).filter(([, job]) => job.openDays > 0);
+    const open = Object.keys(JOBS)
+      .map((slug) => [slug, findJob(slug)!] as const)
+      .filter(([, job]) => job.openDays > 0);
     return c.json({
       jobs: open.map(([slug, { id, title }]) => ({ id, title, absolute_url: `${origin(c.req.url)}/jobs/${slug}` })),
     });
@@ -148,11 +204,9 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
 
   shop.get('/jobs/:slug', (c) => {
     const slug = c.req.param('slug');
-    const found = JOBS[slug];
-    if (!found) return c.notFound();
-    // A job with a demo_items row takes its state from it: closed reads as closed yesterday.
-    const row = deps.db.prepare("SELECT state FROM demo_items WHERE id = ? AND kind = 'job'").get(slug) as { state: string } | undefined;
-    const job = row?.state === 'closed' ? { ...found, openDays: -1 } : found;
+    const job = findJob(slug);
+    if (!job) return c.notFound();
+    const state = demoState(slug);
     const validThrough = fromNow(job.openDays);
     return c.html(
       render(
@@ -161,6 +215,7 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
         <>
           <h2>{job.title}</h2>
           <p>{job.openDays > 0 ? `Open until ${validThrough.slice(0, 10)}` : 'Closed'}</p>
+          {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
       ),
     );
@@ -184,6 +239,19 @@ export function createShopApp(deps: { db: Database; now: () => Date; random?: ()
       ),
     ),
   );
+
+  shop.post('/demo/toggle/:id', async (c) => {
+    const id = c.req.param('id');
+    const form = await c.req.parseBody();
+    const state = typeof form.state === 'string' ? form.state : '';
+    const item = TOGGLES[id];
+    if (!item?.states.includes(state)) return c.text('Unknown demo item or state', 400);
+    // Caddy appends the client's address last; without a proxy (local runs) every toggle shares one bucket.
+    const ip = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || 'direct';
+    if (!allowToggle(ip)) return c.text('Too many toggles. Try again in a minute.', 429);
+    if (setDemoState(deps.db, id, state, deps.now())) deps.onDemoChange?.(id);
+    return c.redirect(item.path, 303);
+  });
 
   shop.get('/flaky', async (c) => {
     if (random() < 0.5) return c.text('Service unavailable. Try again later.', 503);

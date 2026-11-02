@@ -15,12 +15,13 @@ ul.posts > li { border-top: 1px solid #ddd; padding: 0.75rem 0; }
 .badge-stale { color: #9a3412; }
 .badge-held { color: #1e40af; }
 .notice { padding: 0.5rem 0.75rem; background: #eff6ff; border-left: 4px solid #1e40af; }
+.skeleton { color: #777; background: #f3f4f6; }
 form { margin: 0.5rem 0 0; }
 button { min-height: 44px; padding: 0.5rem 1rem; font: inherit; }
 a:focus-visible, button:focus-visible { outline: 3px solid #1e40af; outline-offset: 2px; }`;
 
-/** Every page: a doctype, `lang`, one `<h1>`, and no script. */
-export function Layout({ title, children }: { title: string; children?: Child }) {
+/** Every page: a doctype, `lang`, one `<h1>`, and no script. `refresh` reloads the page (`<seconds>;url=<path>`). */
+export function Layout({ title, children, refresh }: { title: string; children?: Child; refresh?: string }) {
   return (
     <>
       {raw('<!doctype html>')}
@@ -29,6 +30,7 @@ export function Layout({ title, children }: { title: string; children?: Child })
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title}</title>
+          {refresh && <meta http-equiv="refresh" content={refresh} />}
           <style>{STYLE}</style>
         </head>
         <body>
@@ -113,10 +115,16 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
   );
 }
 
-export function DeletedPage({ leftInDrafts }: { leftInDrafts: HeldLine[] }) {
+export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: HeldLine[]; samplesLeft?: number }) {
   return (
     <Layout title="Deleted · Lastcall">
       <p>Your Lastcall data is deleted. To remove Lastcall's access in Buffer, open Buffer, then Settings, then Apps.</p>
+      {samplesLeft > 0 && (
+        <p>
+          {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6
+          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts "Lastcall test post".
+        </p>
+      )}
       {leftInDrafts.length > 0 && (
         <>
           <p>These posts are still in your Buffer drafts. Schedule them again in Buffer if you want them:</p>
@@ -148,7 +156,7 @@ export function SignInAgainPage() {
   return (
     <Layout title="Lastcall">
       <p>
-        Your Buffer session expired. <a href="/auth/login">Sign in again</a>
+        Your Buffer session expired. <a href="/auth/login">Sign in again</a> with Buffer. Your settings and held posts are kept.
       </p>
     </Layout>
   );
@@ -158,6 +166,24 @@ export function BufferUnavailablePage() {
   return (
     <Layout title="Lastcall">
       <p>Couldn't reach Buffer, try again in a minute.</p>
+    </Layout>
+  );
+}
+
+/** Whole minutes, at least 1, for a Retry-After wait in seconds. */
+export const waitMinutes = (seconds: number): number => Math.max(1, Math.ceil(seconds / 60));
+
+/** Buffer answered 429 to an action: the wait, and the way back (P4-05). */
+export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
+  const minutes = waitMinutes(retryAfterSec);
+  return (
+    <Layout title="Lastcall">
+      <p>
+        Buffer is busy. Try again in about {minutes} {minutes === 1 ? 'minute' : 'minutes'}. The timeline shows what Lastcall has done so far.
+      </p>
+      <p>
+        <a href="/">Back to the timeline</a>
+      </p>
     </Layout>
   );
 }

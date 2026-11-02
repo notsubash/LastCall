@@ -15,6 +15,13 @@ export type AutoDeps = HoldDeps & { autoHoldAllowed: () => boolean };
 /** After an automatic restore that didn't restore, the next automatic try waits this long (rate budget). */
 const RESTORE_RETRY_MS = 6 * 3_600_000;
 const NO_ANSWER = "Buffer didn't answer";
+/**
+ * Anyone can toggle the demo shop, so automatic actions on a user's sample posts are capped: once 6 emails about
+ * them went out in 24 hours (each automatic hold and restore sends one), their samples wait. That bounds a day of
+ * toggling at 3 hold-and-restore cycles, 12 Buffer requests (non-negotiable 8). Manual actions are never capped.
+ */
+const SAMPLE_EMAILS_PER_DAY = 6;
+const DAY_MS = 24 * 3_600_000;
 
 /**
  * Per database: when each automatic attempt may run again, in this process. A hold is tried once per Stale run
@@ -35,8 +42,9 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
   const due = (key: string) => (tried.get(key) ?? 0) <= now();
   const mine = (postId: string) => !onlyPosts || onlyPosts.has(postId);
   const gateOpen = deps.autoHoldAllowed();
+  const allowed = sampleQuota(db, deps.now());
 
-  const stale = staleCandidates(db).filter((c) => mine(c.postId) && due(holdKey(c)));
+  const stale = staleCandidates(db).filter((c) => mine(c.postId) && due(holdKey(c)) && allowed(c.userId, c.postId));
   for (const userId of [...new Set(stale.map((c) => c.userId))]) {
     try {
       await actOnStale(deps, userId, stale.filter((c) => c.userId === userId), gateOpen, tried);
@@ -45,7 +53,9 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
     }
   }
 
-  const eligible = restoreCandidates(db).filter((c) => mine(c.postId) && due(`restore:${c.holdId}`) && restoreEligible(c.histories, c));
+  const eligible = restoreCandidates(db).filter(
+    (c) => mine(c.postId) && due(`restore:${c.holdId}`) && allowed(c.userId, c.postId) && restoreEligible(c.histories, c),
+  );
   for (const userId of [...new Set(eligible.map((c) => c.userId))]) {
     const mineNow = eligible.filter((c) => c.userId === userId);
     for (const c of mineNow) tried.set(`restore:${c.holdId}`, now() + RESTORE_RETRY_MS);
@@ -63,6 +73,17 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
       console.error(`Automatic restore failed for user ${userId}: ${errorName(err)}`);
     }
   }
+}
+
+/** Whether an automatic action may run on this post now: always for a real post, within the daily quota for a sample. */
+function sampleQuota(db: Database, now: Date): (userId: number, postId: string) => boolean {
+  const isSample = db.prepare('SELECT 1 FROM sample_posts WHERE user_id = ? AND post_id = ?');
+  const spent = db.prepare(
+    `SELECT count(*) AS n FROM notifications n JOIN sample_posts s ON s.user_id = n.user_id AND s.post_id = n.post_id
+     WHERE n.user_id = ? AND n.created_at > ?`,
+  );
+  const since = new Date(now.getTime() - DAY_MS).toISOString();
+  return (userId, postId) => !isSample.get(userId, postId) || (spent.get(userId, since) as { n: number }).n < SAMPLE_EMAILS_PER_DAY;
 }
 
 const holdKey = (c: StaleCandidate) => `hold:${c.userId}:${c.postId}:${c.staleSinceVerdictId}`;

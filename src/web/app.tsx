@@ -7,7 +7,9 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
+import { runAutoActions } from '../actions/autoActions';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
@@ -15,28 +17,33 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
-import { nextCheckAt } from '../db/checks';
+import { makeShopLinksDue, nextCheckAt } from '../db/checks';
 import { getHold } from '../db/holds';
-import { ignoreLink, listTimeline, postSummary, saveOrganizations } from '../db/queue';
+import { ignoreLink, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
+import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
+import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
-import { syncUser } from '../sync/sync';
+import { isSyncing, syncUser } from '../sync/sync';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
   ActivityPage,
   BufferUnavailablePage,
+  RateLimitedPage,
   ConfirmPage,
   DeleteAccountPage,
   DeletedPage,
   PrivacyPage,
   SignedOutPage,
   SignInAgainPage,
+  waitMinutes,
 } from './pages';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { REASONS, ruleField, SettingsPage } from './settings';
-import { BADGES, badgeFor, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { BADGES, badgeFor, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { TryPage } from './try';
 
 export type AppDeps = {
   config: Config;
@@ -49,6 +56,8 @@ export type AppDeps = {
   fetchPage: (url: string) => Promise<FetchResult>;
   /** Spec §13.4: whether the accuracy gate lets users turn automatic holds on. Closed when not given. */
   autoHoldAllowed?: () => boolean;
+  /** Tests only: receives each demo toggle's check, to await it. */
+  onDemoChecked?: (job: Promise<void>) => void;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -82,15 +91,36 @@ function sameString(a: string, b: string): boolean {
 
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
+  const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
+  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
+
+  // FR-I4: a toggle makes the item's links due at once (so a tick sees it even if this check fails), then checks
+  // them and runs the automatic actions for their posts. One demo check at a time, in toggle order.
+  // A toggle of an item that already has a check waiting adds nothing: that check will see the latest state.
+  let demoChecks = Promise.resolve();
+  const queuedItems = new Set<string>();
+  const onDemoChange = (id: string) => {
+    const { db, now } = deps;
+    const keys = makeShopLinksDue(db, deps.config.shopHost, TOGGLES[id]!.path, now());
+    if (queuedItems.has(id)) return;
+    queuedItems.add(id);
+    const job = demoChecks.then(async () => {
+      queuedItems.delete(id);
+      const postIds = await checkLinksNow({ db, fetchPage: deps.fetchPage, now }, keys);
+      if (postIds.length > 0) await runAutoActions({ ...holdDeps, autoHoldAllowed: gateOpen }, new Set(postIds));
+    });
+    demoChecks = job.catch((err: unknown) => console.error(`Demo check failed: ${errorLabel(err)}`));
+    deps.onDemoChecked?.(demoChecks);
+  };
+
   // The demo shop answers on its own host, and only there; nothing else is served on it.
-  const shop = createShopApp({ db: deps.db, now: deps.now });
+  const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
     await next();
   });
-  const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
-  const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
   app.get('/health', (c) => c.json({ ok: true }));
   app.get('/privacy', (c) => c.html(<PrivacyPage />));
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
@@ -102,14 +132,19 @@ export function createApp(deps: AppDeps): Hono {
     const { user, grant } = session;
     if (grant.status === 'needs_reconnect') return c.html(<SignInAgainPage />);
 
-    // An app open syncs at most every 5 minutes; a failure still shows the cached timeline.
+    // An app open syncs at most every 5 minutes; a failure still shows the cached timeline. A live reload (the page
+    // refreshing itself) never syncs: it costs 0 Buffer requests however long the tab stays open.
     let syncFailed = false;
-    try {
-      await maybeAppOpenSync({ db, gateway, now }, user.id);
-    } catch (err) {
-      if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
-      console.error(`App-open sync failed: ${errorLabel(err)}`);
-      syncFailed = true;
+    let rateLimitedMinutes: number | undefined;
+    if (c.req.query('live') !== '1') {
+      try {
+        await maybeAppOpenSync({ db, gateway, now }, user.id);
+      } catch (err) {
+        if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
+        console.error(`App-open sync failed: ${errorLabel(err)}`);
+        if (err instanceof RateLimitedError) rateLimitedMinutes = waitMinutes(err.retryAfterSec);
+        else syncFailed = true;
+      }
     }
 
     const rows = listTimeline(db, user.id);
@@ -120,7 +155,16 @@ export function createApp(deps: AppDeps): Hono {
       <TimelinePage
         email={user.email}
         groups={groupByDay(rows)}
-        summary={{ counts, ...sync, nextCheckAt: nextCheckAt(db, user.id), lastSyncFailed: syncFailed || sync.lastSyncFailed }}
+        summary={{
+          counts,
+          ...sync,
+          nextCheckAt: nextCheckAt(db, user.id),
+          lastSyncFailed: syncFailed || sync.lastSyncFailed,
+          ...(rateLimitedMinutes !== undefined && { rateLimitedMinutes }),
+          syncing: isSyncing(user.id),
+        }}
+        now={now()}
+        shopHost={deps.config.shopHost}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
       />,
@@ -144,21 +188,27 @@ export function createApp(deps: AppDeps): Hono {
     return session;
   };
 
-  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
-  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
-    const session = await formSession(c);
-    if (session instanceof Response) return session;
-    let notice: NoticeCode | 'not_found';
+  /** Runs a Buffer action; a lost grant or an unavailable Buffer becomes the page to show instead. */
+  const bufferAction = async <T,>(c: Context, run: () => Promise<T>): Promise<T | Response> => {
     try {
-      notice = await run(session.user.id);
+      return await run();
     } catch (err) {
       if (err instanceof SignInAgainError) return c.html(<SignInAgainPage />);
-      if (err instanceof BufferError || err instanceof RateLimitedError) {
-        console.error(`Hold or restore failed: ${errorLabel(err)}`);
+      if (err instanceof RateLimitedError) return c.html(<RateLimitedPage retryAfterSec={err.retryAfterSec} />, 503);
+      if (err instanceof BufferError) {
+        console.error(`Buffer action failed: ${errorLabel(err)}`);
         return c.html(<BufferUnavailablePage />, 502);
       }
       throw err;
     }
+  };
+
+  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
+  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const notice = await bufferAction(c, () => run(session.user.id));
+    if (notice instanceof Response) return notice;
     if (notice === 'not_found') return c.notFound();
     return c.redirect(`/?notice=${notice}`, 303);
   };
@@ -181,7 +231,50 @@ export function createApp(deps: AppDeps): Hono {
     }),
   );
 
-  const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
+  /** The try page for this user, with an optional error line. */
+  const tryPage = (userId: number, sessionEpoch: number, error?: string) => {
+    const channels = deps.db
+      .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
+      .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
+    return (
+      <TryPage
+        channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
+        samples={liveSampleIds(deps.db, userId).length}
+        shopHost={deps.config.shopHost}
+        demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
+        csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
+        {...(error && { error })}
+      />
+    );
+  };
+  const sampleDeps = { ...holdDeps, shopHost: deps.config.shopHost };
+
+  app.get('/try', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch));
+  });
+
+  app.post('/samples', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { id, sessionEpoch } = session.user;
+    const form = await c.req.parseBody();
+    const text = (key: string) => (typeof form[key] === 'string' ? (form[key] as string) : '');
+    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1' }));
+    if (outcome instanceof Response) return outcome;
+    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why]), 400);
+    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`), 502);
+    return c.redirect('/?notice=sample_created', 303);
+  });
+
+  app.post('/samples/delete', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const outcome = await bufferAction(c, () => deleteSamples(sampleDeps, session.user.id));
+    if (outcome instanceof Response) return outcome;
+    return c.redirect('/?notice=samples_deleted', 303);
+  });
 
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
@@ -277,9 +370,20 @@ export function createApp(deps: AppDeps): Hono {
         console.error(`Restore before delete failed: ${errorLabel(err)}`);
       }
     }
-    await withUserLock(userId, async () => deleteUserData(deps.db, userId));
+    // Sample posts sit 6 months out: once the data is gone, nothing could ever delete them (1 request).
+    try {
+      await deleteSamples(sampleDeps, userId);
+    } catch (err) {
+      console.error(`Deleting samples before delete failed: ${errorLabel(err)}`);
+    }
+    // Listed again inside the lock, just before the delete: an automatic hold may have landed since the restore.
+    const { leftInDrafts, samplesLeft } = await withUserLock(userId, async () => {
+      const left = { leftInDrafts: heldPosts(userId).filter((h) => !restored.has(h.holdId)), samplesLeft: liveSampleIds(deps.db, userId).length };
+      deleteUserData(deps.db, userId);
+      return left;
+    });
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.html(<DeletedPage leftInDrafts={held.filter((h) => !restored.has(h.holdId))} />);
+    return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });
 
   app.route('/operator', createOperatorApp(deps));
@@ -374,6 +478,13 @@ export function createApp(deps: AppDeps): Hono {
 
   return app;
 }
+
+const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'], string> = {
+  'unknown item': 'Pick one of the demo items.',
+  'unknown channel': 'Pick one of your channels.',
+  disconnected: 'That channel is disconnected. Reconnect it in Buffer first.',
+  limit: `You have ${MAX_SAMPLES} sample posts. Delete them to make another.`,
+};
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
 

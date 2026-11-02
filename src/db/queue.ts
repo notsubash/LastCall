@@ -200,6 +200,28 @@ export function applyPosts(
   })();
 }
 
+/** The user's sample posts still in the queue (FR-I2), oldest first. */
+export function liveSampleIds(db: Database, userId: number): string[] {
+  const rows = db
+    .prepare(
+      `SELECT s.post_id FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id
+       WHERE s.user_id = ? AND p.left_queue_at IS NULL ORDER BY s.created_at, s.post_id`,
+    )
+    .all(userId) as { post_id: string }[];
+  return rows.map((row) => row.post_id);
+}
+
+/** The user's sample posts still in the queue in this organization (FR-I2), read by ID on every sync. */
+export function cachedSampleIds(db: Database, userId: number, orgId: string): string[] {
+  const rows = db
+    .prepare(
+      `SELECT s.post_id FROM sample_posts s JOIN posts p ON p.user_id = s.user_id AND p.id = s.post_id
+       WHERE s.user_id = ? AND p.org_id = ? AND p.left_queue_at IS NULL ORDER BY s.post_id`,
+    )
+    .all(userId, orgId) as { post_id: string }[];
+  return rows.map((row) => row.post_id);
+}
+
 export function heldTagIds(db: Database, userId: number, orgId: string): string[] {
   const rows = db.prepare('SELECT tag_id FROM held_tags WHERE user_id = ? AND org_id = ? ORDER BY name').all(userId, orgId) as {
     tag_id: string;
@@ -222,6 +244,8 @@ export type TimelineRow = {
   staleReason?: string;
   /** Each link with its latest verdict and cited evidence (the evidence drawer). */
   links?: LinkEvidence[];
+  /** A sample post Lastcall made (FR-I2). */
+  sample?: true;
   /** The post's latest hold, in any state. */
   hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
 };
@@ -230,7 +254,8 @@ export type TimelineRow = {
 export function listTimeline(db: Database, userId: number): TimelineRow[] {
   const posts = db
     .prepare(
-      `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected
+      `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected,
+         EXISTS (SELECT 1 FROM sample_posts s WHERE s.user_id = p.user_id AND s.post_id = p.id) AS sample
        FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
        WHERE p.user_id = ? AND p.left_queue_at IS NULL
        ORDER BY p.due_at, p.id`,
@@ -243,6 +268,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     service: string | null;
     timezone: string | null;
     is_disconnected: number | null;
+    sample: number;
   }[];
   const links = db.prepare(
     `SELECT l.display_url, pl.ignored,
@@ -272,6 +298,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
       linkVerdicts: verdicts.map((v) => v?.verdict),
       links: evidenceForPost(db, userId, p.id),
     };
+    if (p.sample === 1) row.sample = true;
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as

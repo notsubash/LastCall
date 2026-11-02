@@ -16,12 +16,15 @@ const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id 
 const SYNC_CONNECTION = `{ edges { node { ${SYNC_NODE} } } pageInfo { hasNextPage endCursor } }`;
 
 /**
- * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels
- * and held drafts when asked. Without held tags there is no `held` alias (an empty tagIds list is unverified).
+ * The one sync request per organization (and per page): upcoming scheduled posts, plus the organization's channels,
+ * held drafts and tracked sample posts when asked. Without held tags there is no `held` alias (an empty tagIds list
+ * is unverified). Samples are dated 6 months ahead, outside the window, so each is read by ID (`s0…`).
  */
-export function syncDocument(opts: { channels: boolean; held: boolean }): string {
+export function syncDocument(opts: { channels: boolean; held: boolean; samples?: number }): string {
+  const samples = aliasesFor('syncDocument', 's', opts.samples ?? 0);
   const params = ['$org: OrganizationId!', '$start: DateTime!', '$end: DateTime!', '$first: Int!', '$after: String'];
   if (opts.held) params.push('$heldTags: [TagId!]!');
+  params.push(...samples.map((a) => `$${a}: PostId!`));
   const fields = [
     `  upcoming: posts(first: $first, after: $after, input: {organizationId: $org, filter: {status: [scheduled], dueAt: {start: $start, end: $end}}, sort: [{field: dueAt, direction: asc}]}) ${SYNC_CONNECTION}`,
   ];
@@ -33,6 +36,7 @@ export function syncDocument(opts: { channels: boolean; held: boolean }): string
       `  held: posts(first: $first, input: {organizationId: $org, filter: {status: [draft], tagIds: $heldTags}}) ${SYNC_CONNECTION}`,
     );
   }
+  fields.push(...samples.map((a) => `  ${a}: post(input: { id: $${a} }) { ${SYNC_NODE} }`));
   return `query Sync(${params.join(', ')}) {\n${fields.join('\n')}\n}`;
 }
 
@@ -89,6 +93,19 @@ export function createPostsDocument(n: number): string {
   const params = aliases.map((a) => `$${a}: CreatePostInput!`).join(', ');
   const fields = aliases.map((a) => `  ${a}: createPost(input: $${a}) { ${POST_ACTION_RESULT} }`).join('\n');
   return `mutation CreatePosts(${params}) {\n${fields}\n}`;
+}
+
+/**
+ * A sample post (FR-I2) in one request: `t0` creates the held tag first when it isn't cached yet, then `c0` creates
+ * the post. Aliases in a mutation run in order.
+ */
+export function createSampleDocument(withTag: boolean): string {
+  const params = ['$post: CreatePostInput!', ...(withTag ? ['$org: OrganizationId!', '$name: String!', '$color: String!'] : [])];
+  const tag = withTag
+    ? '  t0: createTag(input: { organizationId: $org, tag: { name: $name, color: $color } }) { __typename ... on TagActionSuccess { tag { id name } } ... on MutationError { message } }\n'
+    : '';
+  const post = `  c0: createPost(input: $post) { __typename ... on PostActionSuccess { post { ${POST_FIELDS} tags { id } } } ... on MutationError { message } ... on InvalidInputError { message } }`;
+  return `mutation CreateSample(${params.join(', ')}) {\n${tag}${post}\n}`;
 }
 
 /** Deletes posts Lastcall created, aliased d0…d(n−1). DeletePostPayload has no InvalidInputError member. */

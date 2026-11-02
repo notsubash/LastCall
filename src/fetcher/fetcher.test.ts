@@ -12,6 +12,7 @@ const PUBLIC_IP = '93.184.216.34';
 function setup(
   respond: Respond = async () => new Response('ok', { headers: { 'content-type': 'text/html' } }),
   addresses: Record<string, string[]> = {},
+  uncachedHost?: string,
 ) {
   const calls: { url: string; init: RequestInit; at: number }[] = [];
   const sleeps: number[] = [];
@@ -28,6 +29,7 @@ function setup(
     },
     userAgent: UA,
     lookup: async (host) => addresses[host] ?? [PUBLIC_IP],
+    ...(uncachedHost && { uncachedHost }),
   });
   return { fetchPage, calls, sleeps, advance: (ms: number) => (clock = new Date(clock.getTime() + ms)), now: () => clock };
 }
@@ -218,6 +220,19 @@ describe('createFetcher', () => {
     advance(2000);
     await fetchPage('https://shop.example/a');
     expect(calls).toHaveLength(2);
+  });
+
+  it('never caches the uncached host (the demo shop, www. included), but keeps its 5 s spacing', async () => {
+    const { fetchPage, calls, sleeps, advance } = setup(undefined, {}, 'shop.example');
+    await fetchPage('https://shop.example/a');
+    advance(MINUTE);
+    await fetchPage('https://www.shop.example/a');
+    await fetchPage('https://shop.example/a');
+    expect(calls).toHaveLength(3);
+    expect(sleeps).toEqual([5000]);
+    await fetchPage('https://other.example/a');
+    await fetchPage('https://other.example/a');
+    expect(calls).toHaveLength(4);
   });
 
   it('does not cache a timeout', async () => {

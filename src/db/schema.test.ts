@@ -72,6 +72,16 @@ describe('schema v1', () => {
     expect(db.prepare("SELECT count(*) AS n FROM posts WHERE id = 'same-id'").get()).toEqual({ n: 2 });
   });
 
+  it('seeds the four toggleable demo items at their default state', () => {
+    const rows = db.prepare('SELECT id, kind, state, default_state FROM demo_items ORDER BY id').all();
+    expect(rows).toEqual([
+      { id: 'barista', kind: 'job', state: 'open', default_state: 'open' },
+      { id: 'harbour-gig', kind: 'event', state: 'on_sale', default_state: 'on_sale' },
+      { id: 'lastcall-tee', kind: 'product', state: 'in_stock', default_state: 'in_stock' },
+      { id: 'tidewater-cap', kind: 'product', state: 'live', default_state: 'live' },
+    ]);
+  });
+
   it('seeds the demo tee as in stock, stamped in the same ISO format as the app', () => {
     const row = db.prepare("SELECT kind, state, updated_at FROM demo_items WHERE id = 'lastcall-tee'").get() as {
       kind: string;

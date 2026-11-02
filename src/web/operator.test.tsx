@@ -97,17 +97,14 @@ describe('operator controls', () => {
     });
 
   describe('GET /operator', () => {
-    it('the operator sees the demo item state, the toggle and Check now, each with a CSRF token', async () => {
+    it('the operator sees Check now with a CSRF token, and no demo toggle', async () => {
       const res = await get(await sessionCookie(operatorId));
 
       expect(res.status).toBe(200);
       const html = await res.text();
-      expect(html).toContain('lastcall-tee');
-      expect(html).toContain('In stock');
-      expect(html).toContain('action="/operator/demo/lastcall-tee"');
-      expect(html).toContain('name="state" value="sold_out"');
+      expect(html).not.toContain('/operator/demo/');
       expect(html).toContain('action="/operator/check-now"');
-      expect(html.split(`name="csrf" value="${csrfToken(SECRET, operatorId, 0)}"`)).toHaveLength(3);
+      expect(html.split(`name="csrf" value="${csrfToken(SECRET, operatorId, 0)}"`)).toHaveLength(2);
     });
 
     it('TS-9 shows refreshes today per grant, with an alert over 30', async () => {
@@ -137,78 +134,11 @@ describe('operator controls', () => {
     });
   });
 
-  describe('POST /operator/demo/:id', () => {
-    it('with a valid CSRF token → sets the state and makes only shop links due now', async () => {
-      const res = await post(
-        '/operator/demo/lastcall-tee',
-        { state: 'sold_out', csrf: csrfToken(SECRET, operatorId, 0) },
-        await sessionCookie(operatorId),
-      );
+  it('the demo toggle is gone from the operator page: public toggles replace it', async () => {
+    const res = await post('/operator/demo/lastcall-tee', { state: 'sold_out', csrf: csrfToken(SECRET, operatorId, 0) }, await sessionCookie(operatorId));
 
-      expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/operator');
-      expect(demoState(db)).toBe('sold_out');
-      expect(nextCheckAt(db, SHOP_LINK)).toBe(NOW.toISOString());
-      expect(nextCheckAt(db, OTHER_LINK)).toBe(LATER);
-    });
-
-    it.each([
-      { name: 'no CSRF token', csrf: () => undefined },
-      { name: "another user's CSRF token", csrf: () => csrfToken(SECRET, otherId, 0) },
-      { name: 'a CSRF token for another session epoch', csrf: () => csrfToken(SECRET, operatorId, 1) },
-    ])('$name → 403 and nothing changes', async ({ csrf }) => {
-      const token = csrf();
-      const body: Record<string, string> = token === undefined ? { state: 'sold_out' } : { state: 'sold_out', csrf: token };
-
-      const res = await post('/operator/demo/lastcall-tee', body, await sessionCookie(operatorId));
-
-      expect(res.status).toBe(403);
-      expect(demoState(db)).toBe('in_stock');
-      expect(nextCheckAt(db, SHOP_LINK)).toBe(LATER);
-    });
-
-    it('a non-operator with their own valid CSRF token → 404', async () => {
-      const res = await post(
-        '/operator/demo/lastcall-tee',
-        { state: 'sold_out', csrf: csrfToken(SECRET, otherId, 0) },
-        await sessionCookie(otherId),
-      );
-
-      expect(res.status).toBe(404);
-      expect(demoState(db)).toBe('in_stock');
-    });
-
-    it('missing session → 404', async () => {
-      expect((await post('/operator/demo/lastcall-tee', { state: 'sold_out' })).status).toBe(404);
-    });
-
-    it('a job item is not toggled by the product toggle → 404, state unchanged', async () => {
-      const res = await post('/operator/demo/barista', { csrf: csrfToken(SECRET, operatorId, 0), state: 'sold_out' }, await sessionCookie(operatorId));
-      expect(res.status).toBe(404);
-      expect(db.prepare("SELECT state FROM demo_items WHERE id = 'barista'").get()).toEqual({ state: 'open' });
-    });
-
-    it('an unknown state → 400', async () => {
-      const res = await post(
-        '/operator/demo/lastcall-tee',
-        { state: 'gone', csrf: csrfToken(SECRET, operatorId, 0) },
-        await sessionCookie(operatorId),
-      );
-
-      expect(res.status).toBe(400);
-      expect(demoState(db)).toBe('in_stock');
-    });
-
-    it('an unknown demo item → 404', async () => {
-      const res = await post(
-        '/operator/demo/no-such-item',
-        { state: 'sold_out', csrf: csrfToken(SECRET, operatorId, 0) },
-        await sessionCookie(operatorId),
-      );
-
-      expect(res.status).toBe(404);
-      expect(nextCheckAt(db, SHOP_LINK)).toBe(LATER);
-    });
+    expect(res.status).toBe(404);
+    expect(demoState(db)).toBe('in_stock');
   });
 
   describe('POST /operator/check-now', () => {

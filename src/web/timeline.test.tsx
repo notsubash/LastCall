@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
-import { badgeFor, groupByDay, TimelinePage, type Badge } from './timeline';
+import type { LinkEvidence } from '../db/checks';
+import { badgeFor, groupByDay, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -108,7 +109,61 @@ describe('TimelinePage markup', () => {
     expect(html.match(/<form method="post"/g)).toHaveLength(2);
     expect(html.match(/name="csrf" value="token-123"/g)).toHaveLength(2);
     const buttons = [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!.trim());
-    expect(buttons).toEqual(['Hold', 'Restore']);
+    expect(buttons).toEqual(['Hold', 'Restore now']);
+  });
+
+  const SYNCED = new Date('2026-10-30T12:00:00Z');
+  const page = async (rows: TimelineRow[], minutesSinceSync = 1) =>
+    String(
+      await (
+        <TimelinePage
+          email="user@example.com"
+          groups={groupByDay(rows)}
+          summary={{ counts, lastSyncAt: SYNCED, lastSyncFailed: false }}
+          csrf="token-123"
+          now={new Date(SYNCED.getTime() + minutesSinceSync * 60_000)}
+        />
+      ).toString(),
+    );
+  const unchecked = (displayUrl: string) => row({ linkVerdicts: [undefined], links: [{ displayUrl, evidence: [], ignored: false }] });
+  const REFRESH = '<meta http-equiv="refresh" content="3;url=/?live=1"/>';
+
+  it.each<{ name: string; rows: TimelineRow[]; refresh: boolean }>([
+    { name: 'a sample post (the judge is watching the toggle)', rows: [row({ sample: true, linkVerdicts: ['fresh'] })], refresh: true },
+    { name: 'a page link not checked yet, after a sync 1 minute ago', rows: [unchecked('https://blog.test/event')], refresh: true },
+    { name: 'everything checked and no sample', rows: [stale, held], refresh: false },
+    { name: 'only a link Lastcall can never check (unrouted)', rows: [unchecked('http://[not-a-host')], refresh: false },
+  ])('reloads itself every 3 s from the cache while there is $name: $refresh', async ({ rows, refresh }) => {
+    expect((await page(rows)).includes(REFRESH)).toBe(refresh);
+  });
+
+  it('stops reloading for unchecked links 10 minutes after the sync (a check that never lands)', async () => {
+    expect((await page([unchecked('https://blog.test/event')], 11)).includes(REFRESH)).toBe(false);
+  });
+
+  it('no sync yet and none running (budget paused): the empty state, no endless skeleton', async () => {
+    const html = String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false }} csrf="t" />).toString());
+
+    expect(html).not.toContain('aria-busy');
+    expect(html).not.toContain(REFRESH);
+  });
+
+  it('while the first sync runs: a skeleton timeline that reloads itself, never a bare spinner', async () => {
+    const html = String(
+      await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, syncing: true }} csrf="t" />).toString(),
+    );
+
+    expect(html).toContain('aria-busy="true"');
+    expect(html.match(/class="skeleton"/g)).toHaveLength(3);
+    expect(html).toContain(REFRESH);
+    expect(html).not.toContain('Your queue has no upcoming posts');
+  });
+
+  it('an empty queue leads straight to the sample-post path', async () => {
+    const html = await page([]);
+
+    expect(html).toContain('Your queue has no upcoming posts in the next 30 days.');
+    expect(html).toMatch(/<a href="\/try"[^>]*>Try it with a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
@@ -190,5 +245,72 @@ describe('evidence drawer (P2-10)', () => {
 
   it('shows the next check time in the summary', async () => {
     expect(await render()).toContain('Next check 2026-10-30 12:15 UTC');
+  });
+});
+
+describe('first-scan summary (P4-04)', () => {
+  const at = new Date('2026-11-07T12:00:00Z');
+  const ev = (tier: 1 | 2 | 3 | 4, says: 'available' | 'unavailable' | 'none', detail = 'ok') => ({ id: 1, tier, source: 's', says, detail, rawExcerpt: '', fetchedAt: at });
+  const link = (displayUrl: string, evidence: ReturnType<typeof ev>[] = [], over: Partial<LinkEvidence> = {}): LinkEvidence => ({ displayUrl, evidence, ignored: false, ...over });
+  const post = (...links: LinkEvidence[]) => row({ links, hosts: links.length ? ['x'] : [], linkVerdicts: links.map(() => undefined) });
+  const SHOPIFY = 'https://shop.test/products/tee';
+  const YOUTUBE = 'https://www.youtube.com/watch?v=abc123';
+  const ETSY = 'https://www.etsy.com/listing/1';
+  const PAGE = 'https://blog.test/event';
+
+  it('counts posts the way the spec example reads', () => {
+    const rows = [
+      ...Array.from({ length: 8 }, () => post(link(SHOPIFY))),
+      post(link(YOUTUBE)),
+      post(link(PAGE, [ev(2, 'available')])),
+      post(link(PAGE, [ev(1, 'unavailable')])),
+      post(link(ETSY)),
+      post(link(ETSY)),
+      post(link(PAGE, [ev(3, 'none', 'blocked')])),
+      ...Array.from({ length: 4 }, () => post()),
+    ];
+
+    expect(scanSummary(rows)).toEqual({ posts: 18, withLinks: 14, readable: 11, blocked: 3, pending: 0 });
+    expect(scanSentence(scanSummary(rows))).toBe(
+      '18 upcoming posts, 14 with links. We can read stock or status on 11. 3 link to sites that block checks.',
+    );
+  });
+
+  it('a page link not checked yet is pending, and is named', () => {
+    const summary = scanSummary([post(link(SHOPIFY)), post(link(PAGE))]);
+
+    expect(summary).toMatchObject({ readable: 1, pending: 1 });
+    expect(scanSentence(summary)).toBe('2 upcoming posts, 2 with links. We can read stock or status on 1. 1 still being checked.');
+  });
+
+  it('a page with only tier-3 evidence that is not blocked is neither readable nor blocked', () => {
+    expect(scanSummary([post(link(PAGE, [ev(3, 'available')]))])).toMatchObject({ readable: 0, blocked: 0, pending: 0 });
+  });
+
+  it('a post counts once: readable if any link is, blocked only when none is', () => {
+    expect(scanSummary([post(link(ETSY), link(SHOPIFY))])).toMatchObject({ withLinks: 1, readable: 1, blocked: 0 });
+    expect(scanSummary([post(link(ETSY), link(PAGE, [ev(3, 'none', 'blocked')]))])).toMatchObject({ readable: 0, blocked: 1 });
+  });
+
+  it('an ignored link does not count', () => {
+    expect(scanSummary([post(link(SHOPIFY, [], { ignored: true }))])).toMatchObject({ withLinks: 0, readable: 0 });
+  });
+
+  it('a resolved shortener routes by its target', () => {
+    expect(scanSummary([post(link('https://bit.ly/x', [], { resolvedUrl: SHOPIFY }))])).toMatchObject({ readable: 1 });
+  });
+
+  it('singulars, and no block sentence at 0', () => {
+    expect(scanSentence(scanSummary([post(link(SHOPIFY))]))).toBe('1 upcoming post, 1 with a link. We can read stock or status on 1.');
+    expect(scanSentence(scanSummary([]))).toBe('0 upcoming posts, 0 with links.');
+  });
+
+  it('the timeline shows the sentence', async () => {
+    const html = String(
+      await (
+        <TimelinePage email="u@example.com" groups={groupByDay([post(link(SHOPIFY))])} summary={{ counts: {} as Record<Badge, number>, lastSyncFailed: false }} csrf="t" />
+      ).toString(),
+    );
+    expect(html).toContain('1 upcoming post, 1 with a link. We can read stock or status on 1.');
   });
 });

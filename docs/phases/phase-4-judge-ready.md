@@ -29,7 +29,7 @@ FR-I1 (public toggles), FR-I2, FR-I3, FR-I4, the first-scan summary (§4 step 2)
 - "Try it with a sample post":
   - Choose a channel (connected ones only). Choose a demo product.
   - Create the post: `schedulingType: automatic, mode: customScheduled, dueAt: now + 6 months`.
-  - **Open (found 2026-10-30):** sync reads `upcoming` only for `dueAt` now → +30 days (FR-B1), so a +6-month sample post never comes back from sync. Decide at phase start, for example by reading tracked `sample_posts` IDs with `post(input:{id})` aliased into the same per-org sync document (0 extra requests).
+  - **Decided 2026-10-31 (decision log 4.1):** tracked sample IDs are read with `post(input:{id})` aliased into the per-org sync document. *Was open (found 2026-10-30):* sync reads `upcoming` only for `dueAt` now → +30 days (FR-B1), so a +6-month sample post never comes back from sync. Decide at phase start, for example by reading tracked `sample_posts` IDs with `post(input:{id})` aliased into the same per-org sync document (0 extra requests).
   - Text: `Lastcall test post. Safe to delete. <demo product URL>`.
 - **Request economy:** alias `createPost` with `createTag(held: sold out)` in the same mutation document when the tag doesn't exist yet. Insert the created post into the cache from the mutation result (no re-sync).
 - "Delete sample posts" deletes every post Lastcall created as a sample (tracked by ID), aliased into one request.
@@ -79,3 +79,16 @@ Rows 1 and 2 above replace the earlier three-step sign-in (organizations, channe
 
 ## Risks watched
 L9, L13, L18, and L16 (the judge's email must arrive: test with Gmail and Outlook).
+
+## G4 notes
+
+Provisional audit 2026-11-02: [G4 report](../gates/G4.md). 1002 tests pass and typecheck is clean, and every automated half passes. Record each live check here with its date, what was done, what was seen, and the ledger count (list in [backlog](../backlog.md) §1):
+
+- Deploy and README → Production checks (uptime monitor, backups, newest harness report at 100%):
+- P4-01 live toggles (phone, 11th → 429, hourly reset in the logs):
+- P4-02 toggle → Held, seconds:
+- P4-04 first-scan summary, seconds, requests:
+- P4-06 delete sample posts end to end:
+- P4-03 rehearsal 1 (fresh account, time, ledger = Buffer counter):
+- P4-07 emails held, restored, reconnect (Gmail and Outlook):
+- P4-05 walkthrough, P4-08 timing (median of 5):

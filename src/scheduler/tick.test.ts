@@ -217,6 +217,19 @@ describe('scheduler', () => {
       expect(ids).not.toContain(stale);
     });
 
+    it('resets the demo shop once an hour', async () => {
+      let resets = 0;
+      const withReset = { ...deps, resetDemo: () => void resets++ };
+      at(50 * DAY);
+      await tick(withReset);
+      at(50 * DAY + 59 * MINUTE);
+      await tick(withReset);
+      expect(resets).toBe(1);
+      at(50 * DAY + HOUR);
+      await tick(withReset);
+      expect(resets).toBe(2);
+    });
+
     it('runs at most once an hour', async () => {
       const userId = await signIn();
       at(40 * DAY);

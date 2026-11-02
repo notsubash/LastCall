@@ -74,7 +74,7 @@ export async function request<T>(
   document: string,
   variables: Record<string, unknown>,
   purpose: string,
-  opts: { partial?: boolean } = {},
+  opts: { partial?: boolean; tolerate?: string[] } = {},
 ): Promise<T> {
   const { db } = deps;
   const grant = db.prepare('SELECT user_id FROM grants WHERE id = ?').get(grantId) as
@@ -115,7 +115,7 @@ export async function request<T>(
 
     // The body is never echoed into the error for non-2xx: it could reflect request headers.
     if (!res.ok) throw new BufferError(res.status, `Buffer API returned HTTP ${res.status} for ${purpose}`);
-    return readData<T>(db, res, ledgerId, purpose, opts.partial === true);
+    return readData<T>(db, res, ledgerId, purpose, opts.partial === true, opts.tolerate ?? []);
   }
 }
 
@@ -170,7 +170,9 @@ function isAliasNotFound(e: GqlError): boolean {
 
 /**
  * The `data` of a 2xx answer. With `partial`, a recognised not-found on an alias (path is just the alias, code or
- * message says not found) nulls that alias. Any other error throws, an alias-scoped one naming only the alias.
+ * message says not found) nulls that alias. Any error scoped to a `tolerate` alias nulls it too: the caller reads
+ * that alias as failed, and the other aliases still count (a sample's tag must not hide its created post). Any other
+ * error throws, an alias-scoped one naming only the alias.
  */
 async function readData<T>(
   db: Database,
@@ -178,6 +180,7 @@ async function readData<T>(
   ledgerId: number | bigint,
   purpose: string,
   partial: boolean,
+  tolerate: string[],
 ): Promise<T> {
   type Body = { data?: Record<string, unknown> | null; errors?: GqlError[] } | null;
   let body: Body;
@@ -193,7 +196,8 @@ async function readData<T>(
   }
   if (typeof body !== 'object' || body === null) throw new BufferError(res.status, 'no data');
 
-  const errors = body.errors ?? [];
+  const tolerated = (body.errors ?? []).filter((e) => typeof e.path?.[0] === 'string' && tolerate.includes(e.path[0]));
+  const errors = (body.errors ?? []).filter((e) => !tolerated.includes(e));
   const notFound = partial ? errors.filter(isAliasNotFound) : [];
   const others = errors.filter((e) => !notFound.includes(e));
   const unscoped = partial ? others.filter((e) => typeof e.path?.[0] !== 'string') : others;
@@ -207,6 +211,6 @@ async function readData<T>(
   if (scoped) throw new BufferError(res.status, `Buffer API error for ${purpose} on alias ${String(scoped.path![0])}`);
   if (body.data == null) throw new BufferError(res.status, 'no data');
   const data = body.data;
-  for (const error of notFound) data[error.path![0] as string] = null;
+  for (const error of [...notFound, ...tolerated]) data[error.path![0] as string] = null;
   return data as T;
 }

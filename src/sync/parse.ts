@@ -19,7 +19,14 @@ export type SyncedChannel = {
   isDisconnected: boolean;
   postingSchedule?: ScheduleDay[];
 };
-export type SyncPage = { channels?: SyncedChannel[]; upcoming: SyncedPost[]; held: SyncedPost[]; next: string | null };
+export type SyncPage = {
+  channels?: SyncedChannel[];
+  upcoming: SyncedPost[];
+  held: SyncedPost[];
+  /** Tracked sample posts still scheduled or a draft; one deleted, sent or failed in Buffer is left out. */
+  samples: SyncedPost[];
+  next: string | null;
+};
 
 type Obj = Record<string, unknown>;
 
@@ -115,6 +122,10 @@ export function parseSyncPage(data: unknown): SyncPage {
   const page: SyncPage = {
     upcoming: upcoming.posts,
     held: root.held === undefined ? [] : connection(root.held, 'held').posts,
+    samples: Object.keys(root)
+      .filter((key) => /^s\d+$/.test(key) && root[key] !== null)
+      .filter((key) => ['scheduled', 'draft'].includes(String(obj(root[key], key).status)))
+      .map((key) => post(root[key], key)),
     next: upcoming.next,
   };
   if (root.channels !== undefined) page.channels = arr(root.channels, 'channels').map((c, i) => channel(c, `channels[${i}]`));

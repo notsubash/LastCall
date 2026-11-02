@@ -8,6 +8,8 @@ import { attachGrant, insertPendingGrant } from '../db/accounts';
 import { openDb } from '../db/db';
 import { saveOrganizations, upsertChannels } from '../db/queue';
 import { setRule } from '../db/rules';
+import { saveHeldTag } from '../db/holds';
+import { createApp, type AppDeps } from '../web/app';
 import { createShopApp } from '../demo/shop';
 import { createFetcher } from '../fetcher/fetcher';
 import { checkDueLinks } from '../scheduler/checkJob';
@@ -37,6 +39,7 @@ describe('automatic actions', () => {
   let deps: AutoDeps;
   let userId: number;
   let gate: boolean;
+  let owner: ReturnType<typeof createTokenOwner>;
 
   const now = () => clock;
   const advance = (ms: number) => (clock = new Date(clock.getTime() + ms));
@@ -93,7 +96,7 @@ describe('automatic actions', () => {
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     const tokens = createMockTokenServer();
     buffer = createMockBuffer(tokens);
-    const owner = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey, config, sleep: async () => {}, ownerId: 'test' });
+    owner = createTokenOwner({ db, fetch: buffer.fetch, now, tokenKey, config, sleep: async () => {}, ownerId: 'test' });
     userId = attachGrant(db, insertPendingGrant(db, tokens.seedGrant(), tokenKey, clock), buffer.state.account, clock);
     gate = true;
     deps = { db, gateway: { db, fetch: buffer.fetch, now, tokens: owner, sleep: async () => {} }, now, autoHoldAllowed: () => gate };
@@ -336,5 +339,100 @@ describe('automatic actions', () => {
     expect(operations()).toEqual(['ReadPosts', 'CreateTag', 'EditPosts']);
     expect(Object.keys(buffer.requests[2]!.variables)).toEqual(['e0', 'e1']);
     expect([mockPost('post_1').status, mockPost('post_2').status]).toEqual(['draft', 'draft']);
+  });
+
+  describe('a public toggle (FR-I4)', () => {
+    let app: ReturnType<typeof createApp> | undefined;
+    const jobs: Promise<void>[] = [];
+    beforeEach(() => {
+      app = undefined;
+      jobs.length = 0;
+    });
+    const toggle = async (state: string) => {
+      app ??= createApp({
+        config: { ...config, shopHost: '127.0.0.1', appBaseUrl: 'https://app.test' } as Config,
+        db,
+        fetch: buffer.fetch,
+        now,
+        tokens: owner,
+        sleep: async () => {},
+        fetchPage,
+        autoHoldAllowed: () => gate,
+        onDemoChecked: (job) => void jobs.push(job),
+      } as AppDeps);
+      const res = await app.request(`${base}/demo/toggle/lastcall-tee`, {
+        method: 'POST',
+        headers: { host: '127.0.0.1', 'content-type': 'application/x-www-form-urlencoded' },
+        body: `state=${state}`,
+      });
+      expect(res.status).toBe(303);
+      await Promise.all(jobs);
+    };
+
+    it('sold out with a hold rule and the tag cached → held at once, in exactly 2 Buffer requests', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'));
+      saveHeldTag(db, userId, ORG, 'held: sold out', 'tag_existing');
+      holdEveryReason();
+
+      await toggle('sold_out');
+
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts']);
+      expect(ledger()).toBe(2);
+      expect(db.prepare("SELECT state FROM holds WHERE post_id = 'post_1'").get()).toEqual({ state: 'held' });
+    });
+
+    it('sold out with the rule on Notify → one stale email and 0 Buffer requests', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'));
+
+      await toggle('sold_out');
+
+      expect(ledger()).toBe(0);
+      expect(notifications().map((n) => n.event)).toEqual(['stale']);
+    });
+
+    it('toggling a sample back and forth all day costs at most 12 Buffer requests and 6 emails for that user', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'));
+      db.prepare("INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, 'post_1', ?)").run(userId, clock.toISOString());
+      saveHeldTag(db, userId, ORG, 'held: sold out', 'tag_existing');
+      holdEveryReason();
+
+      // Seven cycles, each with its 3-hourly sync: one day.
+      for (let cycle = 0; cycle < 7; cycle++) {
+        await toggle('sold_out');
+        advance(6 * MINUTE);
+        await toggle('in_stock');
+        advance(6 * MINUTE);
+        await round();
+        advance(6 * MINUTE);
+        await round();
+        // A scheduled sync refreshes the cache between cycles.
+        advance(3 * 60 * MINUTE);
+        await syncUser(deps, userId, 'scheduled');
+      }
+
+      const actionRequests = operations().filter((op) => op !== 'Sync').length;
+      expect(db.prepare("SELECT count(*) AS n FROM holds WHERE state = 'restored'").get()).toEqual({ n: 3 });
+      expect(actionRequests).toBeLessThanOrEqual(12);
+      expect(notifications().length).toBeLessThanOrEqual(6);
+    });
+
+    it('many toggles of one item while a check is queued merge into one more check', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'));
+      const checks = () => (db.prepare("SELECT count(*) AS n FROM activity_log WHERE kind = 'check'").get() as { n: number }).n;
+
+      await Promise.all(['sold_out', 'in_stock', 'sold_out', 'in_stock', 'sold_out'].map((state) => toggle(state)));
+
+      expect(checks()).toBeLessThanOrEqual(2);
+    });
+
+    it('an unrelated post is not acted on', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'), post('post_2', '/products/sold-out-tee'));
+      holdEveryReason();
+      saveHeldTag(db, userId, ORG, 'held: sold out', 'tag_existing');
+
+      await toggle('sold_out');
+
+      expect(db.prepare('SELECT post_id FROM holds').all()).toEqual([{ post_id: 'post_1' }]);
+    });
   });
 });

@@ -1,6 +1,6 @@
 # Traceability: spec → phase → acceptance criteria
 
-Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREMENTS.md) maps to at least one acceptance criterion in [phases/](phases/). The `phase-gate-auditor` agent uses this table. Update it at G4 and G6 (lean gates), not on every commit. Last re-mapped 2026-10-28 for the tracer-bullet order.
+Every requirement in [plans/LASTCALL-REQUIREMENTS.md](../plans/LASTCALL-REQUIREMENTS.md) maps to at least one acceptance criterion in [phases/](phases/). The `phase-gate-auditor` agent uses this table. Update it at G4 and G6 (lean gates), not on every commit. Last re-mapped 2026-10-28 for the tracer-bullet order; checked at G4 (2026-11-02): phase 4 rows unchanged, the manual P4 checks still to record (see [backlog](backlog.md)).
 
 ## Functional requirements (§6)
 
