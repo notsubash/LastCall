@@ -1,0 +1,63 @@
+# Backlog
+
+Everything left open from phases 0–4, in one list, with where each item came from. The source row (decision log, open questions, gate report) stays the authority. Tick an item here and in its source when it's done. Last gathered 2026-11-02.
+
+## 1. Close G4 (needs you, before Nov 7)
+
+| # | Item | Cost | Source |
+|---|---|---|---|
+| 1.1 | Deploy `phase-4-judge-ready`: `bash scripts/deploy.sh root@91.99.103.47` (applies migration 013) | 0 req | Plan task 13 |
+| 1.2 | P4-04: sign out and in on your own account (~50 posts); time approve → summary sentence (≤ 60 s) | ~2 req | Plan task 13 |
+| 1.3 | P4-08: time `/?live=1` from cache (≤ 2 s), from the browser's network tab | 0 req | Plan task 13 |
+| 1.4 | P4-06: one hand-made post plus 2 samples on the throwaway channel → "Delete sample posts"; the samples go, the hand-made post stays | ~3 req | Plan task 13 |
+| 1.5 | P4-01/P4-02: toggle every demo item from a phone; the 11th toggle in a minute is refused; sample on the tee: sold out → Held ≤ 10 s (screen-record it) | ~2–4 req | Plan task 13 |
+| 1.6 | Uptime monitor on `/health` and the shop's tee page; Hetzner backups on; confirm README → Production checks | 0 req | Plan task 12 |
+| 1.7 | Check the newest nightly harness report is 100% Stale precision, or the judge's sample goes Stale but not Held | 0 req | Decision log 4.24 |
+| 1.8 | Judge rehearsal 1 on the second Buffer account: time it, read the ledger against Buffer's counter (8 expected), record the screen, and check that the held, restored and reconnect emails arrive in Gmail and Outlook (L16) | 8 req | Plan task 14, P4-03 |
+| 1.9 | Re-run the G4 audit with the evidence above, save it to `docs/gates/G4.md`, update the CLAUDE.md phase line, merge the PR | 0 req | Plan task 15 |
+
+## 2. Questions for Buffer and experiments
+
+| # | Item | Why it matters | Source |
+|---|---|---|---|
+| 2.1 | **Q7:** can judges' usage be excluded from the shared limit? Ask at office hours (Tue Nov 3 or Thu Nov 5) | L13: judges share one rate pool | open-questions |
+| 2.2 | Q1 refresh-token grace window; Q2 exact token lifetime | Token safety defaults are conservative until answered | open-questions |
+| 2.3 | Q4 queue-slot posts after a restore; Q12 approval channels and `needsApproval` | Restore on queue-slot and approval channels | open-questions |
+| 2.4 | Q6 will tags change during judging? Q8 does attaching a tag need admin? | Tagless fallback exists; agency users | open-questions |
+| 2.5 | E1 Bluesky link card survives hold and restore (~6 req); E2 queue-slot test (~8 req); E4 page size (2 req); E5 channels aliased with posts (1 req) | Confirms invariant 3 and sync cost on the real API | open-questions |
+| 2.6 | E6 YouTube oEmbed for a private and a deleted video (0 Buffer req) | Decision 2.1 is a guess until it runs | open-questions, decision log 2.1 |
+| 2.7 | E7 probe from Hetzner, browser UA vs Lastcall UA (0 Buffer req) | Coverage numbers for the about page | open-questions |
+
+## 3. Deferred code and content, by when to do it
+
+### Phase 5 (Final, freeze Nov 11)
+
+| # | Item | Source |
+|---|---|---|
+| 3.1 | Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag (show it on the operator page) | Decision log 3.28 |
+| 3.2 | The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Decision log 3.30 |
+| 3.3 | A held post whose only link is ignored never auto-restores, and nothing says so | Decision log 3.31 |
+| 3.4 | The email's link line shows the normalised URL, not the one the user wrote | Decision log 3.33 |
+| 3.5 | Small duplications (`hostOf`, the refresh-alert constant); the harness gate reads its folder every tick | Decision log 3.34 |
+| 3.6 | "Delete my data" restores held samples before deleting them (2 wasted requests) | Decision log 4.27 |
+| 3.7 | `/try` loads the whole timeline to decide whether the demo shop is down | Decision log 4.25 |
+| 3.8 | ATS API checkers (Greenhouse, Lever, Ashby) and the Woo checker, which may need microdata in tier 2 | Decision log 2.3, 2.4; P5-01, P5-02 |
+| 3.9 | Harness own items (Eventbrite, YouTube, Gumroad) and a few non-Shopify JSON-LD stores: `harness/own-items.json` is still `[]` | Decision log 2.8, G2 report |
+| 3.10 | Demo shop images | Decision log 2.6 (deferred to phase 4, not done) |
+
+### Only if it happens
+
+| # | Item | Source |
+|---|---|---|
+| 3.11 | A post skipped as "changed in Buffer" isn't auto-held again until a restart | Decision log 3.32 |
+| 3.12 | A lost create answer whose recovery read also fails leaves the sample untracked | Decision log 4.23 |
+| 3.13 | Deleting samples and making new ones resets the day's sample email quota | Decision log 4.26 |
+| 3.14 | The judge path can reach 9–11 requests with app-open syncs or a leftover `held:` tag: check the ledger in rehearsal 1 | Decision log 4.28 |
+
+### Accepted shortcuts (no action unless the shape changes)
+
+| # | Item | Source |
+|---|---|---|
+| 3.15 | The toggle rate limiter is in memory: fine with one app container | Decision log 4.7 |
+| 3.16 | Live updates are a meta refresh, not SSE (supersedes deferred 1.7) | Decision log 4.2 |
+| 3.17 | knip reports the 4 standalone scripts as unused files | Phase 4 bloat review |

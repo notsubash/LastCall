@@ -79,3 +79,16 @@ Rows 1 and 2 above replace the earlier three-step sign-in (organizations, channe
 
 ## Risks watched
 L9, L13, L18, and L16 (the judge's email must arrive: test with Gmail and Outlook).
+
+## G4 notes
+
+Provisional audit 2026-11-02: [G4 report](../gates/G4.md). 1002 tests pass and typecheck is clean, and every automated half passes. Record each live check here with its date, what was done, what was seen, and the ledger count (list in [backlog](../backlog.md) §1):
+
+- Deploy and README → Production checks (uptime monitor, backups, newest harness report at 100%):
+- P4-01 live toggles (phone, 11th → 429, hourly reset in the logs):
+- P4-02 toggle → Held, seconds:
+- P4-04 first-scan summary, seconds, requests:
+- P4-06 delete sample posts end to end:
+- P4-03 rehearsal 1 (fresh account, time, ledger = Buffer counter):
+- P4-07 emails held, restored, reconnect (Gmail and Outlook):
+- P4-05 walkthrough, P4-08 timing (median of 5):

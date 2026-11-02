@@ -21,6 +21,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/research/link-coverage.md](docs/research/link-coverage.md) | Which platforms Lastcall can check, with which legitimate signal, at which tier and phase | Read before adding or routing a checker |
 | [docs/reference/buffer-api.md](docs/reference/buffer-api.md) | Verified Buffer API facts and GraphQL templates | Read before touching any Buffer call |
 | [docs/open-questions.md](docs/open-questions.md) | Questions for Buffer, decisions, cheap experiments | Check before assuming |
+| [docs/backlog.md](docs/backlog.md) | Everything left open from every phase: manual gate checks, Buffer questions, deferred items | Index; the linked source is the authority |
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
