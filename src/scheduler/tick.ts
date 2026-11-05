@@ -23,11 +23,8 @@ const ORPHAN_GRANT_MS = 10 * MINUTE_MS;
 /** When housekeeping last ran, per database. */
 const housekept = new WeakMap<Database, number>();
 
-/**
- * The shared budget now: our ledger per window over every user, the latest Buffer headers whose reset hasn't passed,
- * and one user per active, attached grant.
- */
-export function currentBudget(db: Database, now: Date): ReturnType<typeof budgetState> {
+/** The budget's inputs: our ledger per window, the latest Buffer headers whose reset hasn't passed, and the connected users. */
+export function budgetInputs(db: Database, now: Date): Parameters<typeof budgetState>[0] {
   const count = db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE at > ?');
   const ledger = {} as Record<Window, number>;
   for (const w of Object.keys(WINDOW_SECONDS) as Window[]) {
@@ -46,7 +43,12 @@ export function currentBudget(db: Database, now: Date): ReturnType<typeof budget
   const { n: users } = db
     .prepare("SELECT count(*) AS n FROM grants WHERE status = 'active' AND user_id IS NOT NULL")
     .get() as { n: number };
-  return budgetState({ ledger, header, users });
+  return { ledger, header, users };
+}
+
+/** The shared budget now, one user per active, attached grant. */
+export function currentBudget(db: Database, now: Date): ReturnType<typeof budgetState> {
+  return budgetState(budgetInputs(db, now));
 }
 
 /** One scheduler pass: due scheduled syncs, link checks, automatic actions, reconcile, emails, then hourly housekeeping (with the demo reset). */
