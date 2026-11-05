@@ -47,7 +47,7 @@ export function recentErrors(db: Database): OperatorError[] {
   return rows.map((row) => ({ at: row.at, userId: row.user_id, message: row.message }));
 }
 
-/** Buffer requests per user in the last 24 hours, the heaviest first. A sign-in's first read has no user yet. */
+/** Buffer requests per user in the last 24 hours, the heaviest first. A sign-in's first read has no user yet, and a deleted user's requests lose theirs. */
 export function userRequests(db: Database, now: Date): UserUse[] {
   const rows = db
     .prepare('SELECT user_id, count(*) AS n FROM buffer_requests WHERE at > ? GROUP BY user_id ORDER BY n DESC, user_id')

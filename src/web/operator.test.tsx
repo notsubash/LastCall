@@ -187,7 +187,7 @@ describe('operator controls', () => {
         expect(html).toContain('Requests per user');
         expect(html).toMatch(new RegExp(`User ${otherId}</td><td>13, over target</td>`));
         expect(html).toMatch(new RegExp(`User ${operatorId}</td><td>1</td>`));
-        expect(html).toMatch(/No user yet<\/td><td>1<\/td>/);
+        expect(html).toMatch(/No user<\/td><td>1<\/td>/);
       });
 
       it('shows no token, no email and no post text', async () => {

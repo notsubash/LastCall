@@ -930,6 +930,28 @@ describe('timeline, hold and restore', () => {
       expect(html).not.toMatch(/<input[^>]*name="hold:job closed"[^>]*checked/);
     });
 
+    it('FR-G3 the digest choice saves, shows, and works while the accuracy gate is closed', async () => {
+      const res = await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Asia/Kathmandu' });
+
+      expect(res.status).toBe(303);
+      expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: 'Asia/Kathmandu' });
+      const html = await (await home('/settings?saved=1')).text();
+      expect(html).toMatch(/<input[^>]*value="1"[^>]*checked/);
+      expect(html).toMatch(/<option[^>]*value="Asia\/Kathmandu"[^>]*selected/);
+    });
+
+    it('FR-G3 going back to per-change emails clears the zone', async () => {
+      await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Asia/Kathmandu' });
+      await submit('/settings/email', { csrf: csrf(), digest: '0', timezone: 'Asia/Kathmandu' });
+      expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: null });
+    });
+
+    it('FR-G3 an unknown zone is refused, and CSRF is required', async () => {
+      expect((await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Mars/Olympus' })).status).toBe(400);
+      expect((await submit('/settings/email', { digest: '1', timezone: 'UTC' })).status).toBe(403);
+      expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: null });
+    });
+
     it('POST /settings without CSRF → 403', async () => {
       gateOpen = true;
       expect((await submit('/settings', { 'hold:sold out': '1' })).status).toBe(403);

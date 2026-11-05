@@ -89,7 +89,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
           <tbody>
             {userRequests(deps.db, deps.now()).map((u) => (
               <tr>
-                <td>{u.userId === null ? 'No user yet' : `User ${u.userId}`}</td>
+                <td>{u.userId === null ? 'No user' : `User ${u.userId}`}</td>
                 <td>{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
               </tr>
             ))}

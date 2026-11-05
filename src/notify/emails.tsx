@@ -1,4 +1,5 @@
 import { raw } from 'hono/html';
+import type { Child } from 'hono/jsx';
 
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
@@ -97,6 +98,7 @@ const postFields = (p: PostLine): [string, string][] => [
 ];
 
 const LINK = 'color:#1e40af';
+const FOOTER = 'Lastcall · Built on the Buffer API';
 
 function PostBlock({ post }: { post: PostLine }) {
   return (
@@ -111,44 +113,49 @@ function PostBlock({ post }: { post: PostLine }) {
   );
 }
 
-function Html({ c, post }: { c: Content; post?: PostLine | undefined }) {
+/** One change: its lead, post and actions. */
+function Body({ c, post }: { c: Content; post?: PostLine | undefined }) {
+  return (
+    <>
+      {c.lead.map((line) => (
+        <p>{line}</p>
+      ))}
+      {post && <PostBlock post={post} />}
+      {c.list?.map((p) => <PostBlock post={p} />)}
+      {c.actions.map((a) => (
+        <p>
+          <a href={a.url} style={LINK}>
+            {a.label}
+          </a>
+        </p>
+      ))}
+    </>
+  );
+}
+
+function Page({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw('<!doctype html>')}
       <html lang="en">
         <body style="font:16px/1.5 system-ui,sans-serif;color:#222;background:#fff;max-width:36rem;margin:0 auto;padding:1rem">
-          <h1 style="font-size:1.25rem">{c.subject}</h1>
-          {c.lead.map((line) => (
-            <p>{line}</p>
-          ))}
-          {post && <PostBlock post={post} />}
-          {c.list?.map((p) => <PostBlock post={p} />)}
-          {c.actions.map((a) => (
-            <p>
-              <a href={a.url} style={LINK}>
-                {a.label}
-              </a>
-            </p>
-          ))}
-          <p style="color:#555;font-size:0.875rem">Lastcall · Built on the Buffer API</p>
+          <h1 style="font-size:1.25rem">{title}</h1>
+          {children}
+          <p style="color:#555;font-size:0.875rem">{FOOTER}</p>
         </body>
       </html>
     </>
   );
 }
 
-function text(c: Content, post: PostLine | undefined): string {
+function textBody(c: Content, post: PostLine | undefined): string[] {
   const block = (p: PostLine) => postFields(p).map(([label, value]) => `${label}: ${value}`).join('\n');
   return [
-    c.subject,
-    '',
     ...c.lead,
     ...(post ? ['', block(post)] : []),
     ...(c.list ?? []).flatMap((p) => ['', block(p)]),
     ...c.actions.flatMap((a) => ['', `${a.label}: ${a.url}`]),
-    '',
-    'Lastcall · Built on the Buffer API',
-  ].join('\n');
+  ];
 }
 
 /** Subject, accessible HTML and a plain-text alternative for one event. */
@@ -157,5 +164,28 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
   // No header injection: a channel name or reason never carries a line break into the subject.
   c.subject = c.subject.replace(/[\r\n]+/g, ' ');
   const post = event === 'reconnect' ? undefined : data.post;
-  return { subject: c.subject, html: String(<Html c={c} post={post} />), text: text(c, post) };
+  const html = (
+    <Page title={c.subject}>
+      <Body c={c} post={post} />
+    </Page>
+  );
+  return { subject: c.subject, html: String(html), text: [c.subject, '', ...textBody(c, post), '', FOOTER].join('\n') };
+}
+
+/** FR-G3: every queued change in one email, each as its own email would read. */
+export function renderDigest(items: { event: EmailEvent; data: EmailData }[], appBaseUrl: string): { subject: string; html: string; text: string } {
+  const subject = `Lastcall digest: ${items.length} ${items.length === 1 ? 'change' : 'changes'}`;
+  const sections = items.map(({ event, data }) => ({ c: content(event, data, appBaseUrl), post: data.post }));
+  const html = (
+    <Page title={subject}>
+      {sections.map(({ c, post }) => (
+        <>
+          <h2 style="font-size:1.125rem">{c.subject}</h2>
+          <Body c={c} post={post} />
+        </>
+      ))}
+    </Page>
+  );
+  const lines = sections.flatMap(({ c, post }) => ['', c.subject, '', ...textBody(c, post)]);
+  return { subject, html: String(html), text: [subject, ...lines, '', FOOTER].join('\n') };
 }

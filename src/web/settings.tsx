@@ -20,7 +20,9 @@ export const ruleField = (reason: Reason) => `hold:${reason}`;
 const explainId = (reason: Reason) => `why-${reason.replaceAll(' ', '-')}`;
 
 /** FR-F5: one "Hold automatically" box per reason, all off by default; disabled while the accuracy gate is closed. */
-export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: string; saved: boolean }) {
+export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: string; saved: boolean; digestTimeZone?: string; defaultTimeZone: string }) {
+  const digest = props.digestTimeZone !== undefined;
+  const zone = props.digestTimeZone ?? props.defaultTimeZone;
   const holds = new Set(props.rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
   return (
     <Layout title="Settings · Lastcall">
@@ -60,6 +62,37 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
         <button type="submit" disabled={!props.gateOpen}>
           Save
         </button>
+      </form>
+      <h2>Emails</h2>
+      <p>The reconnect email is always sent straight away, because Lastcall stops working for you until you sign in again.</p>
+      <form method="post" action="/settings/email">
+        <input type="hidden" name="csrf" value={props.csrf} />
+        <fieldset>
+          <legend>Tell me about changes</legend>
+          <p>
+            <label>
+              <input type="radio" name="digest" value="0" checked={!digest} /> As they happen
+            </label>
+          </p>
+          <p>
+            <label>
+              <input type="radio" name="digest" value="1" checked={digest} /> In one email a day, at 08:00
+            </label>
+          </p>
+          <p>
+            <label>
+              Time zone{' '}
+              <select name="timezone">
+                {[...new Set([zone, ...Intl.supportedValuesOf('timeZone')])].map((name) => (
+                  <option value={name} selected={name === zone}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </p>
+        </fieldset>
+        <button type="submit">Save email settings</button>
       </form>
     </Layout>
   );

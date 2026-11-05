@@ -14,7 +14,7 @@ import { resetDemo, TOGGLES } from './demo/toggles';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
-import { sendPending } from './notify/outbox';
+import { sendDigests, sendPending } from './notify/outbox';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -72,6 +72,7 @@ startScheduler({
   ...(mailer && {
     sendEmails: async () => {
       await sendPending({ db, mailer, appBaseUrl: config.appBaseUrl, now });
+      await sendDigests({ db, mailer, appBaseUrl: config.appBaseUrl, now });
     },
   }),
 });

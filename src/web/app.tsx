@@ -15,9 +15,10 @@ import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
+import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
-import { listRules, setRule } from '../db/rules';
+import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rules';
 import { makeShopLinksDue, nextCheckAt } from '../db/checks';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
 import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
@@ -335,10 +336,14 @@ export function createApp(deps: AppDeps): Hono {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     const { user } = session;
+    const digest = digestTimeZone(deps.db, user.id);
+    const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return c.html(
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
+        defaultTimeZone={channel?.timezone ?? 'UTC'}
+        {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         saved={c.req.query('saved') === '1'}
       />,
@@ -354,6 +359,17 @@ export function createApp(deps: AppDeps): Hono {
     deps.db.transaction(() => {
       for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
+    return c.redirect('/settings?saved=1', 303);
+  });
+
+  // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.
+  app.post('/settings/email', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const form = await c.req.parseBody();
+    const zone = typeof form.timezone === 'string' ? form.timezone : '';
+    if (form.digest === '1' && !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
+    setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
     return c.redirect('/settings?saved=1', 303);
   });
 
