@@ -62,7 +62,7 @@ Each task: failing test first, implement, `npm test` and `npm run typecheck` pas
 - [x] **Task 7: Daily digest (P5-07).** W5.8. Setting, 08:00 in the user's zone, reconnect stays immediate.
 - [x] **Task 8: Media reachability (P5-06).** W5.7. Pure checks, sync reads asset URLs, notify-only.
 - [x] **Task 9: Backlog cleanups.** Backlog 3.2–3.7, each only if it's small and safe.
-- [x] **Task 10: Harness run (P5-01).** 0 Buffer requests. Stale precision must stay 100% with the new checkers. Done 2026-11-05: 147 URLs, 100% precision, 98.3% recall, with the corpus rebuilt the same day.
+- [x] **Task 10: Harness run (P5-01).** 0 Buffer requests. Stale precision must stay 100% with the new checkers. Done 2026-11-05: 147 URLs, 100% precision, 94.9% recall, with the corpus rebuilt the same day. The harness checks each URL once, so closed jobs show Checking until rule 6's second sighting, which lowers recall and never precision.
 - [ ] **Task 11: Design pass (P5-09, P5-10, P5-11). Blocked on Mobbin.** W5.10, W5.11.
 - [ ] **Task 12: Phase close.** Bloat review, `npx knip`, debug code removed, `code-review` skill, `safety-reviewer` on the diff, then the G5 audit.
 

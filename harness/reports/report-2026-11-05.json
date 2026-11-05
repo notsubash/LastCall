@@ -3,7 +3,7 @@
   "summary": {
     "n": 147,
     "stalePrecision": 1,
-    "staleRecall": 0.9830508474576272,
+    "staleRecall": 0.9491525423728814,
     "falseStale": [],
     "cantCheckShareByHost": {
       "allbirds.com": 0,
@@ -32,8 +32,8 @@
       "www.amazon.com": 1,
       "www.kickstarter.com": 1
     },
-    "p50Ms": 5394,
-    "p95Ms": 21382
+    "p50Ms": 5085,
+    "p95Ms": 21892
   },
   "results": [
     {
@@ -43,7 +43,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5508
+      "ms": 5402
     },
     {
       "row": {
@@ -52,7 +52,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9916
+      "ms": 10037
     },
     {
       "row": {
@@ -61,7 +61,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 10553
+      "ms": 9998
     },
     {
       "row": {
@@ -70,7 +70,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9539
+      "ms": 10010
     },
     {
       "row": {
@@ -79,7 +79,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9937
+      "ms": 9998
     },
     {
       "row": {
@@ -88,7 +88,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 1569
+      "ms": 3935
     },
     {
       "row": {
@@ -97,7 +97,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5480
+      "ms": 4668
     },
     {
       "row": {
@@ -106,7 +106,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 3892
+      "ms": 4937
     },
     {
       "row": {
@@ -115,7 +115,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5142
+      "ms": 4954
     },
     {
       "row": {
@@ -124,7 +124,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5044
+      "ms": 5002
     },
     {
       "row": {
@@ -133,7 +133,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5095
+      "ms": 4987
     },
     {
       "row": {
@@ -142,7 +142,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5051
+      "ms": 5005
     },
     {
       "row": {
@@ -151,7 +151,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5055
+      "ms": 5030
     },
     {
       "row": {
@@ -160,7 +160,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 638
+      "ms": 2939
     },
     {
       "row": {
@@ -169,7 +169,7 @@
         "source": "shopify products.json"
       },
       "verdict": "checking",
-      "ms": 15443
+      "ms": 13294
     },
     {
       "row": {
@@ -178,7 +178,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4181
+      "ms": 4115
     },
     {
       "row": {
@@ -187,7 +187,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5682
+      "ms": 5131
     },
     {
       "row": {
@@ -196,7 +196,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4578
+      "ms": 4961
     },
     {
       "row": {
@@ -205,7 +205,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5008
+      "ms": 5016
     },
     {
       "row": {
@@ -214,7 +214,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4939
+      "ms": 5004
     },
     {
       "row": {
@@ -223,7 +223,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5037
+      "ms": 4981
     },
     {
       "row": {
@@ -232,7 +232,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5499
+      "ms": 5870
     },
     {
       "row": {
@@ -241,7 +241,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9962
+      "ms": 10024
     },
     {
       "row": {
@@ -250,7 +250,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 10438
+      "ms": 10000
     },
     {
       "row": {
@@ -259,7 +259,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9649
+      "ms": 9983
     },
     {
       "row": {
@@ -268,7 +268,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9911
+      "ms": 10047
     },
     {
       "row": {
@@ -277,7 +277,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9916
+      "ms": 9988
     },
     {
       "row": {
@@ -286,7 +286,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10054
+      "ms": 9965
     },
     {
       "row": {
@@ -295,7 +295,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5552
+      "ms": 5779
     },
     {
       "row": {
@@ -304,7 +304,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9915
+      "ms": 10027
     },
     {
       "row": {
@@ -313,7 +313,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10482
+      "ms": 9906
     },
     {
       "row": {
@@ -322,7 +322,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9652
+      "ms": 10133
     },
     {
       "row": {
@@ -331,7 +331,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9886
+      "ms": 9949
     },
     {
       "row": {
@@ -340,7 +340,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9890
+      "ms": 9922
     },
     {
       "row": {
@@ -349,7 +349,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10038
+      "ms": 10064
     },
     {
       "row": {
@@ -358,7 +358,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10080
+      "ms": 9931
     },
     {
       "row": {
@@ -367,7 +367,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 704
+      "ms": 3030
     },
     {
       "row": {
@@ -376,7 +376,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4866
+      "ms": 2697
     },
     {
       "row": {
@@ -385,7 +385,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5007
+      "ms": 5155
     },
     {
       "row": {
@@ -394,7 +394,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4952
+      "ms": 4987
     },
     {
       "row": {
@@ -403,7 +403,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4863
+      "ms": 4973
     },
     {
       "row": {
@@ -412,7 +412,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5528
+      "ms": 4961
     },
     {
       "row": {
@@ -421,7 +421,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4700
+      "ms": 5009
     },
     {
       "row": {
@@ -430,7 +430,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4913
+      "ms": 5034
     },
     {
       "row": {
@@ -439,7 +439,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 21382
+      "ms": 21892
     },
     {
       "row": {
@@ -448,7 +448,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 25892
+      "ms": 24851
     },
     {
       "row": {
@@ -457,7 +457,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 24176
+      "ms": 24760
     },
     {
       "row": {
@@ -466,7 +466,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 25685
+      "ms": 25397
     },
     {
       "row": {
@@ -475,7 +475,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 24317
+      "ms": 24878
     },
     {
       "row": {
@@ -484,7 +484,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 24955
+      "ms": 25310
     },
     {
       "row": {
@@ -493,7 +493,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 25447
+      "ms": 25203
     },
     {
       "row": {
@@ -502,7 +502,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 24440
+      "ms": 25987
     },
     {
       "row": {
@@ -511,7 +511,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5541
+      "ms": 6296
     },
     {
       "row": {
@@ -520,7 +520,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9949
+      "ms": 10022
     },
     {
       "row": {
@@ -529,7 +529,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 10448
+      "ms": 9960
     },
     {
       "row": {
@@ -538,7 +538,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9651
+      "ms": 10033
     },
     {
       "row": {
@@ -547,7 +547,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9920
+      "ms": 9982
     },
     {
       "row": {
@@ -556,7 +556,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9898
+      "ms": 10060
     },
     {
       "row": {
@@ -565,7 +565,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10043
+      "ms": 9942
     },
     {
       "row": {
@@ -574,7 +574,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9945
+      "ms": 9999
     },
     {
       "row": {
@@ -583,7 +583,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 722
+      "ms": 3053
     },
     {
       "row": {
@@ -592,7 +592,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4993
+      "ms": 2912
     },
     {
       "row": {
@@ -601,7 +601,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4923
+      "ms": 5116
     },
     {
       "row": {
@@ -610,7 +610,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4930
+      "ms": 5028
     },
     {
       "row": {
@@ -619,7 +619,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4866
+      "ms": 4965
     },
     {
       "row": {
@@ -628,7 +628,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5557
+      "ms": 5079
     },
     {
       "row": {
@@ -637,7 +637,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4641
+      "ms": 4936
     },
     {
       "row": {
@@ -646,7 +646,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4929
+      "ms": 5085
     },
     {
       "row": {
@@ -655,7 +655,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 762
+      "ms": 2970
     },
     {
       "row": {
@@ -664,7 +664,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4870
+      "ms": 3042
     },
     {
       "row": {
@@ -673,7 +673,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4868
+      "ms": 5140
     },
     {
       "row": {
@@ -682,7 +682,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5030
+      "ms": 4990
     },
     {
       "row": {
@@ -691,7 +691,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 4858
+      "ms": 5027
     },
     {
       "row": {
@@ -700,7 +700,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5551
+      "ms": 5040
     },
     {
       "row": {
@@ -709,7 +709,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 4590
+      "ms": 4966
     },
     {
       "row": {
@@ -718,7 +718,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5121
+      "ms": 5050
     },
     {
       "row": {
@@ -727,7 +727,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 5610
+      "ms": 6631
     },
     {
       "row": {
@@ -736,7 +736,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9880
+      "ms": 10054
     },
     {
       "row": {
@@ -745,7 +745,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 10468
+      "ms": 9953
     },
     {
       "row": {
@@ -754,7 +754,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9556
+      "ms": 9995
     },
     {
       "row": {
@@ -763,7 +763,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9945
+      "ms": 10001
     },
     {
       "row": {
@@ -772,7 +772,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9963
+      "ms": 9997
     },
     {
       "row": {
@@ -781,7 +781,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10047
+      "ms": 10012
     },
     {
       "row": {
@@ -790,7 +790,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9929
+      "ms": 10086
     },
     {
       "row": {
@@ -799,7 +799,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 5541
+      "ms": 6467
     },
     {
       "row": {
@@ -808,7 +808,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9929
+      "ms": 10086
     },
     {
       "row": {
@@ -817,7 +817,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 10467
+      "ms": 9887
     },
     {
       "row": {
@@ -826,7 +826,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9705
+      "ms": 9975
     },
     {
       "row": {
@@ -835,7 +835,7 @@
         "source": "shopify products.json"
       },
       "verdict": "fresh",
-      "ms": 9838
+      "ms": 10049
     },
     {
       "row": {
@@ -844,7 +844,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9945
+      "ms": 9986
     },
     {
       "row": {
@@ -853,7 +853,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 10019
+      "ms": 9973
     },
     {
       "row": {
@@ -862,7 +862,7 @@
         "source": "shopify products.json"
       },
       "verdict": "stale",
-      "ms": 9971
+      "ms": 10063
     },
     {
       "row": {
@@ -871,7 +871,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 1755
+      "ms": 4101
     },
     {
       "row": {
@@ -880,7 +880,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 3938
+      "ms": 3134
     },
     {
       "row": {
@@ -889,7 +889,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 5853
+      "ms": 5882
     },
     {
       "row": {
@@ -898,7 +898,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4085
+      "ms": 4114
     },
     {
       "row": {
@@ -907,7 +907,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 5946
+      "ms": 5901
     },
     {
       "row": {
@@ -916,7 +916,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4443
+      "ms": 4476
     },
     {
       "row": {
@@ -925,7 +925,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 5416
+      "ms": 4596
     },
     {
       "row": {
@@ -934,7 +934,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 4275
+      "ms": 5905
     },
     {
       "row": {
@@ -943,7 +943,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 2094
+      "ms": 4725
     },
     {
       "row": {
@@ -952,7 +952,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 4897
+      "ms": 3037
     },
     {
       "row": {
@@ -961,7 +961,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4292
+      "ms": 4950
     },
     {
       "row": {
@@ -970,7 +970,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 5352
+      "ms": 5052
     },
     {
       "row": {
@@ -979,7 +979,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4713
+      "ms": 5034
     },
     {
       "row": {
@@ -988,7 +988,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 5365
+      "ms": 4922
     },
     {
       "row": {
@@ -997,7 +997,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 4560
+      "ms": 4896
     },
     {
       "row": {
@@ -1006,7 +1006,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 5264
+      "ms": 5038
     },
     {
       "row": {
@@ -1015,7 +1015,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 2256
+      "ms": 5899
     },
     {
       "row": {
@@ -1024,7 +1024,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 5996
+      "ms": 3753
     },
     {
       "row": {
@@ -1033,7 +1033,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 5394
+      "ms": 5388
     },
     {
       "row": {
@@ -1042,7 +1042,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4008
+      "ms": 7186
     },
     {
       "row": {
@@ -1051,7 +1051,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 1161
+      "ms": 5279
     },
     {
       "row": {
@@ -1060,7 +1060,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 5122
+      "ms": 2622
     },
     {
       "row": {
@@ -1069,7 +1069,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 4440
+      "ms": 4539
     },
     {
       "row": {
@@ -1078,7 +1078,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 6684
+      "ms": 5293
     },
     {
       "row": {
@@ -1087,7 +1087,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 3191
+      "ms": 4821
     },
     {
       "row": {
@@ -1096,7 +1096,7 @@
         "source": "woo store api"
       },
       "verdict": "fresh",
-      "ms": 6533
+      "ms": 5333
     },
     {
       "row": {
@@ -1105,7 +1105,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 6504
+      "ms": 4935
     },
     {
       "row": {
@@ -1114,7 +1114,7 @@
         "source": "woo store api"
       },
       "verdict": "stale",
-      "ms": 3002
+      "ms": 4840
     },
     {
       "row": {
@@ -1123,7 +1123,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 6675
+      "ms": 8048
     },
     {
       "row": {
@@ -1132,7 +1132,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 9946
+      "ms": 10461
     },
     {
       "row": {
@@ -1141,7 +1141,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 10249
+      "ms": 9686
     },
     {
       "row": {
@@ -1150,7 +1150,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 902
+      "ms": 7419
     },
     {
       "row": {
@@ -1159,7 +1159,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 1
+      "ms": 0
     },
     {
       "row": {
@@ -1168,7 +1168,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 0
+      "ms": 1
     },
     {
       "row": {
@@ -1177,7 +1177,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 9790
+      "ms": 5080
     },
     {
       "row": {
@@ -1203,8 +1203,8 @@
         "truth": "stale",
         "source": "known closed job"
       },
-      "verdict": "stale",
-      "ms": 5746
+      "verdict": "checking",
+      "ms": 5607
     },
     {
       "row": {
@@ -1213,7 +1213,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 5744
+      "ms": 3172
     },
     {
       "row": {
@@ -1222,7 +1222,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 0
+      "ms": 1
     },
     {
       "row": {
@@ -1231,7 +1231,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 0
+      "ms": 1
     },
     {
       "row": {
@@ -1240,7 +1240,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 1603
+      "ms": 3628
     },
     {
       "row": {
@@ -1249,7 +1249,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 4515
+      "ms": 4492
     },
     {
       "row": {
@@ -1258,7 +1258,7 @@
         "source": "greenhouse open jobs"
       },
       "verdict": "fresh",
-      "ms": 5167
+      "ms": 4996
     },
     {
       "row": {
@@ -1267,7 +1267,7 @@
         "source": "lever open jobs"
       },
       "verdict": "fresh",
-      "ms": 5735
+      "ms": 6533
     },
     {
       "row": {
@@ -1276,7 +1276,7 @@
         "source": "lever open jobs"
       },
       "verdict": "fresh",
-      "ms": 2
+      "ms": 5
     },
     {
       "row": {
@@ -1293,8 +1293,8 @@
         "truth": "stale",
         "source": "known closed job"
       },
-      "verdict": "stale",
-      "ms": 1565
+      "verdict": "checking",
+      "ms": 578
     },
     {
       "row": {
@@ -1303,7 +1303,7 @@
         "source": "ashby open jobs"
       },
       "verdict": "fresh",
-      "ms": 707
+      "ms": 2668
     },
     {
       "row": {
@@ -1330,7 +1330,7 @@
         "source": "known closed job"
       },
       "verdict": "checking",
-      "ms": 6472
+      "ms": 5560
     },
     {
       "row": {
@@ -1357,7 +1357,7 @@
         "source": "walled or blocked"
       },
       "verdict": "cant_check",
-      "ms": 648
+      "ms": 2990
     }
   ]
 }
