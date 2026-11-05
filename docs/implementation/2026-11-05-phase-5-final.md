@@ -53,16 +53,16 @@ What these rules mean in phase 5:
 
 Each task: failing test first, implement, `npm test` and `npm run typecheck` pass, one commit.
 
-- [ ] **Task 1: Greenhouse, Lever and Ashby checkers (P5-01).** W5.3, W5.4. Parser, routing, adapter, fixtures from real responses, and the unlisted-job confirmation.
-- [ ] **Task 2: WooCommerce Store API checker (P5-02).** W5.5. Parser, routing, adapter, real fixtures; 5 public stores checked.
-- [ ] **Task 3: Rule settings copy (P5-04).** W5.2. One sentence per toggle; check the existing behaviour against each part of the criterion.
-- [ ] **Task 4: Freeze and unfreeze (P5-03).** W5.1. Engine, run tracking, routes, timeline controls. Integration test with 35 posts. The real run waits for the user's go-ahead.
-- [ ] **Task 5: Coverage report (P5-05).** W5.6. Per-host table, linked from the first-scan summary.
-- [ ] **Task 6: Operator page (P5-08).** W5.9. Five panels, operator-only. Includes backlog 3.1 (unknown writes).
-- [ ] **Task 7: Daily digest (P5-07).** W5.8. Setting, 08:00 in the user's zone, reconnect stays immediate.
-- [ ] **Task 8: Media reachability (P5-06).** W5.7. Pure checks, sync reads asset URLs, notify-only.
-- [ ] **Task 9: Backlog cleanups.** Backlog 3.2–3.7, each only if it's small and safe.
-- [ ] **Task 10: Harness run (P5-01).** 0 Buffer requests. Stale precision must stay 100% with the new checkers.
+- [x] **Task 1: Greenhouse, Lever and Ashby checkers (P5-01).** W5.3, W5.4. Parser, routing, adapter, fixtures from real responses, and the unlisted-job confirmation.
+- [x] **Task 2: WooCommerce Store API checker (P5-02).** W5.5. Parser, routing, adapter, real fixtures; 5 public stores checked.
+- [x] **Task 3: Rule settings copy (P5-04).** W5.2. One sentence per toggle; check the existing behaviour against each part of the criterion.
+- [x] **Task 4: Freeze and unfreeze (P5-03).** W5.1. Engine, run tracking, routes, timeline controls. Integration test with 35 posts. The real run waits for the user's go-ahead.
+- [x] **Task 5: Coverage report (P5-05).** W5.6. Per-host table, linked from the first-scan summary.
+- [x] **Task 6: Operator page (P5-08).** W5.9. Five panels, operator-only. Includes backlog 3.1 (unknown writes).
+- [x] **Task 7: Daily digest (P5-07).** W5.8. Setting, 08:00 in the user's zone, reconnect stays immediate.
+- [x] **Task 8: Media reachability (P5-06).** W5.7. Pure checks, sync reads asset URLs, notify-only.
+- [x] **Task 9: Backlog cleanups.** Backlog 3.2–3.7, each only if it's small and safe.
+- [x] **Task 10: Harness run (P5-01).** 0 Buffer requests. Stale precision must stay 100% with the new checkers. Done 2026-11-05: 147 URLs, 100% precision, 98.3% recall, with the corpus rebuilt the same day.
 - [ ] **Task 11: Design pass (P5-09, P5-10, P5-11). Blocked on Mobbin.** W5.10, W5.11.
 - [ ] **Task 12: Phase close.** Bloat review, `npx knip`, debug code removed, `code-review` skill, `safety-reviewer` on the diff, then the G5 audit.
 

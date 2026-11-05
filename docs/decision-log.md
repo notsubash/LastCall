@@ -182,6 +182,30 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.7 | Woo: `is_in_stock: false` is sold out; in stock but not purchasable is `none` | The first was checked against a real page; the second can mean a catalogue-only item | If the harness shows missed sold-outs | Plan |
 | 5.8 | Freeze progress lives in memory; a freeze sends no email | One container. Manual holds send no email either | A second container | Plan |
 
+### While implementing (rulings and review fixes)
+
+| # | Ruling | Why | Revisit when | Source |
+|---|---|---|---|---|
+| 5.9 | A refusal of a whole request (429, lost grant) stops a freeze or unfreeze run | A 429 on an edit doesn't throw, so the run carried on and ignored Retry-After. A test caught it. Outcomes now carry `final` | Never | `freeze.ts` |
+| 5.10 | A restore treats held posts' original times as occupied | `occupiedTimes` only counts scheduled posts, so a past-time post could take a slot another held post comes back to, and both would publish together | Never | `holdEngine.ts` |
+| 5.11 | The fetcher gained `peek` (headers only) for media | A real image can pass the 2 MB cap, which would read as `oversized` and say nothing | Never | `fetcher.ts` |
+| 5.12 | A media finding names no URL in emails, logs or the activity log | The URL can be a signed one | Never | `mediaJob.ts` |
+| 5.13 | A digest goes out only between 08:00 and 08:59 local | A later send would make a change at 10:00 the day's digest and hold back everything after it. If the app is down for that hour, the digest waits a day | If a digest is missed in practice | `outbox.ts` |
+| 5.14 | The digest choice has its own route | The rules form answers 409 while the accuracy gate is closed, and an email preference doesn't depend on it | Never | `app.tsx` |
+| 5.15 | In digest mode only reconnect is immediate; heads-up emails wait too | The spec names reconnect alone. A heads-up is about a post due within 2 hours, so a digest can deliver it late | Before judging, if the user prefers heads-ups immediate | W5.8 |
+| 5.16 | Settings keep all 7 reasons, not the 5 W5.2 lists | `event sold out` and `page moved` are real reasons with their own rules since phase 3 | Never | `settings.tsx` |
+| 5.17 | Deleting a user rewrites their shared links' `display_url` to the match key | Closes 3.2. The match key stays fetchable and has no tracking parameters | Never | `accounts.ts` |
+
+### Deferred (known, accepted for now)
+
+| # | Item | Revisit when |
+|---|---|---|
+| 5.18 | The email's link line shows the normalised URL (3.4): it hides tracking parameters, and shared rows no longer keep the original | If a user asks |
+| 5.19 | `/try` loads the whole timeline to decide whether the demo shop is down (3.7) | Design pass |
+| 5.20 | `hostOf` is private in three files with small differences (3.5). The refresh constant is shared now | If a fourth appears |
+| 5.21 | Woo product pages with custom permalinks stay on the page chain, and tier 2 doesn't read microdata yet | If the harness shows missed sold-outs on Woo |
+| 5.22 | P5-02 has 4 public Woo stores, not 5, and no local WooCommerce run | Before G5, if a fifth store turns up |
+
 ---
 
 ## Still open (waiting on Buffer or an experiment)

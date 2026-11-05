@@ -1,6 +1,6 @@
 # Backlog
 
-Everything left open from phases 0–4, in one list, with where each item came from. The source row (decision log, open questions, gate report) stays the authority. Tick an item here and in its source when it's done. Last gathered 2026-11-02.
+Everything left open from phases 0–4, in one list, with where each item came from. The source row (decision log, open questions, gate report) stays the authority. Tick an item here and in its source when it's done. Last gathered 2026-11-05.
 
 ## 1. Close G4 (needs you, before Nov 7)
 
@@ -15,6 +15,17 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 1.7 | Check the newest nightly harness report is 100% Stale precision, or the judge's sample goes Stale but not Held | 0 req | Decision log 4.24 |
 | 1.8 | Judge rehearsal 1 on the second Buffer account: time it, read the ledger against Buffer's counter (8 expected), record the screen, and check that the held, restored and reconnect emails arrive in Gmail and Outlook (L16) | 8 req | Plan task 14, P4-03 |
 | 1.9 | Re-run the G4 audit with the evidence above, save it to `docs/gates/G4.md`, update the CLAUDE.md phase line, merge the PR | 0 req | Plan task 15 |
+
+## 1b. Phase 5 (needs you)
+
+| # | Item | Cost | Source |
+|---|---|---|---|
+| 1b.1 | **Mobbin plan.** The MCP refuses every search without a paid plan. The design pass waits for it, or for another source you choose | Your call | Decision log 5.3 |
+| 1b.2 | After G4 passes, deploy `phase-5-final` (applies migrations 014 and 015). Not before: the G4 checks must run on the phase 4 build | 0 req | Plan |
+| 1b.3 | P5-03 real run: freeze and unfreeze 35 posts on the throwaway channel | About 45 req with setup and clean-up: ask first, and split across two 15-minute windows if the budget is tight | P5-03 |
+| 1b.4 | **First sync after deploy:** it adds `assets { source }` to the sync query. The field was read in runs 3–5, but this exact query hasn't run on the real API. Check the first sync succeeds | 1 req | Decision log 5.11 |
+| 1b.5 | P5-05: compare the coverage report with the harness on your own account | 0 req | P5-05 |
+| 1b.6 | P5-02: a local WooCommerce out-of-stock product → Stale, and a fifth public store | 0 Buffer req | P5-02 |
 
 ## 2. Questions for Buffer and experiments
 
@@ -34,14 +45,14 @@ Everything left open from phases 0–4, in one list, with where each item came f
 
 | # | Item | Source |
 |---|---|---|
-| 3.1 | Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag (show it on the operator page) | Decision log 3.28 |
-| 3.2 | The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Decision log 3.30 |
-| 3.3 | A held post whose only link is ignored never auto-restores, and nothing says so | Decision log 3.31 |
-| 3.4 | The email's link line shows the normalised URL, not the one the user wrote | Decision log 3.33 |
-| 3.5 | Small duplications (`hostOf`, the refresh-alert constant); the harness gate reads its folder every tick | Decision log 3.34 |
-| 3.6 | "Delete my data" restores held samples before deleting them (2 wasted requests) | Decision log 4.27 |
+| 3.1 | (done: errors panel) Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag (show it on the operator page) | Decision log 3.28 |
+| 3.2 | (done) The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Decision log 3.30 |
+| 3.3 | (done) A held post whose only link is ignored never auto-restores, and nothing says so | Decision log 3.31 |
+| 3.4 | (accepted: decision log 5.18) The email's link line shows the normalised URL, not the one the user wrote | Decision log 3.33 |
+| 3.5 | (partly done: decision log 5.20) Small duplications (`hostOf`, the refresh-alert constant); the harness gate reads its folder every tick | Decision log 3.34 |
+| 3.6 | (done) "Delete my data" restores held samples before deleting them (2 wasted requests) | Decision log 4.27 |
 | 3.7 | `/try` loads the whole timeline to decide whether the demo shop is down | Decision log 4.25 |
-| 3.8 | ATS API checkers (Greenhouse, Lever, Ashby) and the Woo checker, which may need microdata in tier 2 | Decision log 2.3, 2.4; P5-01, P5-02 |
+| 3.8 | (done, except microdata: decision log 5.21) ATS API checkers (Greenhouse, Lever, Ashby) and the Woo checker, which may need microdata in tier 2 | Decision log 2.3, 2.4; P5-01, P5-02 |
 | 3.9 | Harness own items (Eventbrite, YouTube, Gumroad) and a few non-Shopify JSON-LD stores: `harness/own-items.json` is still `[]` | Decision log 2.8, G2 report |
 | 3.10 | Demo shop images | Decision log 2.6 (deferred to phase 4, not done) |
 
