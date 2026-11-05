@@ -238,6 +238,35 @@ export function setHoldError(db: Database, userId: number, holdId: number, error
   db.prepare('UPDATE holds SET last_error = ?, updated_at = ? WHERE user_id = ? AND id = ?').run(error, now.toISOString(), userId, holdId);
 }
 
+/** FR-F6: this organization's upcoming scheduled posts with no live hold, soonest first. */
+export function freezablePostIds(db: Database, userId: number, orgId: string, now: Date): string[] {
+  const rows = db
+    .prepare(
+      `SELECT p.id FROM posts p
+       WHERE p.user_id = ? AND p.org_id = ? AND p.status = 'scheduled' AND p.left_queue_at IS NULL AND p.due_at > ?
+         AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = p.user_id AND h.post_id = p.id AND h.state IN ${LIVE})
+       ORDER BY p.due_at, p.id`,
+    )
+    .all(userId, orgId, now.toISOString()) as { id: string }[];
+  return rows.map((row) => row.id);
+}
+
+/** FR-F6: this organization's frozen holds in original `dueAt` order. A hold with another reason is never listed. */
+export function frozenHoldIds(db: Database, userId: number, orgId: string): number[] {
+  const rows = db
+    .prepare("SELECT id FROM holds WHERE user_id = ? AND org_id = ? AND state = 'held' AND reason = 'frozen' ORDER BY original_due_at, id")
+    .all(userId, orgId) as { id: number }[];
+  return rows.map((row) => row.id);
+}
+
+/** When the channel's other held posts were due: a post held now may come back to that time, so no slot may take it. */
+export function heldOriginalTimes(db: Database, userId: number, channelId: string, exceptHoldId: number): Date[] {
+  const rows = db
+    .prepare("SELECT original_due_at FROM holds WHERE user_id = ? AND channel_id = ? AND id != ? AND state = 'held'")
+    .all(userId, channelId, exceptHoldId) as { original_due_at: string }[];
+  return rows.map((row) => new Date(row.original_due_at));
+}
+
 /** Shared, for the reconciler: every user's writes sent at or before `before` whose result was never reconciled. */
 export function unreconciledWrites(db: Database, before: Date): PendingWrite[] {
   const rows = db
@@ -350,13 +379,19 @@ export type RestoreCandidate = {
   histories: (Verdict & { decidedAt: Date; id: number })[][];
 };
 
-/** Shared, for automatic restores (§8.4): every active user's `held` holds with their links' recent verdicts. */
+/**
+ * Shared, for automatic restores (§8.4): every active user's `held` holds with their links' recent verdicts. Nothing in
+ * a frozen organization is listed: a freeze means nothing there publishes until Unfreeze, whatever a hold's reason. A
+ * frozen hold that failed to restore has a last error and no longer counts: the user tried to end the freeze for it.
+ */
 export function restoreCandidates(db: Database): RestoreCandidate[] {
   const holds = db
     .prepare(
       `SELECT h.id, h.user_id, h.post_id, h.reason, h.causing_tier FROM holds h
        JOIN grants g ON g.user_id = h.user_id AND g.status = 'active'
-       WHERE h.state = 'held' ORDER BY h.user_id, h.id`,
+       WHERE h.state = 'held' AND NOT EXISTS (
+         SELECT 1 FROM holds f WHERE f.user_id = h.user_id AND f.org_id = h.org_id AND f.state = 'held' AND f.reason = 'frozen' AND f.last_error IS NULL)
+       ORDER BY h.user_id, h.id`,
     )
     .all() as { id: number; user_id: number; post_id: string; reason: string; causing_tier: number | null }[];
   const links = db.prepare('SELECT match_key FROM post_links WHERE user_id = ? AND post_id = ? AND ignored = 0 ORDER BY match_key');

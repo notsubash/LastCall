@@ -639,15 +639,45 @@ describe('hold engine', () => {
         expect(outcomes.map((o) => o.kind === 'restored' && o.at)).toEqual(['2026-11-01T09:00:00.000Z', '2026-11-02T09:00:00.000Z']);
       });
 
-      it('no slot → cant_restore with 0 requests, and the post stays held (empty schedule)', async () => {
+      it('no slot on a manual restore → one re-read, cant_restore, and the post stays held (empty schedule)', async () => {
         const holdId = await heldPost();
         db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
 
         const outcome = await restore(deps, userId, holdId);
 
         expect(outcome).toEqual({ holdId, kind: 'cant_restore', why: 'No free slot in the next 14 days' });
-        expect(ledger()).toBe(0);
+        expect(ledger()).toBe(1);
         expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: 'No free slot in the next 14 days' });
+      });
+
+      it('no slot on an automatic restore → cant_restore with 0 requests: it retries, so it must not spend budget', async () => {
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+
+        const [outcome] = await restoreHolds(deps, userId, [holdId], 'auto');
+
+        expect(outcome).toEqual({ holdId, kind: 'cant_restore', why: 'No free slot in the next 14 days' });
+        expect(ledger()).toBe(0);
+      });
+
+      it('FR-F7 no slot, but the user scheduled it by hand → released, not stuck', async () => {
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+        mockPost('post_1').status = 'scheduled';
+
+        expect(await restore(deps, userId, holdId)).toEqual({ holdId, kind: 'released' });
+
+        expect(holdRow(holdId)).toMatchObject({ state: 'released' });
+      });
+
+      it('no slot and a failed re-read → cant_restore, never a release: a failed read says nothing', async () => {
+        const holdId = await heldPost();
+        db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
+        buffer.rateLimitNext(120);
+
+        expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'cant_restore', final: true });
+
+        expect(holdRow(holdId)).toMatchObject({ state: 'held' });
       });
 
       it('a fully paused schedule is no slot either', async () => {
@@ -656,7 +686,7 @@ describe('hold engine', () => {
         db.prepare('UPDATE holds SET original_due_at = ? WHERE id = ?').run('2026-10-30T09:00:00.000Z', holdId);
 
         expect(await restore(deps, userId, holdId)).toMatchObject({ kind: 'cant_restore' });
-        expect(ledger()).toBe(0);
+        expect(edits()).toHaveLength(0);
       });
 
       it('the original time 9 minutes away is never used', async () => {

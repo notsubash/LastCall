@@ -93,7 +93,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
 }
 
 /** Syncs on an app open, unless the last sync was under 5 minutes ago or the budget has paused syncs. */
-export async function maybeAppOpenSync(deps: SyncDeps, userId: number): Promise<void> {
+export async function maybeAppOpenSync(deps: SyncDeps, userId: number, options: { force?: boolean } = {}): Promise<void> {
   const now = deps.now();
   // The last attempt, as in tick(): reloads during an outage must not start a new sync every time.
   const { last } = deps.db
@@ -103,7 +103,7 @@ export async function maybeAppOpenSync(deps: SyncDeps, userId: number): Promise<
        FROM users u WHERE u.id = ?`,
     )
     .get(userId) as { last: string };
-  if (last !== '' && now.getTime() - Date.parse(last) < APP_OPEN_DEBOUNCE_MS) return;
+  if (!options.force && last !== '' && now.getTime() - Date.parse(last) < APP_OPEN_DEBOUNCE_MS) return;
   if (!syncIntervalFor(currentBudget(deps.db, now)).appOpenAllowed) return;
   await syncUser(deps, userId, 'app-open');
 }

@@ -8,6 +8,7 @@ import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions } from '../actions/autoActions';
+import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
@@ -18,14 +19,15 @@ import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, 
 import { listActivity } from '../db/activity';
 import { listRules, setRule } from '../db/rules';
 import { makeShopLinksDue, nextCheckAt } from '../db/checks';
-import { getHold } from '../db/holds';
-import { ignoreLink, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
+import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
+import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
+import { FreezePage } from './freeze';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -58,6 +60,8 @@ export type AppDeps = {
   autoHoldAllowed?: () => boolean;
   /** Tests only: receives each demo toggle's check, to await it. */
   onDemoChecked?: (job: Promise<void>) => void;
+  /** Tests only: receives each freeze or unfreeze run, to await it. */
+  onFreezeRun?: (job: Promise<void>) => void;
 };
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -276,6 +280,50 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/?notice=samples_deleted', 303);
   });
 
+  app.get('/freeze', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    const { db, now } = deps;
+    const orgs = listOrganizations(db, user.id).map((org) => ({
+      ...org,
+      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
+      frozen: frozenHoldIds(db, user.id, org.id).length,
+    }));
+    const run = currentRun(db, user.id);
+    return c.html(<FreezePage orgs={orgs} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} {...(run && { run })} />);
+  });
+
+  /** Starts a freeze or an unfreeze of one of the user's organizations; a second run while one is active does nothing. */
+  const startRun = async (c: Context, begin: typeof startFreeze) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { org } = await c.req.parseBody();
+    if (!listOrganizations(deps.db, session.user.id).some((o) => o.id === org)) return c.notFound();
+    const started = begin(holdDeps, session.user.id, org as string);
+    if (started) deps.onFreezeRun?.(started.job);
+    return c.redirect('/freeze', 303);
+  };
+
+  app.post('/freeze', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    // A run holds the user's lock, so a sync would wait behind it: a second press just shows the run.
+    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect('/freeze', 303);
+    // A post added since the last sync must not slip through, so this skips the debounce: 1 request per organization.
+    const synced = await bufferAction(c, () => maybeAppOpenSync({ db: deps.db, gateway, now: deps.now }, session.user.id, { force: true }));
+    if (synced instanceof Response) return synced;
+    return startRun(c, startFreeze);
+  });
+  app.post('/unfreeze', (c) => startRun(c, startUnfreeze));
+
+  app.post('/freeze/cancel', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    cancelRun(deps.db, session.user.id);
+    return c.redirect('/freeze', 303);
+  });
+
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
@@ -359,6 +407,8 @@ export function createApp(deps: AppDeps): Hono {
     if (session instanceof Response) return session;
     const userId = session.user.id;
     const form = await c.req.parseBody();
+    // A run still going would hold more posts behind this page, then write to a deleted user.
+    await endRun(deps.db, userId);
     const held = heldPosts(userId);
     let restored = new Set<number>();
     if (form.restoreFirst === '1' && held.length > 0) {

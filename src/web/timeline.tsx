@@ -278,6 +278,7 @@ export function TimelinePage(props: {
   const rows = groups.flatMap((g) => g.rows);
   const loading = summary.syncing === true && rows.length === 0;
   const scan = scanSummary(rows);
+  const frozen = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen').length;
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
   const sinceSync = summary.lastSyncAt ? (props.now ?? new Date()).getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
@@ -288,6 +289,7 @@ export function TimelinePage(props: {
         <a href="/try">Try it with a sample post</a>
         <a href="/activity">Activity</a>
         <a href="/settings">Settings</a>
+        <a href="/freeze">Freeze</a>
         <a href="/account/delete">Disconnect and delete my data</a>
       </nav>
       {notice && (
@@ -316,6 +318,11 @@ export function TimelinePage(props: {
         </p>
       )}
       {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice">{DEMO_DOWN}</p>}
+      {frozen > 0 && (
+        <p class="notice">
+          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. <a href="/freeze">Unfreeze</a>
+        </p>
+      )}
       {loading ? (
         <Skeleton />
       ) : groups.length === 0 ? (

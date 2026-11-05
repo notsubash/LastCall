@@ -545,6 +545,7 @@ describe('timeline, hold and restore', () => {
   let userId: number;
   let cookie: string;
   let gateOpen: boolean;
+  let freezeRuns: Promise<void>[];
 
   const ledger = () => count(db, 'buffer_requests');
   const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
@@ -595,7 +596,8 @@ describe('timeline, hold and restore', () => {
     saveOrganizations(db, userId, buffer.state.organizations, clock);
     const fetchPage = async () => ({ ok: false as const, error: 'network' as const, redirects: [] });
     gateOpen = false;
-    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen });
+    freezeRuns = [];
+    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen, onFreezeRun: (job) => freezeRuns.push(job) });
     cookie = await sessionCookie(userId);
   });
   afterEach(() => db.close());
@@ -737,6 +739,141 @@ describe('timeline, hold and restore', () => {
 
     it('the timeline links to the try page', async () => {
       expect(await (await home()).text()).toContain('href="/try"');
+    });
+  });
+
+  describe('freeze (FR-F6)', () => {
+    const start = async (path: string) => {
+      const res = await submit(path, { csrf: csrf(), org: ORG });
+      await Promise.all(freezeRuns);
+      return res;
+    };
+
+    it('the page lists each organization with what a freeze would hold, and carries no script', async () => {
+      await home();
+      const html = await (await home('/freeze')).text();
+      expect(html).toContain('Fake Org One');
+      expect(html).toContain('2 posts upcoming, 0 posts frozen.');
+      expect(html).toContain('Freeze Fake Org One');
+      expect(html).not.toContain('Unfreeze Fake Org One');
+      expect(html).not.toContain('<script');
+    });
+
+    it('a signed-out visitor sees the sign-in page', async () => {
+      const res = await app.request(`${BASE}/freeze`);
+      expect(await res.text()).toContain('Sign in with Buffer');
+    });
+
+    it('POST /freeze holds the organization, reports it, and the timeline points to Unfreeze', async () => {
+      await home();
+
+      const res = await start('/freeze');
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/freeze');
+      expect(buffer.state.posts.every((p) => p.status === 'draft')).toBe(true);
+      const page = await (await home('/freeze')).text();
+      expect(page).toContain('2 of 2 posts held.');
+      expect(page).toContain('Unfreeze Fake Org One');
+      expect(await (await home()).text()).toContain('2 posts are frozen in your Buffer drafts.');
+    });
+
+    it('FR-F6 a post added in Buffer a minute after the last sync is frozen too', async () => {
+      await home();
+      buffer.state.posts.push(post('post_new', 'Added in Buffer just now'));
+      clock = new Date(clock.getTime() + 60_000);
+
+      await start('/freeze');
+
+      expect(buffer.state.posts.find((p) => p.id === 'post_new')!.status).toBe('draft');
+    });
+
+    it('POST /unfreeze puts them back', async () => {
+      await home();
+      await start('/freeze');
+      freezeRuns = [];
+
+      await start('/unfreeze');
+
+      expect(buffer.state.posts.every((p) => p.status === 'scheduled')).toBe(true);
+      expect(await (await home('/freeze')).text()).toContain('2 of 2 posts restored.');
+    });
+
+    it('while a run is active the page reloads itself, offers Cancel and disables a second run', async () => {
+      await home();
+      let release = () => {};
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const realFetch = buffer.fetch;
+      app = createApp({
+        config,
+        db,
+        fetch: async (...args) => {
+          if (String(args[1]?.body).includes('ReadPosts')) await gate;
+          return realFetch(...args);
+        },
+        now: () => clock,
+        tokens: createTokenOwner({ db, fetch: realFetch, now: () => clock, tokenKey: config.tokenKey, config, sleep: async () => {}, ownerId: 'test2' }),
+        sleep: async () => {},
+        fetchPage: async () => ({ ok: false as const, error: 'network' as const, redirects: [] }),
+        onFreezeRun: (job) => freezeRuns.push(job),
+      });
+      const blocked = async () => {
+        await submit('/freeze', { csrf: csrf(), org: ORG });
+        const html = await (await home('/freeze')).text();
+        release();
+        await Promise.all(freezeRuns);
+        return html;
+      };
+
+      const html = await blocked();
+
+      expect(html).toContain('http-equiv="refresh"');
+      expect(html).toContain('Freezing: 0 of 2 held.');
+      expect(html).toContain('action="/freeze/cancel"');
+      expect(html).toMatch(/<button[^>]*disabled[^>]*>Freeze Fake Org One/);
+    });
+
+    it('a post added since the last sync is frozen too: POST /freeze syncs first', async () => {
+      await home();
+      buffer.state.posts.push(post('post_new', 'Added in Buffer just now'));
+      clock = new Date(clock.getTime() + 6 * 60_000);
+
+      await start('/freeze');
+
+      expect(mockPost('post_new').status).toBe('draft');
+    });
+
+    it('deleting an account during a run stops the run first', async () => {
+      await home();
+      await submit('/freeze', { csrf: csrf(), org: ORG });
+
+      const res = await submit('/account/delete', { csrf: csrf(), restoreFirst: '0' });
+
+      expect(res.status).toBe(200);
+      await expect(Promise.all(freezeRuns)).resolves.toBeDefined();
+      expect(count(db, 'users')).toBe(0);
+    });
+
+    it('POST /freeze/cancel with nothing running changes nothing', async () => {
+      await home();
+      const res = await submit('/freeze/cancel', { csrf: csrf() });
+      expect(res.status).toBe(303);
+      expect(buffer.state.posts.every((p) => p.status === 'scheduled')).toBe(true);
+    });
+
+    it("another user's organization is a 404, and nothing is held", async () => {
+      await home();
+      const res = await submit('/freeze', { csrf: csrf(), org: 'org_someone_else' });
+      expect(res.status).toBe(404);
+      expect(freezeRuns).toEqual([]);
+    });
+
+    it('POST /freeze without CSRF → 403', async () => {
+      await home();
+      expect((await submit('/freeze', { org: ORG })).status).toBe(403);
+      expect((await submit('/unfreeze', { org: ORG })).status).toBe(403);
+      expect((await submit('/freeze/cancel', {})).status).toBe(403);
+      expect(buffer.state.posts.every((p) => p.status === 'scheduled')).toBe(true);
     });
   });
 
@@ -1042,7 +1179,8 @@ describe('timeline, hold and restore', () => {
     const res = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
     expect(res.headers.get('location')).toBe('/?notice=cant_restore');
-    expect(ledger()).toBe(before);
+    // One re-read (FR-F7), no edit.
+    expect(ledger()).toBe(before + 1);
     expect(mockPost('post_stale').status).toBe('draft');
   });
 
