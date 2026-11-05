@@ -1086,6 +1086,16 @@ describe('timeline, hold and restore', () => {
       expect(count(db, 'users')).toBe(0);
     });
 
+    it('a held sample is deleted, not restored first: restoring it would spend 2 requests on nothing', async () => {
+      await holdStale();
+      db.prepare("INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, 'post_stale', ?)").run(userId, clock.toISOString());
+
+      await submit('/account/delete', { csrf: csrf(), restoreFirst: '1' });
+
+      expect(buffer.requests.map((r) => r.operation)).toEqual(['DeletePosts']);
+      expect(mockPost('post_stale')).toBeUndefined();
+    });
+
     it('delete without restoring leaves the held post in Drafts and says so', async () => {
       await holdStale();
 

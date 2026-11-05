@@ -177,6 +177,7 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
       {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
       {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} summary={badgeText(row, badge)} csrf={csrf} />}
       {row.mediaProblems?.map((problem) => <p>Media problem: {problem}.</p>)}
+      {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && <p>Every link on this post is ignored, so Lastcall can't tell when to restore it. Use Restore now.</p>}
       {badge === 'Held' && row.hold?.tagless && <p>Held without a tag: Buffer didn't let Lastcall add one. It's in your Buffer drafts.</p>}
       {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
         <p>

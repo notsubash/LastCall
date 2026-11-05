@@ -1,4 +1,5 @@
 import { Hono, type Context } from 'hono';
+import { REFRESH_ALERT_OVER } from '../auth/tokenOwner';
 import { budgetState, type Window } from '../core/budget/budget';
 import { checkerRates, recentErrors, userRequests } from '../db/operator';
 import { checkDueLinks } from '../scheduler/checkJob';
@@ -10,8 +11,6 @@ import { csrfToken, readSession, verifyCsrf } from './session';
 // The operator page (spec §11 Operability, W5.9): the request budget, refresh counts (TS-9), checker success, errors,
 // per-user use, and "Check now". The demo toggles are public (FR-I1). Anyone but the operator gets a 404.
 
-/** TS-9: more than this many refreshes in a UTC day is flagged (expected about 24). */
-const REFRESH_ALERT_OVER = 30;
 /** Non-negotiable 8: the target per user per day. */
 const USER_DAILY_TARGET = 12;
 const WINDOW_LABEL: [Window, string][] = [

@@ -248,6 +248,32 @@ describe('evidence drawer (P2-10)', () => {
   });
 });
 
+describe('a held post with nothing left to check', () => {
+  const page = (rowOver: Partial<TimelineRow>) =>
+    String(
+      <TimelinePage
+        email="a@example.com"
+        groups={groupByDay([row(rowOver)])}
+        summary={{ counts: { Stale: 0, Held: 1, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 0, 'No link': 0 }, lastSyncFailed: false }}
+        csrf="c"
+      />,
+    );
+  const hold = { id: 1, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z', tagless: false };
+  const link = (ignored: boolean): LinkEvidence => ({ displayUrl: 'https://shop.test/products/a', evidence: [], ignored });
+
+  it('says it needs Restore now when every link is ignored', () => {
+    expect(page({ hold, links: [link(true)] })).toContain('tell when to restore it');
+  });
+
+  it('says nothing while a link still counts', () => {
+    expect(page({ hold, links: [link(true), link(false)] })).not.toContain('tell when to restore');
+  });
+
+  it('prints no stray 0 for a post without links', () => {
+    expect(page({ hold, links: [] })).not.toMatch(/>0</);
+  });
+});
+
 describe('media problems (FR-C4)', () => {
   it('shows each problem on the post, in text, and offers no action for it', () => {
     const html = String(

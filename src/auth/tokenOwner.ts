@@ -36,7 +36,7 @@ const EXPIRY_MARGIN_MS = 60_000;
 const LEASE_MS = 30_000;
 const LEASE_POLL_MS = 250;
 /** TS-9: more refreshes than this for one grant in a UTC day raises an operator alert (expected about 24). */
-const REFRESH_ALERT_OVER = 30;
+export const REFRESH_ALERT_OVER = 30;
 const UNCONFIRMED_MESSAGE =
   'Could not confirm a renewal of the Buffer connection. Using the current one until it expires.';
 

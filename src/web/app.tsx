@@ -416,7 +416,7 @@ export function createApp(deps: AppDeps): Hono {
   const heldPosts = (userId: number) =>
     listTimeline(deps.db, userId)
       .filter((row) => row.hold?.state === 'held')
-      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName }));
+      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName, sample: row.sample === true }));
 
   app.get('/account/delete', async (c) => {
     const session = await readSession(c, deps);
@@ -434,10 +434,12 @@ export function createApp(deps: AppDeps): Hono {
     await endRun(deps.db, userId);
     const held = heldPosts(userId);
     let restored = new Set<number>();
-    if (form.restoreFirst === '1' && held.length > 0) {
+    // A sample is deleted below, so restoring it first would spend 2 requests on nothing.
+    const toRestore = held.filter((h) => !h.sample);
+    if (form.restoreFirst === '1' && toRestore.length > 0) {
       // A restore that fails doesn't block the deletion: the page lists what's left in Drafts.
       try {
-        const outcomes = await restore(holdDeps, userId, held.map((h) => h.holdId), 'manual');
+        const outcomes = await restore(holdDeps, userId, toRestore.map((h) => h.holdId), 'manual');
         restored = new Set(outcomes.filter((o) => o.kind === 'restored' || o.kind === 'released').map((o) => o.holdId));
       } catch (err) {
         console.error(`Restore before delete failed: ${errorLabel(err)}`);
