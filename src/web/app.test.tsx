@@ -754,6 +754,23 @@ describe('timeline, hold and restore', () => {
       expect(count(db, 'rules')).toBe(0);
     });
 
+    it('P5-04 each box explains itself in one sentence, tied to the box for screen readers', async () => {
+      const html = await (await home('/settings')).text();
+      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      const ids = boxes.map((box) => /aria-describedby="([^"]+)"/.exec(box)?.[1]);
+      expect(new Set(ids).size).toBe(7);
+      for (const id of ids) {
+        expect(id).not.toContain(' ');
+        expect(html).toMatch(new RegExp(`<span id="${id}">Holds a post when [^<]+\\.</span>`));
+      }
+    });
+
+    it('P5-04 every rule starts off: a new user has no hold rule and no box ticked', async () => {
+      gateOpen = true;
+      expect(count(db, 'rules')).toBe(0);
+      expect(await (await home('/settings')).text()).not.toMatch(/<input[^>]*type="checkbox"[^>]*checked/);
+    });
+
     it('with the gate open, ticking sold out stores a hold rule and the page shows it ticked', async () => {
       gateOpen = true;
 
