@@ -167,6 +167,23 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 
 ---
 
+## Phase 5: final (Nov 5)
+
+### At phase start
+
+| # | Decision | Why | Revisit when | Source |
+|---|---|---|---|---|
+| 5.1 | Start phase 5 development before G4 passes; nothing from this branch deploys until it does | The user's call. G4 has no code left, only live checks, and those must run on the phase 4 build | G4 passes | [Plan](implementation/2026-11-05-phase-5-final.md) |
+| 5.2 | Design favours the real user over the judge; the logo mark stays, colours and type are open | The user, 2026-11-05 | Never | `PRODUCT.md` |
+| 5.3 | Design decisions wait for Mobbin, which needs a paid plan | The user ruled out generic design, so nothing stands in for the research | The plan is bought, or the user chooses another source | Plan |
+| 5.4 | A job missing from an ATS list is confirmed on its own page before it reads as closed | Unlisted jobs stay reachable by link, so absence alone could be a false Stale | Never | W5.3 |
+| 5.5 | `?gh_jid=` on a company's own domain stays on the page chain | The URL doesn't name the board token | If a board can be found without guessing | Plan |
+| 5.6 | Boards over the 2 MB cap fall through to the page chain | Non-negotiable 9. Notion's Ashby board is 2.7 MB | Never | Plan |
+| 5.7 | Woo: `is_in_stock: false` is sold out; in stock but not purchasable is `none` | The first was checked against a real page; the second can mean a catalogue-only item | If the harness shows missed sold-outs | Plan |
+| 5.8 | Freeze progress lives in memory; a freeze sends no email | One container. Manual holds send no email either | A second container | Plan |
+
+---
+
 ## Still open (waiting on Buffer or an experiment)
 
 | Item | Current default | Where |

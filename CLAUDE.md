@@ -25,7 +25,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 4 (Judge-ready, MVP), started 2026-10-31.** Branch `phase-4-judge-ready`. Plan: [phase 4 plan](docs/implementation/2026-10-31-phase-4-judge-ready.md). G3 passed 2026-10-31 (PR #4 merged). Next gate: **G4 (audited)**, Nov 7. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Decisions: [decision log](docs/decision-log.md). Update this line when a phase gate passes.
+**Current phase: 5 (Final), started 2026-11-05.** Branch `phase-5-final`. Plan: [phase 5 plan](docs/implementation/2026-11-05-phase-5-final.md). **G4 is still provisional:** its live checks ([backlog](docs/backlog.md) §1) are open, so nothing from this branch deploys until G4 passes. Next gates: G5a Nov 9, G5 Nov 11. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Decisions: [decision log](docs/decision-log.md). Update this line when a phase gate passes.
 
 ## Non-negotiables
 

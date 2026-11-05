@@ -21,7 +21,7 @@ FR-C4, FR-F6, FR-G3, FR-H4, FR-F5 (settings UI), §7 Greenhouse, Lever, Ashby an
 Toggles for `sold out`, `job closed`, `event cancelled`, `page gone`, `video removed` → Notify or Hold automatically. All off by default. Each toggle explains what it does in one sentence. The auto-hold toggles are disabled, with an explanation, while the harness gate is failing (P3-13).
 
 ### W5.3 Greenhouse checker (tier 1)
-`boards.greenhouse.io/<token>/jobs/<id>`, `job-boards.greenhouse.io/…` and `?gh_jid=` → fetch `boards-api.greenhouse.io/v1/boards/<token>/jobs` (cached per board, ≥ 5 minutes). ID present → available. Absent → unavailable (`job closed`). API error → `none`.
+`boards.greenhouse.io/<token>/jobs/<id>`, `job-boards.greenhouse.io/…` and `?gh_jid=` → fetch `boards-api.greenhouse.io/v1/boards/<token>/jobs` (cached per board, ≥ 5 minutes). ID present → available. Absent → fetch the job's own page: gone or moved → unavailable (`job closed`), otherwise `none`, because an unlisted job stays reachable by link. API error → `none`.
 
 ### W5.4 Lever and Ashby checkers (tier 1)
 Same pattern. Lever: `api.lever.co/v0/postings/<company>?mode=json`. Ashby: `api.ashbyhq.com/posting-api/job-board/<org>`.
