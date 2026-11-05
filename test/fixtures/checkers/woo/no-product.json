@@ -1,0 +1,6 @@
+{
+  "source": "https://burrowpress.com/wp-json/wc/store/v1/products?slug=no-such-product",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 200,
+  "body": "[]"
+}

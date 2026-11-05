@@ -128,6 +128,8 @@ describe('route', () => {
     ['https://youtu.be/abc', 'youtube-oembed'],
     ['https://m.youtube.com/shorts/abc', 'youtube-oembed'],
     ['https://www.youtube.com/@channel', 'page'],
+    ['https://shop.test/product/tee/', 'woocommerce'],
+    ['https://www.etsy.com/product/tee', 'walled'],
     ['https://boards.greenhouse.io/acme/jobs/1', 'greenhouse'],
     ['https://job-boards.greenhouse.io/acme/jobs/1', 'greenhouse'],
     ['https://boards.greenhouse.io/acme', 'page'],

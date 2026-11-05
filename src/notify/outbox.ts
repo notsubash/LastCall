@@ -15,6 +15,7 @@ const SOURCE_LABEL: Record<string, string> = {
   http: 'Page status',
   'page-hints': 'Page hints',
   'youtube-oembed': 'YouTube',
+  woocommerce: 'WooCommerce store',
   greenhouse: 'Greenhouse job list',
   lever: 'Lever job list',
   ashby: 'Ashby job list',

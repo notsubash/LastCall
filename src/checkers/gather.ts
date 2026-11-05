@@ -5,6 +5,7 @@ import { isUnlisted, jobClosed, jobLink, parseJobList } from '../core/parse/jobs
 import { parsePageHints } from '../core/parse/hints';
 import { parseJsonLd } from '../core/parse/jsonld';
 import { oEmbedUrl, parseOEmbed } from '../core/parse/oembed';
+import { parseWooProducts, wooProduct } from '../core/parse/woo';
 import { route } from '../core/url/links';
 import type { FetchResult } from '../fetcher/fetcher';
 
@@ -29,6 +30,10 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
       if (!res.ok) return [failed(1, 'youtube-oembed', res.error, deps.now())];
       return [parseOEmbed(res, deps.now())];
     }
+    case 'woocommerce': {
+      const feed = await wooFeed(deps, url);
+      return feed.says === 'none' ? [feed, ...(await pageChain(deps, url))] : [feed];
+    }
     case 'greenhouse':
     case 'lever':
     case 'ashby':
@@ -48,6 +53,13 @@ async function shopifyFeed(deps: GatherDeps, url: string): Promise<Evidence> {
   const res = await deps.fetchPage(`${parsed.origin}${match[1] ?? ''}/products/${match[2]}.js`);
   if (!res.ok) return failed(1, 'shopify-feed', res.error, deps.now());
   return parseShopifyJs(res, parsed.searchParams.get('variant'), deps.now());
+}
+
+async function wooFeed(deps: GatherDeps, url: string): Promise<Evidence> {
+  const product = wooProduct(new URL(url))!;
+  const res = await deps.fetchPage(product.apiUrl);
+  if (!res.ok) return failed(1, 'woocommerce', res.error, deps.now());
+  return parseWooProducts(res, product.slug, deps.now());
 }
 
 /**

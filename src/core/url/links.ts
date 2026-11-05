@@ -1,8 +1,9 @@
 import { SHORTENER_HOSTS, TRACKING_PARAMS, WALLED_HOSTS } from '../../config';
 import { jobLink, type JobSource } from '../parse/jobs';
+import { wooProduct } from '../parse/woo';
 
 export type ExtractedLink = { url: string; source: 'text' | 'metadata' };
-export type CheckerId = 'shopify-feed' | 'youtube-oembed' | JobSource | 'page' | 'shortener' | 'walled' | 'unrouted';
+export type CheckerId = 'shopify-feed' | 'youtube-oembed' | JobSource | 'woocommerce' | 'page' | 'shortener' | 'walled' | 'unrouted';
 
 /** A URL is not glued to a preceding word character, `.` or `/` (so `Visithttps://` and `x.www.` do not match). */
 const TEXT_URL = /(?<![\w./])(?:https?:\/\/|www\.)\S+/gi;
@@ -66,6 +67,7 @@ export function route(url: string): CheckerId {
   const job = jobLink(parsed);
   if (job) return job.source;
   if (SHOPIFY_PATH.test(parsed.pathname)) return 'shopify-feed';
+  if (wooProduct(parsed)) return 'woocommerce';
   return 'page';
 }
 

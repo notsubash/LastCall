@@ -170,4 +170,31 @@ describe('gatherEvidence', () => {
       expect(evidence[0]).toMatchObject({ tier: 1, says: 'none', detail: 'oversized' });
     });
   });
+
+  describe('WooCommerce (W5.5)', () => {
+    const url = 'https://shop.test/product/tee/';
+    const api = 'https://shop.test/wp-json/wc/store/v1/products?slug=tee';
+    const stock = (inStock: boolean) => JSON.stringify([{ slug: 'tee', type: 'simple', is_in_stock: inStock, is_purchasable: true }]);
+
+    it('answers from the Store API alone', async () => {
+      const { deps, fetched } = setup({ [api]: ok(api, stock(false), 200, 'application/json') });
+      expect(await gatherEvidence(deps, url)).toMatchObject([{ tier: 1, source: 'woocommerce', says: 'unavailable', reason: 'sold out' }]);
+      expect(fetched).toEqual([api]);
+    });
+
+    it('an empty answer falls through to the page chain', async () => {
+      const { deps, fetched } = setup({ [api]: ok(api, '[]', 200, 'application/json'), [url]: ok(url, ld('https://schema.org/OutOfStock')) });
+      const evidence = await gatherEvidence(deps, url);
+      expect(fetched).toEqual([api, url]);
+      expect(evidence[0]).toMatchObject({ tier: 1, says: 'none', detail: 'no product' });
+      expect(evidence).toContainEqual(expect.objectContaining({ tier: 2, says: 'unavailable' }));
+    });
+
+    it('a store that blocks the API falls through to the page, and the block never reads as sold out', async () => {
+      const { deps } = setup({ [api]: { ok: false, error: 'blocked', redirects: [] }, [url]: ok(url, '<html></html>') });
+      const evidence = await gatherEvidence(deps, url);
+      expect(evidence[0]).toMatchObject({ tier: 1, source: 'woocommerce', says: 'none', detail: 'blocked' });
+      expect(evidence.some((e) => e.says === 'unavailable')).toBe(false);
+    });
+  });
 });
