@@ -86,6 +86,32 @@ describe('syncUser', () => {
       expect(db.prepare('SELECT count(*) AS n FROM posts').get()).toEqual({ n: PAGE_SIZE });
     });
 
+    it('FR-C4 indexes each asset URL at 0 extra requests, and keeps a check across syncs', async () => {
+      const source = 'https://cdn.test/a.png';
+      buffer.state.posts = [post('p1', { assets: [{ source }, { source: 'https://cdn.test/b.png' }] })];
+      await syncUser(deps, userId, 'scheduled');
+      expect(ledger()).toBe(1);
+      expect(db.prepare('SELECT url FROM post_assets ORDER BY url').all()).toEqual([{ url: source }, { url: 'https://cdn.test/b.png' }]);
+
+      db.prepare("UPDATE post_assets SET checked_at = 'then' WHERE url = ?").run(source);
+      buffer.state.posts[0]!.assets = [{ source }];
+      advance(6 * 3_600_000);
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(db.prepare('SELECT url, checked_at FROM post_assets').all()).toEqual([{ url: source, checked_at: 'then' }]);
+    });
+
+    it('FR-C4 a post leaving the queue takes its asset URLs with it: a signed URL is not kept', async () => {
+      buffer.state.posts = [post('p1', { assets: [{ source: 'https://cdn.test/a.png?X-Amz-Expires=60' }] })];
+      await syncUser(deps, userId, 'scheduled');
+
+      buffer.state.posts = [];
+      advance(6 * 3_600_000);
+      await syncUser(deps, userId, 'scheduled');
+
+      expect(db.prepare('SELECT count(*) AS n FROM post_assets').get()).toEqual({ n: 0 });
+    });
+
     it('pages only while there is a next page', async () => {
       buffer.state.posts = Array.from({ length: PAGE_SIZE + 20 }, (_, i) => post(`p${i}`));
 

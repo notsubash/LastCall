@@ -10,6 +10,8 @@ export type SyncedPost = {
   text: string;
   tagIds: string[];
   metadata: unknown;
+  /** The post's image and video URLs (FR-C4). */
+  assets?: string[];
 };
 export type SyncedChannel = {
   id: string;
@@ -72,7 +74,15 @@ function post(value: unknown, path: string): SyncedPost {
     text: node.text === null ? '' : str(node, 'text', path),
     tagIds: arr(node.tags, `${path}.tags`).map((tag, i) => str(obj(tag, `${path}.tags[${i}]`), 'id', `${path}.tags[${i}]`)),
     metadata: node.metadata ?? null,
+    assets: assetUrls(node.assets),
   };
+}
+
+/** Reachability is notify-only, so an odd `assets` value skips the check and never fails a sync. */
+function assetUrls(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const urls = value.map((asset) => (asset as { source?: unknown } | null)?.source);
+  return urls.filter((url): url is string => typeof url === 'string' && /^https?:\/\//i.test(url));
 }
 
 function connection(value: unknown, path: string): { posts: SyncedPost[]; next: string | null } {

@@ -158,6 +158,7 @@ export function toQueuePost(p: SyncedPost): QueuePost {
     excerpt: Array.from(p.text).slice(0, EXCERPT_CODE_POINTS).join(''),
     tagIds: p.tagIds,
     links,
+    assets: p.assets ?? [],
   };
 }
 

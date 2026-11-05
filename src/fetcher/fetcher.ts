@@ -64,8 +64,11 @@ async function resolveAll(hostname: string): Promise<string[]> {
   return (await dnsLookup(hostname, { all: true })).map((entry) => entry.address);
 }
 
-/** `follow` returns false for a redirect target the caller wants named, not fetched (shortener resolution). */
-export type FetchOptions = { follow?: (next: string) => boolean };
+/**
+ * `follow` returns false for a redirect target the caller wants named, not fetched (shortener resolution). `peek`
+ * reads the status and headers and drops the body: a real image or video can be far over the 2 MB cap.
+ */
+export type FetchOptions = { follow?: (next: string) => boolean; peek?: boolean };
 
 export function createFetcher(deps: {
   fetch: typeof fetch;
@@ -134,9 +137,15 @@ export function createFetcher(deps: {
           await res.body?.cancel();
           return { ok: false, error: 'rate_limited', status: res.status, redirects };
         }
+        const contentType = res.headers.get('content-type') ?? '';
+        // An HTML answer is read even on a peek: only its body can show a 200 challenge page.
+        if (options.peek && !contentType.includes('text/html')) {
+          await res.body?.cancel();
+          if (isChallenge(res.status, contentType, '')) return { ok: false, error: 'blocked', status: res.status, redirects };
+          return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType, body: '' };
+        }
         const body = await readCapped(res);
         if (body === null) return { ok: false, error: 'oversized', redirects };
-        const contentType = res.headers.get('content-type') ?? '';
         if (isChallenge(res.status, contentType, body)) return { ok: false, error: 'blocked', status: res.status, redirects };
         return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType, body };
       }
@@ -154,7 +163,7 @@ export function createFetcher(deps: {
     for (const [host, next] of nextAllowed) if (next <= nowMs) nextAllowed.delete(host);
 
     if (deps.uncachedHost !== undefined && new URL(url).host.replace(/^www\./, '') === deps.uncachedHost) return get(url, options);
-    const key = options.follow ? `${url} (resolve)` : url;
+    const key = options.follow ? `${url} (resolve)` : options.peek ? `${url} (peek)` : url;
     const hit = cache.get(key);
     if (hit) return hit.result;
     const result = await get(url, options);

@@ -248,6 +248,21 @@ describe('evidence drawer (P2-10)', () => {
   });
 });
 
+describe('media problems (FR-C4)', () => {
+  it('shows each problem on the post, in text, and offers no action for it', () => {
+    const html = String(
+      <TimelinePage
+        email="a@example.com"
+        groups={groupByDay([row({ linkVerdicts: ['fresh'], mediaProblems: ['it answers HTTP 403'] })])}
+        summary={{ counts: { Stale: 0, Held: 0, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 1, 'No link': 0 }, lastSyncFailed: false }}
+        csrf="c"
+      />,
+    );
+    expect(html).toContain('Media problem: it answers HTTP 403.');
+    expect(html).not.toContain('/hold');
+  });
+});
+
 describe('first-scan summary (P4-04)', () => {
   const at = new Date('2026-11-07T12:00:00Z');
   const ev = (tier: 1 | 2 | 3 | 4, says: 'available' | 'unavailable' | 'none', detail = 'ok') => ({ id: 1, tier, source: 's', says, detail, rawExcerpt: '', fetchedAt: at });

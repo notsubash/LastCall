@@ -30,6 +30,29 @@ describe('syncDocument', () => {
 });
 
 describe('parseSyncPage', () => {
+  describe('assets (FR-C4)', () => {
+    const page = (assets: unknown) => {
+      const data = structuredClone(fixture('sync-page.json').data);
+      data.upcoming.edges[0].node.assets = assets;
+      return parseSyncPage(data).upcoming[0]!.assets;
+    };
+
+    it('keeps each asset URL', () => {
+      expect(page([{ source: 'https://cdn.test/a.png' }, { source: 'https://cdn.test/b.mp4' }])).toEqual(['https://cdn.test/a.png', 'https://cdn.test/b.mp4']);
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['null', null],
+      ['not a list', 'nope'],
+      ['a null entry', [null]],
+      ['an entry with no source', [{}]],
+      ['a non-web URL', [{ source: 'data:image/png;base64,AAA' }]],
+    ])('%s never fails the sync', (_, assets) => {
+      expect(page(assets)).toEqual([]);
+    });
+  });
+
   it('reads posts, channels and the next cursor from the first page', () => {
     const page = parseSyncPage(fixture('sync-page.json').data);
     expect(page.channels).toEqual([
@@ -48,6 +71,7 @@ describe('parseSyncPage', () => {
         text: 'Good morning, no link today.',
         tagIds: [],
         metadata: { __typename: 'BlueskyPostMetadata', linkAttachment: null },
+        assets: [],
       },
       {
         id: 'post_fake_0002',
@@ -58,6 +82,7 @@ describe('parseSyncPage', () => {
         text: 'Tickets are live: https://shop.example.com/products/tee',
         tagIds: ['tag_fake_0001'],
         metadata: null,
+        assets: [],
       },
       {
         id: 'post_fake_0003',
@@ -67,6 +92,7 @@ describe('parseSyncPage', () => {
         shareMode: 'customScheduled',
         text: 'Our new drop is out',
         tagIds: [],
+        assets: [],
         metadata: {
           __typename: 'BlueskyPostMetadata',
           linkAttachment: { url: 'https://shop.example.com/products/hoodie' },

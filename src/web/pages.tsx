@@ -228,7 +228,8 @@ export function PrivacyPage() {
           For each upcoming post: its first 80 characters, a text fingerprint (a hash, not the text) and its links. The
           full text is never stored.
         </li>
-        <li>The results of checking those links.</li>
+        <li>The addresses of the images and videos on those posts.</li>
+        <li>The results of checking those links and addresses.</li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
       </ul>
       <h3>Why</h3>

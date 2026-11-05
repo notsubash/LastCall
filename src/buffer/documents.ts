@@ -12,7 +12,7 @@ export const PAGE_SIZE = 50;
  */
 const METADATA_LINKS = '__typename ... on BlueskyPostMetadata { linkAttachment { url } }';
 
-const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id name } metadata { ${METADATA_LINKS} }`;
+const SYNC_NODE = `id status dueAt text channelId shareMode updatedAt tags { id name } assets { source } metadata { ${METADATA_LINKS} }`;
 const SYNC_CONNECTION = `{ edges { node { ${SYNC_NODE} } } pageInfo { hasNextPage endCursor } }`;
 
 /**

@@ -17,6 +17,7 @@ describe('applyPosts link index', () => {
     id: 'p1',
     dueAt: '2026-11-10T12:00:00.000Z',
     textHash: 'h',
+    assets: [],
     linkKeys: [],
     channelId: 'c1',
     status: 'scheduled',

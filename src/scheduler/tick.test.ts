@@ -260,13 +260,13 @@ describe('scheduler', () => {
     });
   });
 
-  it('runs checks, then automatic actions, then reconcile, then emails', async () => {
+  it('runs checks, then automatic actions, reconcile and emails, and media last', async () => {
     const order: string[] = [];
     const step = (name: string) => async () => void order.push(name);
 
-    await tick({ ...deps, checkDueLinks: step('checks'), autoActions: step('auto'), reconcile: step('reconcile'), sendEmails: step('emails') });
+    await tick({ ...deps, checkDueLinks: step('checks'), autoActions: step('auto'), reconcile: step('reconcile'), sendEmails: step('emails'), checkMedia: step('media') });
 
-    expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails']);
+    expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails', 'media']);
   });
 
   it('runs link checks and reconcile on every tick', async () => {

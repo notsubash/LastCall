@@ -4,7 +4,7 @@ import type { Child } from 'hono/jsx';
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
 
-export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up';
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media';
 
 /** One post as an email shows it. Times are already in the channel's zone. */
 export type PostLine = {
@@ -73,6 +73,12 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
       return {
         subject: `Can't check a post due soon · ${channel}`,
         lead: ["Lastcall couldn't check a link in this post twice in a row, and it's due within 2 hours. Lastcall won't act on it."],
+        actions: [],
+      };
+    case 'media':
+      return {
+        subject: `Media problem · ${channel}`,
+        lead: [`An image or video in this post may not publish: ${data.why ?? 'it could not be read'}. Lastcall changed nothing in Buffer.`],
         actions: [],
       };
     case 'reconnect':

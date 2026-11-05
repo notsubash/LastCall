@@ -69,7 +69,7 @@ deleteTag(input: { id: TagId! })
 ```
 
 ### Post fields
-Lastcall requests: `id status dueAt text channelId channelService shareMode schedulingType updatedAt tags { id name }`. Add `metadata { … }` link fields only in sync, for link extraction. `assets { source mimeType }` only where needed (media reachability, phase 5).
+Lastcall requests: `id status dueAt text channelId channelService shareMode schedulingType updatedAt tags { id name }`. Add `metadata { … }` link fields only in sync, for link extraction. `assets { source }` in sync only, for media reachability (FR-C4). Read, never sent.
 
 ### Enum values seen
 - `PostStatus` (filter values): `scheduled` (run 1), `draft` (run 2), `sent` (docs example). Still to observe: `error`.

@@ -8,6 +8,8 @@ export type SchedulerDeps = SyncDeps & {
   autoActions?: () => Promise<void>;
   reconcile?: () => Promise<void>;
   sendEmails?: () => Promise<void>;
+  /** Last in a tick: a slow media host must not delay a pre-flight hold. */
+  checkMedia?: () => Promise<void>;
   /** Hourly: the demo shop back to its default state (L18). */
   resetDemo?: () => void;
 };
@@ -81,6 +83,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   await deps.autoActions?.();
   await deps.reconcile?.();
   await deps.sendEmails?.();
+  await deps.checkMedia?.();
 
   const now = deps.now();
   const last = housekept.get(db);

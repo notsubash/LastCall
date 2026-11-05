@@ -132,6 +132,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
       enqueue(db, userId, 'stale', `stale:${userId}:p1:1`, 'p1', {}, clock);
       db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, `sample-${userId}`, clock.toISOString());
       db.prepare("INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, 'held: job closed', ?)").run(userId, ORG, `tag-${userId}`);
+      db.prepare("INSERT INTO post_assets (user_id, post_id, url) VALUES (?, 'p1', 'https://cdn.test/a.png')").run(userId);
       db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, 'createTag', '{}', ?)").run(userId, clock.toISOString());
     }
     // Every table with a user_id column, found from the schema so a new table can't slip past this test.
