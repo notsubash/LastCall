@@ -176,7 +176,7 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.1 | Start phase 5 development before G4 passes; nothing from this branch deploys until it does | The user's call. G4 has no code left, only live checks, and those must run on the phase 4 build | G4 passes | [Plan](implementation/2026-11-05-phase-5-final.md) |
 | 5.2 | Design favours the real user over the judge; the logo mark stays, colours and type are open | The user, 2026-11-05 | Never | `PRODUCT.md` |
 | 5.3 | Design decisions wait for Mobbin, which needs a paid plan | The user ruled out generic design, so nothing stands in for the research | The plan is bought, or the user chooses another source | Plan |
-| 5.4 | A job missing from an ATS list is confirmed on its own page before it reads as closed | Unlisted jobs stay reachable by link, so absence alone could be a false Stale | Never | W5.3 |
+| 5.4 | A job missing from an ATS list reads as closed only if its own page is gone or moved, and that is a tier-3 sighting rule 6 must confirm (changed 2026-11-05 after the safety review: it was tier 1) | Unlisted jobs stay reachable by link, so absence proves nothing, and one transient 404 must not hold a post. Closed jobs now take 10 minutes to go Stale | Never | W5.3 |
 | 5.5 | `?gh_jid=` on a company's own domain stays on the page chain | The URL doesn't name the board token | If a board can be found without guessing | Plan |
 | 5.6 | Boards over the 2 MB cap fall through to the page chain | Non-negotiable 9. Notion's Ashby board is 2.7 MB | Never | Plan |
 | 5.7 | Woo: `is_in_stock: false` is sold out; in stock but not purchasable is `none` | The first was checked against a real page; the second can mean a catalogue-only item | If the harness shows missed sold-outs | Plan |
@@ -194,7 +194,15 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.14 | The digest choice has its own route | The rules form answers 409 while the accuracy gate is closed, and an email preference doesn't depend on it | Never | `app.tsx` |
 | 5.15 | In digest mode only reconnect is immediate; heads-up emails wait too | The spec names reconnect alone. A heads-up is about a post due within 2 hours, so a digest can deliver it late | Before judging, if the user prefers heads-ups immediate | W5.8 |
 | 5.16 | Settings keep all 7 reasons, not the 5 W5.2 lists | `event sold out` and `page moved` are real reasons with their own rules since phase 3 | Never | `settings.tsx` |
-| 5.17 | Deleting a user rewrites their shared links' `display_url` to the match key | Closes 3.2. The match key stays fetchable and has no tracking parameters | Never | `accounts.ts` |
+| 5.17 | Deleting a user rewrites their current shared links' `display_url` to the match key | Mostly closes 3.2. The match key stays fetchable and has no tracking parameters. A URL they had already edited out of a post keeps its row as it was | If that gap matters | `accounts.ts` |
+| 5.23 | Review fix: a freeze run can never reject, and deleting an account cancels and waits for the run | Nothing awaits a run, so a rejection (a user deleted mid-run) would end the process for every user | Never | Safety review |
+| 5.24 | Review fix: a failed re-read stops the run too | A 429 on Unfreeze's re-read was swallowed, so each batch read into the 429 | Never | Safety review |
+| 5.25 | Review fix: restores plan 2 minutes past the 10-minute rule | One post crossing the line between planning and sending failed its whole document at the guard. A post 10–12 minutes out now takes a slot | Never | Safety review |
+| 5.26 | Review fix: `peek` keeps the block rules, and 429 or 5xx is no media finding | Blocks were emailed as media problems | Never | Safety review |
+| 5.27 | Review fix: a mailer outage uses up no digest attempts, and one unbuildable row can't block the rest | 5 failures, about 2.5 minutes, lost every row for good | Never | Safety review |
+| 5.28 | Review fix: the operator page shows fixed labels, never text Buffer wrote | That text could quote a post | Never | Safety review |
+| 5.29 | Review fix: asset URLs leave the database when their post leaves the queue, and media checks run last in a tick | A signed URL shouldn't outlive its post, and a slow media host mustn't delay a pre-flight hold | Never | Safety review |
+| 5.30 | Review fix: POST /freeze syncs first, debounced like an app open | A post added since the last sync would slip through a freeze. Usually 0 requests, at most 1 per organization | Never | Safety review |
 
 ### Deferred (known, accepted for now)
 

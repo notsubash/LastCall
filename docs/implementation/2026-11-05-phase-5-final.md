@@ -42,7 +42,7 @@ What these rules mean in phase 5:
 | Design audience | Real user first; the judge path stays fast (user, 2026-11-05). See `PRODUCT.md` |
 | Brand | The logo mark stays; colours and typography are open (user, 2026-11-05) |
 | Mobbin | **Blocked.** The MCP refuses every search without a paid plan. Design decisions wait for it, so W5.10, P5-09, and the design halves of P5-10 and P5-11 stay open. New screens until then are plain, in the incumbent style |
-| ATS "absent from the list" | **Refines W5.3 and W5.4.** Lever and Ashby support unlisted jobs that stay reachable by link, so "absent → closed" alone could be a false Stale. When the job isn't on the list, the adapter fetches the job's own page: it says `unavailable` only if that page is gone or moved, otherwise `none`, and the page chain reads it |
+| ATS "absent from the list" | **Refines W5.3 and W5.4.** Lever and Ashby support unlisted jobs that stay reachable by link, so "absent → closed" alone could be a false Stale. When the job isn't on the list, the adapter fetches the job's own page: only if that page is gone or moved does it read as `job closed`, and that stays a tier-3 sighting for rule 6 to confirm. Otherwise the page chain reads it |
 | `?gh_jid=` on a company's own domain | Stays on the page chain: the URL doesn't name the board token. Only `boards.greenhouse.io` and `job-boards.greenhouse.io` URLs use the API |
 | Boards over the 2 MB cap | Accepted. Notion's Ashby board is 2.7 MB. The cap stays (non-negotiable 9), and the page chain reads those links |
 | Woo signals | `is_in_stock: false` → unavailable, checked against a real out-of-stock page. In stock but not purchasable → `none`, because it can mean a catalogue-only item. The parent row is the one that isn't `type: variation` |

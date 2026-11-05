@@ -46,7 +46,7 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | # | Item | Source |
 |---|---|---|
 | 3.1 | (done: errors panel) Unknown tag, post and delete writes only warn on the server log; a lost tag-creation answer can create a duplicate tag (show it on the operator page) | Decision log 3.28 |
-| 3.2 | (done) The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Decision log 3.30 |
+| 3.2 | (mostly done: decision log 5.17) The shared link table keeps the first poster's URL (tracking parameters included) after that user deletes their data | Decision log 3.30 |
 | 3.3 | (done) A held post whose only link is ignored never auto-restores, and nothing says so | Decision log 3.31 |
 | 3.4 | (accepted: decision log 5.18) The email's link line shows the normalised URL, not the one the user wrote | Decision log 3.33 |
 | 3.5 | (partly done: decision log 5.20) Small duplications (`hostOf`, the refresh-alert constant); the harness gate reads its folder every tick | Decision log 3.34 |
