@@ -27,6 +27,7 @@ import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
+import { CoveragePage, coverageReport } from './coverage';
 import { FreezePage } from './freeze';
 import { createOperatorApp } from './operator';
 import {
@@ -179,6 +180,12 @@ export function createApp(deps: AppDeps): Hono {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     return c.html(<ActivityPage rows={listActivity(deps.db, session.user.id, ACTIVITY_PAGE_ROWS)} />);
+  });
+
+  app.get('/coverage', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(<CoveragePage report={coverageReport(listTimeline(deps.db, session.user.id))} />);
   });
 
   /** The session behind a form with a valid CSRF token, or the 403 to send. */

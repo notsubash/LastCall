@@ -742,6 +742,13 @@ describe('timeline, hold and restore', () => {
     });
   });
 
+  it('W5.6 the first-scan summary links to the coverage report, which lists the host', async () => {
+    expect(await (await home()).text()).toContain('href="/coverage"');
+    const html = await (await home('/coverage')).text();
+    expect(html).toContain(new URL(SHOP_URL).hostname);
+    expect(html).toContain('We can read 1 of 1 link.');
+  });
+
   describe('freeze (FR-F6)', () => {
     const start = async (path: string) => {
       const res = await submit(path, { csrf: csrf(), org: ORG });

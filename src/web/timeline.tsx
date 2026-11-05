@@ -1,4 +1,4 @@
-import { route } from '../core/url/links';
+import { FEED_CHECKERS, route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
@@ -200,9 +200,6 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
 
 export type ScanSummary = { posts: number; withLinks: number; readable: number; blocked: number; pending: number };
 
-/** Platforms whose own feed answers for stock or status, before any check has run. */
-const FEED_CHECKERS = new Set(['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby']);
-
 /**
  * The first-scan summary (§4 step 2), counted per post from routes and the checks so far, so it shows straight after
  * the first sync (P4-04). A post is readable when any of its links is: a platform feed, or a page whose latest check
@@ -217,7 +214,7 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
     summary.withLinks++;
     const kinds = links.map((l) => {
       const checker = route(l.resolvedUrl ?? l.displayUrl);
-      if (FEED_CHECKERS.has(checker) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
+      if (FEED_CHECKERS.includes(checker) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
       if (checker === 'walled' || l.evidence.some((e) => e.detail === 'blocked')) return 'blocked';
       // An unrouted link is never checked, so it is never pending.
       return l.evidence.length === 0 && checker !== 'unrouted' ? 'pending' : 'other';
@@ -298,7 +295,9 @@ export function TimelinePage(props: {
         </p>
       )}
       <h2>Upcoming posts</h2>
-      <p class="scan">{scanSentence(scan)}</p>
+      <p class="scan">
+        {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
+      </p>
       <p class="summary">
         {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
           <span>
