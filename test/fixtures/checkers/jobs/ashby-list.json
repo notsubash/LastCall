@@ -1,0 +1,6 @@
+{
+  "source": "https://api.ashbyhq.com/posting-api/job-board/notion",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 200,
+  "body": "{\"jobs\": [{\"id\": \"1fc309c8-da20-4ff2-84c7-8b863ece2b0a\", \"title\": \"Software Engineer, AI Connections (Developer Platform)\", \"isListed\": true, \"jobUrl\": \"https://jobs.ashbyhq.com/notion/1fc309c8-da20-4ff2-84c7-8b863ece2b0a\"}, {\"id\": \"05e14247-17c4-4e98-9a13-53828a4e2f13\", \"title\": \"Business Development Representative, New York\", \"isListed\": true, \"jobUrl\": \"https://jobs.ashbyhq.com/notion/05e14247-17c4-4e98-9a13-53828a4e2f13\"}, {\"id\": \"b21fef72-4864-4a3e-a627-91557a0f8a36\", \"title\": \"Business Development Representative, San Francisco\", \"isListed\": true, \"jobUrl\": \"https://jobs.ashbyhq.com/notion/b21fef72-4864-4a3e-a627-91557a0f8a36\"}, {\"id\": \"c64a2cda-4c84-45bd-823d-f9141c316733\", \"title\": \"Business Development Representative\", \"isListed\": true, \"jobUrl\": \"https://jobs.ashbyhq.com/notion/c64a2cda-4c84-45bd-823d-f9141c316733\"}, {\"id\": \"10437426-14c8-4c45-8075-67959ce80393\", \"title\": \"Forward Deployed Engineer, GTM, AMER\", \"isListed\": true, \"jobUrl\": \"https://jobs.ashbyhq.com/notion/10437426-14c8-4c45-8075-67959ce80393\"}], \"apiVersion\": \"1\"}"
+}

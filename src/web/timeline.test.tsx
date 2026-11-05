@@ -258,6 +258,11 @@ describe('first-scan summary (P4-04)', () => {
   const ETSY = 'https://www.etsy.com/listing/1';
   const PAGE = 'https://blog.test/event';
 
+  it('a job board link is readable before any check, like every platform feed', () => {
+    const job = 'https://job-boards.greenhouse.io/acme/jobs/1';
+    expect(scanSummary([post(link(job))])).toMatchObject({ readable: 1, pending: 0 });
+  });
+
   it('counts posts the way the spec example reads', () => {
     const rows = [
       ...Array.from({ length: 8 }, () => post(link(SHOPIFY))),

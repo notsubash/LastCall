@@ -1,0 +1,6 @@
+{
+  "source": "https://boards-api.greenhouse.io/v1/boards/discord/jobs",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 200,
+  "body": "{\"jobs\": [{\"id\": 8917177002, \"title\": \"Associate Commercial Counsel\", \"absolute_url\": \"https://job-boards.greenhouse.io/discord/jobs/8917177002\"}, {\"id\": 8722538002, \"title\": \"Engineering Manager, Machine Learning (Safety)\", \"absolute_url\": \"https://job-boards.greenhouse.io/discord/jobs/8722538002\"}, {\"id\": 8649856002, \"title\": \"Engineering Manager, Platform Security\", \"absolute_url\": \"https://job-boards.greenhouse.io/discord/jobs/8649856002\"}, {\"id\": 8847080002, \"title\": \"Group Product Manager, Data/ML\", \"absolute_url\": \"https://job-boards.greenhouse.io/discord/jobs/8847080002\"}, {\"id\": 8801465002, \"title\": \"Marketing Program Manager\", \"absolute_url\": \"https://job-boards.greenhouse.io/discord/jobs/8801465002\"}], \"meta\": {\"total\": 27}}"
+}

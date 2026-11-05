@@ -1,0 +1,6 @@
+{
+  "source": "https://boards-api.greenhouse.io/v1/boards/no-such-board-lastcall/jobs",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 404,
+  "body": "{\"status\":404,\"error\":\"Job not found\"}"
+}

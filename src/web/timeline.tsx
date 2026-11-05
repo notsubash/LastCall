@@ -201,7 +201,7 @@ function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
 export type ScanSummary = { posts: number; withLinks: number; readable: number; blocked: number; pending: number };
 
 /** Platforms whose own feed answers for stock or status, before any check has run. */
-const FEED_CHECKERS = new Set(['shopify-feed', 'youtube-oembed']);
+const FEED_CHECKERS = new Set(['shopify-feed', 'youtube-oembed', 'greenhouse', 'lever', 'ashby']);
 
 /**
  * The first-scan summary (§4 step 2), counted per post from routes and the checks so far, so it shows straight after

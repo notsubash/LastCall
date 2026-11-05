@@ -15,6 +15,9 @@ const SOURCE_LABEL: Record<string, string> = {
   http: 'Page status',
   'page-hints': 'Page hints',
   'youtube-oembed': 'YouTube',
+  greenhouse: 'Greenhouse job list',
+  lever: 'Lever job list',
+  ashby: 'Ashby job list',
   shortener: 'Short link',
   'walled-host': 'Site',
 };
