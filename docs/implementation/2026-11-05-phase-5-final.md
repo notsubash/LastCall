@@ -13,6 +13,8 @@
 
 **Branch:** `phase-5-final`. **Gates:** G5a stretch (Nov 9), G5 code freeze (Nov 11), audited by `phase-gate-auditor`. Mandatory: P5-03, P5-04, P5-05, P5-08, P5-09, P5-10, P5-11.
 
+**File map note:** this plan has no file map. Task 11 added `src/web/style.ts`, `src/web/live.ts`, `src/web/fonts/`, `DESIGN.md`, `docs/design/`, and the audit tools in `docs/design/tools/`.
+
 ## Global Constraints
 
 Verbatim from the `CLAUDE.md` non-negotiables that apply to this phase:
@@ -29,7 +31,7 @@ Verbatim from the `CLAUDE.md` non-negotiables that apply to this phase:
 
 What these rules mean in phase 5:
 - **(2):** Freeze is the one hold that isn't caused by a verdict: the user asks for it by hand (FR-F6), and it never runs on a verdict or a timer. Automatic holds still need Stale. A frozen hold never restores on its own.
-- **(8):** a freeze of N posts costs `2 × ceil(N / 30)` requests, plus 1 the first time the `held: frozen` tag is created. A freeze of 35 is 4 or 5. Media checks and the digest cost 0.
+- **(8):** a freeze of N posts costs `2 × ceil(N / 30)` requests, plus 1 per organization for the sync it runs first, plus 1 the first time the `held: frozen` tag is created. A freeze of 35 in one organization is 5 or 6. Media checks and the digest cost 0.
 - **(9):** ATS and Woo requests go through the polite fetcher, so the 2 MB cap applies to them too. A board over the cap answers `oversized`, which is `none`, and the page chain reads the link instead.
 - **Real API:** only the P5-03 run, with the user's go-ahead and its stated cost.
 
@@ -41,7 +43,7 @@ What these rules mean in phase 5:
 | Commits | The user approved one local commit per task on this branch (2026-11-05). No push, no deploy |
 | Design audience | Real user first; the judge path stays fast (user, 2026-11-05). See `PRODUCT.md` |
 | Brand | The logo mark stays; colours and typography are open (user, 2026-11-05) |
-| Mobbin | **Blocked.** The MCP refuses every search without a paid plan. Design decisions wait for it, so W5.10, P5-09, and the design halves of P5-10 and P5-11 stay open. New screens until then are plain, in the incumbent style |
+| Mobbin | The MCP refuses every search without a paid plan. On 2026-11-07 the user asked for the design work anyway, so it ran on impeccable without Mobbin references (decision log 5.31) |
 | ATS "absent from the list" | **Refines W5.3 and W5.4.** Lever and Ashby support unlisted jobs that stay reachable by link, so "absent → closed" alone could be a false Stale. When the job isn't on the list, the adapter fetches the job's own page: only if that page is gone or moved does it read as `job closed`, and that stays a tier-3 sighting for rule 6 to confirm. Otherwise the page chain reads it |
 | `?gh_jid=` on a company's own domain | Stays on the page chain: the URL doesn't name the board token. Only `boards.greenhouse.io` and `job-boards.greenhouse.io` URLs use the API |
 | Boards over the 2 MB cap | Accepted. Notion's Ashby board is 2.7 MB. The cap stays (non-negotiable 9), and the page chain reads those links |
@@ -54,7 +56,7 @@ What these rules mean in phase 5:
 Each task: failing test first, implement, `npm test` and `npm run typecheck` pass, one commit.
 
 - [x] **Task 1: Greenhouse, Lever and Ashby checkers (P5-01).** W5.3, W5.4. Parser, routing, adapter, fixtures from real responses, and the unlisted-job confirmation.
-- [x] **Task 2: WooCommerce Store API checker (P5-02).** W5.5. Parser, routing, adapter, real fixtures; 5 public stores checked.
+- [x] **Task 2: WooCommerce Store API checker (P5-02).** W5.5. Parser, routing, adapter, real fixtures. Only 4 public stores, and no local run, so P5-02 stays open (decision log 5.22).
 - [x] **Task 3: Rule settings copy (P5-04).** W5.2. One sentence per toggle; check the existing behaviour against each part of the criterion.
 - [x] **Task 4: Freeze and unfreeze (P5-03).** W5.1. Engine, run tracking, routes, timeline controls. Integration test with 35 posts. The real run waits for the user's go-ahead.
 - [x] **Task 5: Coverage report (P5-05).** W5.6. Per-host table, linked from the first-scan summary.
@@ -63,8 +65,8 @@ Each task: failing test first, implement, `npm test` and `npm run typecheck` pas
 - [x] **Task 8: Media reachability (P5-06).** W5.7. Pure checks, sync reads asset URLs, notify-only.
 - [x] **Task 9: Backlog cleanups.** Backlog 3.2–3.7, each only if it's small and safe.
 - [x] **Task 10: Harness run (P5-01).** 0 Buffer requests. Stale precision must stay 100% with the new checkers. Done 2026-11-05: 147 URLs, 100% precision, 94.9% recall, with the corpus rebuilt the same day. The harness checks each URL once, so closed jobs show Checking until rule 6's second sighting, which lowers recall and never precision.
-- [ ] **Task 11: Design pass (P5-09, P5-10, P5-11). Blocked on Mobbin.** W5.10, W5.11.
-- [ ] **Task 12: Phase close.** Bloat review, `npx knip`, debug code removed, `code-review` skill, `safety-reviewer` on the diff, then the G5 audit.
+- [x] **Task 11: Design pass (P5-09, P5-10, P5-11).** W5.10, W5.11. Done 2026-11-07, except P5-10's screen reader spot check, which needs a person. Evidence: [docs/design/](../design/README.md).
+- [ ] **Task 12: Phase close.** Bloat review, `npx knip`, debug code, `code-review` skill, `safety-reviewer` and squash are done. The G5 audit **failed** on 2026-11-07, so this stays open until the live checks and a re-audit: see [G5](../gates/G5.md).
 
 ## Cut order
 

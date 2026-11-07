@@ -32,7 +32,7 @@ What's set up in this repo, what to enable later, and when to use each piece.
 ## Design tools (phase 5)
 
 - `impeccable`: the design pass (critique, audit, polish, states, accessibility). Installed in the project at `.agents/skills/impeccable/`, so it doesn't appear in the skill list: read its `SKILL.md`. `PRODUCT.md` holds its product context.
-- `mobbin` plugin: real-app references through `search_screens`, `search_flows` and `search_sections`. The MCP needs a paid Mobbin plan.
+- `mobbin` plugin: real-app references through `search_screens`, `search_flows` and `search_sections`. The MCP needs a paid Mobbin plan, so the phase 5 design pass ran without it.
 
 ## Skills already available at user level, and when they matter
 

@@ -11,7 +11,7 @@ A held post restores automatically when **every** non-ignored link has, on **two
 | Hold reason (tier that caused it) | Restores on |
 |---|---|
 | sold out, job closed, event cancelled, event sold out, video removed (tier 1 or 2) | Fresh from tier 1 or 2 only. "Page loads" never restores these, because a page can load while still sold out |
-| page gone, page moved (tier 3) | Fresh from any tier 1–3, including "Fresh (page loads)" with HTTP 200 and no redirect away |
+| page gone, page moved, or job closed on a tier-3 sighting (tier 3) | Fresh from any tier 1–3, including "Fresh (page loads)" with HTTP 200 and no redirect away |
 | frozen | Never automatically: only Unfreeze or a manual restore |
 
 A manual restore is always allowed (§8.4 unchanged).

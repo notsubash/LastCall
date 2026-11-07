@@ -11,5 +11,6 @@ An ADR records one decision that refines or changes the spec ([plans/LASTCALL-RE
 | [0005](0005-buffer-access-discipline.md) | Buffer access discipline: one transport, ledger, WAL, aliases | Accepted |
 | [0006](0006-restore-strength-matches-hold.md) | Restore evidence must be as strong as the evidence that caused the hold | Accepted (Oct 28) |
 | [0007](0007-sync-cadence.md) | Scheduled sync every 3 hours, not hourly | Accepted (Oct 30) |
+| [0008](0008-freeze-covers-the-sync-window.md) | Freeze covers the 30-day sync window, holds edited posts and syncs first | Accepted (Nov 7) |
 
 Template: Context → Decision → Consequences → Evidence. Keep each under a page.

@@ -160,7 +160,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
   3. Never publish immediately.
 - **FR-F4 (M)** Manual hold, restore, and "ignore this link" from the timeline and from the email.
 - **FR-F5 (M)** Auto-hold rules per reason, set in settings, all off by default.
-- **FR-F6 (F)** **Freeze:** hold every upcoming post in an organization (tag `held: frozen`) in batches of 30. **Unfreeze** restores them in order, skipping posts the user changed by hand.
+- **FR-F6 (F)** **Freeze:** hold every post an organization has scheduled in the 30-day sync window (tag `held: frozen`) in batches of 30, edited or not (ADR-0008). **Unfreeze** restores them in order, skipping posts the user changed by hand.
 - **FR-F7 (M)** **Respect manual changes.** Before restoring, re-read the post. If it's no longer a draft, its tags no longer include the `held:` tag, or it was deleted, then do nothing, log "changed by you in Buffer", and drop it from the hold log.
 - **FR-F8 (M)** Never delete a user's post, except as the explicitly chosen last-resort hold mechanism (§14), and then only after storing the full post body.
 
@@ -228,7 +228,7 @@ All evidence for one link from its latest checks, plus the previous verdict and 
 3. **Structured data says unavailable** (tier 2) and no tier 1 evidence → **Stale**.
 4. **Structured data says available** (tier 2) and no tier 1 evidence → **Fresh**.
 5. **Tier 2 conflicts with itself** (two blocks, one in stock and one out, not explained by variants) → **Can't check**. *Amended 2026-10-30 (ADR-0004): rules 3 and 4 apply only when tier 2 agrees with itself. Read literally, rule 3 would turn a conflict into Stale before rule 5 is reached.*
-6. **HTTP gone or moved** (tier 3), **confirmed by a second check at least 10 minutes later** → **Stale** (reason "page gone" or "page moved"). After the first sighting only: **Checking** (no action). *Amended 2026-10-30 (ADR-0004): "moved" means a product or job URL landing on a non-item page (the site root included) or a soft-404 flag (`?error=true`, `?not_found=true`). A redirect to a sign-in page is `none`. Any other page landing on the root, or a shorter path, is not a move. The markup of a 4xx or 5xx page is never read for stock. A confirmed tier-3 Stale stays Stale on the next sighting.*
+6. **HTTP gone or moved** (tier 3), **confirmed by a second check at least 10 minutes later** → **Stale** (reason "page gone" or "page moved", or "job closed" when the job is also off the board's list, decision 5.4). After the first sighting only: **Checking** (no action). *Amended 2026-10-30 (ADR-0004): "moved" means a product or job URL landing on a non-item page (the site root included) or a soft-404 flag (`?error=true`, `?not_found=true`). A redirect to a sign-in page is `none`. Any other page landing on the root, or a shorter path, is not a move. The markup of a 4xx or 5xx page is never read for stock. A confirmed tier-3 Stale stays Stale on the next sighting.*
 7. **HTTP 200 with no tier 1 or 2 evidence** → **Fresh (page loads)**. Shown as "Page loads; stock not readable". Never held on tier 4 alone. *Amended 2026-10-28 (ADR-0004, D2):* a 200 that is a bot wall or an empty shell is not "page loads". Each major platform gets the strongest **legitimate** signal it offers (official API, public feed, oEmbed, JSON-LD), as decided by the link-coverage review ([docs/research/link-coverage.md](../docs/research/link-coverage.md)). Only hosts the review finds have **no** legitimate signal go on the walled-host list, which yields **Can't check** ("this site doesn't allow automated checks").
 8. **Anything else** (timeout, 5xx, 403, challenge page, DNS failure, oversized page) → **Can't check**. Two consecutive Can't checks on a post due within 2 hours send one heads-up email.
 
@@ -243,7 +243,8 @@ Event informational statuses (postponed, rescheduled, moved online) produce **Fr
 ### 8.4 Restore rule
 A held post is restored when **every** link on it is Fresh on **two consecutive checks at least 5 minutes apart**, from a tier **at least as strong as the tier that caused the hold**, or when the user restores it by hand (amended 2026-10-28, [ADR-0006](../docs/decisions/0006-restore-strength-matches-hold.md)):
 - Held for sold out, job closed, event cancelled or sold out, or video removed (tier 1 or 2) → needs Fresh from tier 1 or 2. Tier 3 "page loads" never restores these, because a page can load while still sold out.
-- Held for page gone or page moved (tier 3) → Fresh from any tier 1–3, including "page loads".
+- Held for page gone or page moved (tier 3) → Fresh from any tier 1–3, including "page loads". So is a job closed on a tier-3 sighting (off the board's list and its page gone, decision 5.4): the rule follows the causing tier.
+- Nothing in an organization restores automatically until Unfreeze has been pressed (ADR-0008).
 - Held as frozen → only Unfreeze or a manual restore.
 
 ### 8.5 Edge cases that need tests

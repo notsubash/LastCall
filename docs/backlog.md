@@ -6,7 +6,7 @@ Everything left open from phases 0–4, in one list, with where each item came f
 
 | # | Item | Cost | Source |
 |---|---|---|---|
-| 1.1 | Deploy `phase-4-judge-ready`: `bash scripts/deploy.sh root@91.99.103.47` (applies migration 013) | 0 req | Plan task 13 |
+| 1.1 | Check out `main` (phase 4 is merged there), then deploy: `bash scripts/deploy.sh root@91.99.103.47` (applies migration 013). The script ships whatever is checked out | 0 req | Plan task 13 |
 | 1.2 | P4-04: sign out and in on your own account (~50 posts); time approve → summary sentence (≤ 60 s) | ~2 req | Plan task 13 |
 | 1.3 | P4-08: time `/?live=1` from cache (≤ 2 s), from the browser's network tab | 0 req | Plan task 13 |
 | 1.4 | P4-06: one hand-made post plus 2 samples on the throwaway channel → "Delete sample posts"; the samples go, the hand-made post stays | ~3 req | Plan task 13 |
@@ -14,17 +14,19 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 1.6 | Uptime monitor on `/health` and the shop's tee page; Hetzner backups on; confirm README → Production checks | 0 req | Plan task 12 |
 | 1.7 | Check the newest nightly harness report is 100% Stale precision, or the judge's sample goes Stale but not Held | 0 req | Decision log 4.24 |
 | 1.8 | Judge rehearsal 1 on the second Buffer account: time it, read the ledger against Buffer's counter (8 expected), record the screen, and check that the held, restored and reconnect emails arrive in Gmail and Outlook (L16) | 8 req | Plan task 14, P4-03 |
-| 1.9 | Re-run the G4 audit with the evidence above, save it to `docs/gates/G4.md`, update the CLAUDE.md phase line, merge the PR | 0 req | Plan task 15 |
+| 1.9 | Re-run the G4 audit with the evidence above, save it to `docs/gates/G4.md`, update the CLAUDE.md phase line | 0 req | Plan task 15 |
 
 ## 1b. Phase 5 (needs you)
 
 | # | Item | Cost | Source |
 |---|---|---|---|
-| 1b.1 | **Mobbin plan.** The MCP refuses every search without a paid plan. The design pass waits for it, or for another source you choose | Your call | Decision log 5.3 |
+| 1b.1 | **Screen reader spot check (P5-10, mandatory).** VoiceOver, NVDA or Narrator through the timeline, a hold and the evidence drawer. Also open one real email, and the app on a real phone | Yours | [Design notes](design/README.md) |
+| 1b.0 | **G5 failed on 2026-11-07.** Everything in this section feeds its re-audit: see [G5](gates/G5.md) | | [G5](gates/G5.md) |
 | 1b.2 | After G4 passes, deploy `phase-5-final` (applies migrations 014 and 015). Not before: the G4 checks must run on the phase 4 build | 0 req | Plan |
 | 1b.3 | P5-03 real run: freeze and unfreeze 35 posts on the throwaway channel | About 45 req with setup and clean-up: ask first, and split across two 15-minute windows if the budget is tight | P5-03 |
 | 1b.4 | **First sync after deploy:** it adds `assets { source }` to the sync query. The field was read in runs 3–5, but this exact query hasn't run on the real API. Check the first sync succeeds | 1 req | Decision log 5.11 |
 | 1b.5 | P5-05: compare the coverage report with the harness on your own account | 0 req | P5-05 |
+| 1b.5a | P5-08: sign in as operator (`OPERATOR_BUFFER_ACCOUNT_ID` must be set on the server), and confirm the second Buffer account gets a 404 | 0 req | [G5](gates/G5.md) |
 | 1b.6 | P5-02: a local WooCommerce out-of-stock product → Stale, and a fifth public store | 0 Buffer req | P5-02 |
 
 ## 2. Questions for Buffer and experiments
