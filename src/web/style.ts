@@ -96,7 +96,7 @@ progress { display: block; width: 100%; height: 0.75rem; margin: 0.5rem 0; accen
 /* The stack. */
 .day { margin: 2rem 0 0.5rem; }
 ul.posts { list-style: none; margin: 0; padding: 0; }
-.post { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0 1.25rem; padding: 0.625rem 0.75rem; margin: 0 -0.75rem 0.25rem; border-radius: 8px; }
+.post { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0 1.25rem; padding: 0.625rem 0.75rem; margin: 0 -0.75rem 0.25rem; border-radius: var(--r); }
 .slot { position: relative; width: 4.5rem; height: 4.5rem; border-radius: var(--r); }
 .ticket { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r); background: var(--rail); color: #fff; font: 700 1.625rem/1 var(--cond); }
 .post-pale .ticket { background: var(--pale); color: var(--ink-2); }

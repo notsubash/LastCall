@@ -80,9 +80,14 @@ export function CoveragePage({ report }: { report: Coverage }) {
         <p class="panel">No links in your queue yet. Coverage shows here once your scheduled posts carry links.</p>
       ) : (
         <>
-          <p>
+          <p class="lead">
             We can read {report.readable} of {report.total} {report.total === 1 ? 'link' : 'links'}.
           </p>
+          <ol class="queue-map" aria-hidden="true">
+            {Array.from({ length: report.total }, (_, i) => (
+              <li class={`sq ${i < report.readable ? 'sq-fresh' : 'sq-hollow'}`} />
+            ))}
+          </ol>
           {/* The roles keep this a table for screen readers when the phone layout stacks its cells. */}
           <table class="stack" role="table">
             <thead role="rowgroup">

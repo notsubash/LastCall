@@ -8,6 +8,15 @@ const verdict = (value: 'fresh' | 'stale' | 'cant_check' | 'checking', tierUsed:
 const link = (displayUrl: string, over: Partial<LinkEvidence> = {}): LinkEvidence => ({ displayUrl, evidence: [], ignored: false, ...over });
 const row = (...links: LinkEvidence[]) => ({ postId: 'p', links }) as unknown as TimelineRow;
 
+describe('the coverage strip', () => {
+  it('draws a filled square per readable link and a hollow one for the rest', async () => {
+    const html = String(await (<CoveragePage report={{ total: 3, readable: 2, hosts: [] }} />).toString());
+
+    const strip = html.slice(html.indexOf('class="queue-map"'), html.indexOf('</ol>'));
+    expect(strip.match(/class="sq [^"]*"/g)).toEqual(['class="sq sq-fresh"', 'class="sq sq-fresh"', 'class="sq sq-hollow"']);
+  });
+});
+
 describe('coverageReport (FR-H4)', () => {
   it('lists every host once, with its links, what reads them and the Can\'t check share', () => {
     const report = coverageReport([
