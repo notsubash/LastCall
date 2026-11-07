@@ -1,6 +1,6 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
 import { TOGGLES } from '../demo/toggles';
-import { curly, Layout } from './pages';
+import { BUSY, curly, Layout } from './pages';
 import { serviceName } from './service';
 import { DEMO_DOWN } from './timeline';
 
@@ -17,8 +17,8 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
     <Layout title="Try it · Lastcall" nav="try">
       <h1>Try it with a sample post</h1>
       <p>
-        Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Mark the item sold out
-        (or cancelled, closed, deleted) in the shop and watch the post go Stale, then Held. Change it back and use Restore now.
+        Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Then you break the item and watch Lastcall
+        notice.
       </p>
       {props.demoDown && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
       {props.error && (
@@ -31,10 +31,12 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
       ) : !connected ? (
         <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
       ) : (
-        <form class="wide spaced" method="post" action="/samples">
+        <form class="wide spaced" method="post" action="/samples" {...BUSY}>
           <input type="hidden" name="csrf" value={csrf} />
           <fieldset>
-            <legend>Channel</legend>
+            <legend>
+              <span class="step">1</span>Pick a channel
+            </legend>
             {channels.map((c, i) => (
               <div class="line">
                 <span class="slot">
@@ -48,7 +50,9 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
             ))}
           </fieldset>
           <fieldset>
-            <legend>Demo item</legend>
+            <legend>
+              <span class="step">2</span>Pick a demo item
+            </legend>
             {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => (
               <div class="line">
                 <span class="slot">
@@ -77,14 +81,20 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
             </div>
           </fieldset>
           <div class="submit">
+            <span class="step">3</span>
             <button type="submit" class="primary">
               Create the sample post
             </button>
           </div>
+          <p class="then">
+            <span class="step">4</span>
+            In the demo shop, mark the item sold out, cancelled, closed or deleted. On your timeline the post goes Stale, then Held. Change it back and use
+            Restore now.
+          </p>
         </form>
       )}
       {samples > 0 && (
-        <form class="isolate" method="post" action="/samples/delete">
+        <form class="isolate" method="post" action="/samples/delete" {...BUSY}>
           <input type="hidden" name="csrf" value={csrf} />
           <button type="submit" class="danger">
             Delete sample posts ({samples})

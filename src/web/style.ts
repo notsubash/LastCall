@@ -71,6 +71,11 @@ select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; co
 .notice-bad { border-left-color: var(--red); }
 .quiet { color: var(--ink-2); font-size: 0.875rem; }
 .isolate { margin-top: 3rem; }
+.step { display: inline-block; width: var(--time); font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+legend .step { margin-left: calc(-1 * var(--time)); }
+.submit:has(.step) { margin-left: 0; display: flex; align-items: center; }
+.then { display: flex; max-width: none; margin: 1.5rem 0 0; padding-right: calc(var(--note) + 2rem); color: var(--ink-2); }
+.then .step { flex: none; }
 .spaced { margin-top: 1.5rem; }
 .spaced + h2 { margin-top: 3rem; }
 .zone { gap: 1rem; flex-wrap: wrap; padding-block: 0.25rem; }
@@ -118,9 +123,9 @@ progress::-moz-progress-bar { background: var(--ink); }
 .times span { display: block; }
 
 /* The proof: one row per post. */
-.day h2 { padding: 2rem 0 0.5rem; font-size: 1.0625rem; font-weight: 600; line-height: 1.5; border-bottom: 1px solid var(--ink); margin: 0; }
+.day h2 { padding: 1.5rem 0 0.5rem; font-size: 1.0625rem; font-weight: 600; line-height: 1.5; border-bottom: 1px solid var(--ink); margin: 0; }
 ul.posts { list-style: none; margin: 0; padding: 0; }
-.post { display: grid; grid-template-columns: var(--time) minmax(0, 1fr) var(--note); border-bottom: 1px solid var(--rule); scroll-margin-top: 1rem; }
+.post { display: grid; grid-template-columns: var(--time) minmax(0, 1fr) var(--note); border-bottom: 1px solid var(--rule); scroll-margin-top: 4.5rem; }
 .post:target { background: var(--raised); }
 .time { position: relative; margin: 0; padding: 0.75rem 0; line-height: 1.625rem; font-weight: 500; color: var(--ink-2); }
 .copy { min-width: 0; padding: 0.75rem 2rem 0.75rem 0; overflow-x: clip; }
@@ -158,6 +163,7 @@ details[open] summary::after { transform: translateY(-2px) rotate(45deg); }
 .note form { margin-top: 0.5rem; }
 .problem { margin: 0.25rem 0; font-size: 0.875rem; color: var(--ink-2); }
 .problem-bad { color: var(--red); }
+.problem a { display: inline-flex; align-items: center; min-height: 40px; }
 .skeleton { display: grid; grid-template-columns: var(--time) minmax(0, 1fr) var(--note); align-items: start; min-height: 4.75rem; padding-block: 1.125rem; border-bottom: 1px solid var(--rule); }
 .skeleton::before { content: ""; width: 2.75rem; height: 0.75rem; background: var(--rule); }
 .skeleton::before, .skeleton::after { animation: reading 1.4s ease-in-out infinite alternate; }
@@ -191,7 +197,7 @@ details[open] summary::after { transform: translateY(-2px) rotate(45deg); }
    Stale, a hold, a restore, the first scan. Each plays once, on the render right after the change, and never under
    reduced motion. Two curves: --travel for things moving between places, --arrive for things arriving. */
 :root { --travel: cubic-bezier(0.45, 0, 0.1, 1); --arrive: cubic-bezier(0.25, 0.8, 0.25, 1); }
-@view-transition { navigation: auto; }
+@media (prefers-reduced-motion: no-preference) { @view-transition { navigation: auto; } }
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; }
 ::view-transition-group(nav-mark) { animation-duration: 260ms; animation-timing-function: var(--travel); }
 .masthead nav a { position: relative; }
@@ -226,6 +232,8 @@ input:disabled { background: var(--rule); border-color: var(--rule); }
 /* Pencil: the proofreader's own marks, for rare moments only. */
 .pencil { display: inline-block; overflow: visible; pointer-events: none; }
 .pencil path { fill: none; stroke: currentcolor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.restored { margin: 0.125rem 0 0; font-size: 0.875rem; font-weight: 500; color: var(--ink); }
+.restored, .restored .pencil { animation: rise 360ms var(--arrive) 200ms both; }
 .pencil-tick { width: 1.125rem; height: 1.125rem; margin-left: 0.375rem; vertical-align: -0.125rem; color: var(--ink); }
 .pencil-tick path { animation: draw 420ms var(--arrive) 250ms both; }
 .pencil-caret { display: block; width: 2.5rem; height: 1.5rem; margin: 0.5rem 0 0 1rem; color: var(--ink-3); }
@@ -371,6 +379,9 @@ main > .notice { animation: drop 360ms var(--arrive) both; }
   .line .aside { grid-column: 2; padding: 0 0 0.75rem; }
   legend { padding-left: 0; }
   .submit { margin-left: 0; }
+  legend .step { margin-left: 0; width: 2.25rem; }
+  .submit .step, .then .step { width: 2.25rem; }
+  .then { padding-right: 0; }
   .choice { padding-right: 0; }
   .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stack, .stack tbody, .stack tr, .stack td { display: block; width: 100%; }

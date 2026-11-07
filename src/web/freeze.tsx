@@ -1,5 +1,5 @@
 import type { FreezeRun } from '../actions/freeze';
-import { Layout } from './pages';
+import { BUSY, Layout } from './pages';
 
 // Freeze (FR-F6): hold everything in an organization at once, for the moments a whole queue should stop.
 
@@ -21,7 +21,7 @@ function runLine(run: FreezeRun): string {
 export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf: string }) {
   const running = run?.finished === false;
   const form = (action: string, org: string, label: string, kind: string) => (
-    <form method="post" action={action}>
+    <form method="post" action={action} {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="org" value={org} />
       <button type="submit" class={kind} disabled={running}>

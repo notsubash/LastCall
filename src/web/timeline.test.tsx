@@ -618,7 +618,7 @@ describe('first-scan summary (P4-04)', () => {
 
     expect(scanSummary(rows)).toEqual({ posts: 18, withLinks: 14, readable: 11, blocked: 3, pending: 0 });
     expect(scanSentence(scanSummary(rows))).toBe(
-      '18 upcoming posts, 14 with links. Lastcall can read stock or status on 11. 3 link to sites that block checks.',
+      '18 upcoming posts, 14 with links. Lastcall can read stock or status on 11. 3 posts link to sites that block checks.',
     );
   });
 

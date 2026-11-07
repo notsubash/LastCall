@@ -293,10 +293,13 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
         </p>
       </div>
       <div class="note">
-        <p class="verdict">
-          {curly(badgeText(row, badge))}
-          {move === ' post-back' && <Pencil mark="tick" />}
-        </p>
+        <p class="verdict">{curly(badgeText(row, badge))}</p>
+        {move === ' post-back' && (
+          <p class="restored">
+            Restored
+            <Pencil mark="tick" />
+          </p>
+        )}
         {next && <p class="stakes">{curly(next)}</p>}
         {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} csrf={csrf} />}
         {shopLink && badge !== 'Held' && (
@@ -393,7 +396,7 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
 export function scanSentence(s: ScanSummary): string {
   const parts = [`${s.posts} upcoming ${s.posts === 1 ? 'post' : 'posts'}, ${s.withLinks} with ${s.withLinks === 1 ? 'a link' : 'links'}.`];
   if (s.withLinks > 0) parts.push(`Lastcall can read stock or status on ${s.readable}.`);
-  if (s.blocked > 0) parts.push(s.blocked === 1 ? '1 links to a site that blocks checks.' : `${s.blocked} link to sites that block checks.`);
+  if (s.blocked > 0) parts.push(s.blocked === 1 ? '1 post links to a site that blocks checks.' : `${s.blocked} posts link to sites that block checks.`);
   if (s.pending > 0) parts.push(`${s.pending} still being checked.`);
   return parts.join(' ');
 }
@@ -480,7 +483,7 @@ export function TimelinePage(props: {
                   <a href={`#live-post-${row.postId}`}>
                     <span class="needs-when">{dueIn(now, row.dueAt)}</span>
                     <span class="needs-what">{row.staleReason ?? 'stale'}</span>
-                    <span class="needs-post">{row.excerpt}</span>
+                    <span class="needs-post">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
                   </a>
                 </li>
               ))}

@@ -37,10 +37,14 @@ button { min-height: 44px; padding: 0.5rem 1rem; font: 500 1rem/1.2 system-ui, s
 button:active { transform: scale(0.98); }
 :focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
 @media (hover: hover) { button:hover { background: transparent; color: #f2f3f1; } }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
+main[data-stamp] { position: relative; }
+main[data-stamp]::before { content: attr(data-stamp); position: absolute; right: 1.5rem; top: 2rem; padding: 0.375rem 0.875rem; font: 700 1.125rem/1 system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #b4432b; border: 3px double #b4432b; border-radius: 4px; transform: rotate(-8deg); mix-blend-mode: multiply; animation: stamp 420ms cubic-bezier(0.2, 0.9, 0.3, 1.3) 250ms both; pointer-events: none; }
+@keyframes stamp { from { opacity: 0; transform: rotate(-8deg) scale(1.8); } 70% { opacity: 1; } }
+@media (max-width: 40rem) { main[data-stamp]::before { position: static; display: inline-block; margin-top: 1.5rem; order: -1; align-self: flex-start; } }
+@media (prefers-reduced-motion: reduce) { *, *::before { transition: none !important; animation: none !important; } }`;
 
-/** A full HTML page with the demo banner and, when given, one JSON-LD block. */
-function render(title: string, jsonLd: object | null, body: Child): string {
+/** A full HTML page with the demo banner and, when given, one JSON-LD block and a stamp saying the item stopped being true. */
+function render(title: string, jsonLd: object | null, body: Child, stamp?: string): string {
   const ld = jsonLd && JSON.stringify({ '@context': 'https://schema.org', ...jsonLd }).replace(/</g, '\\u003c');
   const page = (
     <html lang="en">
@@ -56,7 +60,7 @@ function render(title: string, jsonLd: object | null, body: Child): string {
           <p class="banner">This is a demo shop for Lastcall. It isn’t a real store, and nothing here is for sale.</p>
           <h1>{BRAND}</h1>
         </header>
-        <main>{body}</main>
+        <main {...(stamp && { 'data-stamp': stamp })}>{body}</main>
       </body>
     </html>
   );
@@ -69,7 +73,8 @@ function Toggle({ id, state }: { id: string; state: string }) {
   return (
     <section class="toggle">
       <p>
-        Demo control. Now: <strong>{STATE_LABEL[state]}</strong>. Anyone can change this. It resets every hour.
+        Demo control. Now: <strong>{STATE_LABEL[state]}</strong>. Lastcall checks the posts that link here as soon as you change it. Anyone can change this,
+        and it resets every hour.
       </p>
       {others.map((next) => (
         <form method="post" action={`/demo/toggle/${id}`}>
@@ -156,7 +161,7 @@ export function createShopApp(deps: {
     const product = find(handle);
     const state = demoState(handle);
     if (!product && state === 'deleted' && !feed) {
-      return c.html(render('Not found', null, <><h2>This product was deleted</h2><Toggle id={handle} state={state} /></>), 404);
+      return c.html(render('Not found', null, <><h2>This product was deleted</h2><Toggle id={handle} state={state} /></>, 'Deleted'), 404);
     }
     if (!product) return c.notFound();
     const { id, title, variants } = product;
@@ -183,6 +188,7 @@ export function createShopApp(deps: {
           )}
           {state !== undefined && <Toggle id={handle} state={state} />}
         </>,
+        available ? undefined : 'Sold out',
       ),
     );
   });
@@ -212,6 +218,7 @@ export function createShopApp(deps: {
           </p>
           {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
+        status === 'Tickets on sale' ? undefined : status,
       ),
     );
   });
@@ -240,6 +247,7 @@ export function createShopApp(deps: {
           <p>{job.openDays > 0 ? `Open until ${validThrough.slice(0, 10)}` : 'Closed'}</p>
           {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
+        job.openDays > 0 ? undefined : 'Closed',
       ),
     );
   });
