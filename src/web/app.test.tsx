@@ -742,7 +742,7 @@ describe('timeline, hold and restore', () => {
       const html = await (await home()).text();
 
       expect(html).toContain('Buffer is busy. Lastcall will sync again in about 4 minutes.');
-      expect(html).toContain('Upcoming posts');
+      expect(html).toContain('class="headline"');
     });
 
     it('Buffer rate-limits a sample → a page with the wait and a way back', async () => {

@@ -257,7 +257,7 @@ export type TimelineRow = {
   /** What's wrong with the post's images or videos (FR-C4). Notify-only. */
   mediaProblems?: string[];
   /** The post's latest hold, in any state. */
-  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
+  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string; updatedAt?: string };
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
@@ -289,7 +289,7 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
   );
   const assetProblems = db.prepare('SELECT DISTINCT problem FROM post_assets WHERE user_id = ? AND post_id = ? AND problem IS NOT NULL ORDER BY problem');
   const latestHold = db.prepare(
-    'SELECT id, state, reason, original_due_at, tagless, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
+    'SELECT id, state, reason, original_due_at, tagless, last_error, updated_at FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
 
   return posts.map((p) => {
@@ -315,10 +315,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as
-      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null }
+      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null; updated_at: string }
       | undefined;
     if (hold) {
-      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1 };
+      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1, updatedAt: hold.updated_at };
       if (hold.last_error !== null) row.hold.lastError = hold.last_error;
     }
     return row;

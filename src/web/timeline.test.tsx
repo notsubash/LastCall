@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
-import { badgeFor, groupByDay, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
+import { badgeFor, groupByDay, queueHeadline, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -60,6 +60,80 @@ describe('badgeFor', () => {
     { name: 'failed hold', over: { linkVerdicts: ['stale'], hold: hold('failed') }, badge: 'Stale' },
   ])('$name → $badge', ({ over, badge }) => {
     expect(badgeFor(row(over))).toBe(badge);
+  });
+});
+
+describe('queueHeadline', () => {
+  const none: Record<Badge, number> = { Stale: 0, Held: 0, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 0, 'No link': 0 };
+
+  it.each<{ counts: Partial<Record<Badge, number>>; headline: string | undefined }>([
+    { counts: { Stale: 1, Fresh: 5 }, headline: '1 post needs you' },
+    { counts: { Stale: 2, Held: 1 }, headline: '2 posts need you' },
+    { counts: { Held: 1, Fresh: 3 }, headline: '1 post held, and nothing needs you' },
+    { counts: { Held: 2, "Can't check": 1 }, headline: '2 posts held, and nothing needs you' },
+    { counts: { Fresh: 1 }, headline: 'Your 1 checked post is still true' },
+    { counts: { Fresh: 4, 'No link': 2 }, headline: 'All 4 checked posts are still true' },
+    { counts: { Fresh: 3, "Can't check": 2 }, headline: "3 posts still true, 2 posts Lastcall can't check" },
+    { counts: { Fresh: 3, Checking: 1, 'Not checked yet': 1 }, headline: '3 posts still true, 2 posts still being checked' },
+    { counts: { "Can't check": 1 }, headline: "1 post Lastcall can't check" },
+    { counts: { 'Not checked yet': 3 }, headline: '3 posts still being checked' },
+    { counts: { 'No link': 3 }, headline: 'No links to check in your queue' },
+    { counts: {}, headline: undefined },
+  ])('$counts → $headline', ({ counts, headline }) => {
+    expect(queueHeadline({ ...none, ...counts })).toBe(headline);
+  });
+
+  it("never calls a queue true while a post can't be read", () => {
+    expect(queueHeadline({ ...none, Fresh: 9, "Can't check": 1 })).not.toContain('All');
+  });
+});
+
+describe('the ticket stack', () => {
+  const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 0, Stale: 0, "Can't check": 0, Checking: 0, Held: 0 } as Record<Badge, number>;
+  const now = new Date('2026-10-30T12:00:00Z');
+  const hold = (state: string, secondsAgo: number) => ({
+    id: 7,
+    state,
+    reason: 'sold out',
+    originalDueAt: '2026-11-02T03:30:00.000Z',
+    tagless: false,
+    updatedAt: new Date(now.getTime() - secondsAgo * 1000).toISOString(),
+  });
+  const page = async (rows: TimelineRow[]) =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} />).toString());
+
+  it.each<{ name: string; over: Partial<TimelineRow>; state: string }>([
+    { name: 'fresh', over: {}, state: 'post-fresh' },
+    { name: 'stale', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, state: 'post-stale' },
+    { name: 'held', over: { hold: hold('held', 600) }, state: 'post-held' },
+    { name: "can't check", over: { linkVerdicts: ['cant_check'] }, state: 'post-hollow' },
+    { name: 'checking', over: { linkVerdicts: ['checking'] }, state: 'post-hollow' },
+    { name: 'not checked', over: { linkVerdicts: [undefined] }, state: 'post-hollow' },
+    { name: 'no link', over: { hosts: [], linkVerdicts: [] }, state: 'post-pale' },
+  ])('a $name post is a $state ticket', async ({ over, state }) => {
+    expect(await page([row(over)])).toContain(`class="post ${state}"`);
+  });
+
+  it('draws one square per post on the queue map, in publishing order', async () => {
+    const html = await page([
+      row({ postId: 'b', dueAt: '2026-11-03T09:00:00.000Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),
+      row({ postId: 'a', dueAt: '2026-11-02T09:00:00.000Z' }),
+    ]);
+
+    const map = html.slice(html.indexOf('class="queue-map"'), html.indexOf('</ol>'));
+    expect(map.match(/class="sq [^"]*"/g)).toEqual(['class="sq sq-fresh"', 'class="sq sq-stale"']);
+    expect(html).toContain('aria-hidden="true"');
+  });
+
+  it('lifts a ticket out only on the render right after the hold', async () => {
+    expect(await page([row({ hold: hold('held', 1) })])).toContain('class="post post-held post-out"');
+    expect(await page([row({ hold: hold('held', 30) })])).not.toContain('post-held post-out"');
+  });
+
+  it('drops a ticket back only on the render right after the restore', async () => {
+    expect(await page([row({ hold: hold('restored', 1) })])).toContain('class="post post-fresh post-back"');
+    expect(await page([row({ hold: hold('restored', 30) })])).not.toContain('post-fresh post-back"');
+    expect(await page([row({ hold: hold('failed', 1) })])).not.toContain('post-fresh post-back"');
   });
 });
 
@@ -163,7 +237,7 @@ describe('TimelinePage markup', () => {
     const html = await page([]);
 
     expect(html).toContain('Your queue has no upcoming posts in the next 30 days.');
-    expect(html).toMatch(/<a href="\/try"[^>]*>Try it with a sample post<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Try it with a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
@@ -225,20 +299,20 @@ describe('evidence drawer (P2-10)', () => {
     expect(html).toContain('https://shop.example.com/products/tee');
     expect(html).toContain('https://gig.example.com/e/1');
     for (const cell of ['shopify-feed', 'unavailable', 'available=false variants=1', 'jsonld', 'availability: InStock', '2026-10-30 11:58 UTC']) {
-      expect(html).toContain(`<td>${cell}</td>`);
+      expect(html).toMatch(new RegExp(`<dd[^>]*>${cell}</dd>`));
     }
-    expect(html).toContain('<td>1</td>');
-    expect(html).toContain('<td>2</td>');
+    expect(html).toContain('<dd>1</dd>');
+    expect(html).toContain('<dd>2</dd>');
     expect(html).toContain('Last checked 2026-10-30 11:59 UTC');
     expect(html).toContain('Conflicts');
     expect(html).toContain('<li>jsonld: in stock</li>');
     expect(html).toContain('Notice: event postponed');
   });
 
-  it('labels table columns for screen readers and shows no drawer for a post without links', async () => {
+  it('labels every evidence field and shows no drawer for a post without links', async () => {
     const html = await render();
     for (const heading of ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched']) {
-      expect(html).toContain(`<th scope="col">${heading}</th>`);
+      expect(html).toContain(`<dt>${heading}</dt>`);
     }
     expect(html.match(/<details>/g)).toHaveLength(1);
   });

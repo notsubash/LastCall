@@ -89,8 +89,6 @@ function badgeText(row: TimelineRow, badge: Badge): string {
   return badge;
 }
 
-const EVIDENCE_COLUMNS = ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched'];
-
 /**
  * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
  * "Ignore this link" (FR-F4) for each link that still counts.
@@ -118,29 +116,22 @@ function EvidenceDrawer({ postId, links, summary, csrf }: { postId: string; link
             </form>
           )}
           {link.verdict?.notice && <p>Notice: {link.verdict.notice}</p>}
-          {link.evidence.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  {EVIDENCE_COLUMNS.map((column) => (
-                    <th scope="col">{column}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {link.evidence.map((e) => (
-                  <tr>
-                    <td>{e.tier}</td>
-                    <td>{e.source}</td>
-                    <td>{e.says}</td>
-                    <td>{e.detail}</td>
-                    <td>{e.rawExcerpt}</td>
-                    <td>{utcTime(e.fetchedAt)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          {link.evidence.map((e) => (
+            <dl class="evidence">
+              <dt>Tier</dt>
+              <dd>{e.tier}</dd>
+              <dt>Source</dt>
+              <dd>{e.source}</dd>
+              <dt>Says</dt>
+              <dd>{e.says}</dd>
+              <dt>Detail</dt>
+              <dd>{e.detail}</dd>
+              <dt>Excerpt</dt>
+              <dd class="raw">{e.rawExcerpt}</dd>
+              <dt>Fetched</dt>
+              <dd>{utcTime(e.fetchedAt)}</dd>
+            </dl>
+          ))}
           {link.verdict && link.verdict.conflicts.length > 0 && (
             <>
               <p>Conflicts</p>
@@ -157,47 +148,91 @@ function EvidenceDrawer({ postId, links, summary, csrf }: { postId: string; link
   );
 }
 
-function PostRow({ row, csrf }: { row: TimelineRow; csrf: string }) {
+/** What a badge looks like: filled tickets were read, hollow ones couldn't be, pale ones have nothing to read. */
+const BADGE_LOOK: Record<Badge, { ticket: string; square: string }> = {
+  Fresh: { ticket: 'post-fresh', square: 'sq-fresh' },
+  Stale: { ticket: 'post-stale', square: 'sq-stale' },
+  Held: { ticket: 'post-held', square: 'sq-held' },
+  "Can't check": { ticket: 'post-hollow', square: 'sq-hollow' },
+  Checking: { ticket: 'post-hollow', square: 'sq-hollow' },
+  'Not checked yet': { ticket: 'post-hollow', square: 'sq-hollow' },
+  'No link': { ticket: 'post-pale', square: 'sq-pale' },
+};
+
+/** Shorter than the live page's reload, so a move plays on one render only. */
+const MOVE_MS = 3000;
+
+/** `post-out` lifts a ticket out of the stack and `post-back` drops it in, on the render right after the change. */
+function moveClass(row: TimelineRow, now: Date): string {
+  const at = row.hold?.updatedAt;
+  if (at === undefined || now.getTime() - Date.parse(at) >= MOVE_MS) return '';
+  if (row.hold?.state === 'held') return ' post-out';
+  return row.hold?.state === 'restored' ? ' post-back' : '';
+}
+
+function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date }) {
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
   return (
-    <li>
-      <div class="row-head">
-        <span>
-          {row.channelName} · {row.service}
-          {row.channelDisconnected ? ' (disconnected)' : ''}
-        </span>
-        <span>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
-        {row.sample && <span>Sample</span>}
-        <span class={`badge badge-${badge === 'Stale' ? 'stale' : badge === 'Held' ? 'held' : 'other'}`}>
-          {badgeText(row, badge)}
-        </span>
+    <li class={`post ${BADGE_LOOK[badge].ticket}${moveClass(row, now)}`}>
+      <div class="slot">
+        <span class="ticket">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
       </div>
-      <p class="excerpt">{row.excerpt}</p>
-      {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
-      {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} summary={badgeText(row, badge)} csrf={csrf} />}
-      {row.mediaProblems?.map((problem) => <p>Media problem: {problem}.</p>)}
-      {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && <p>Every link on this post is ignored, so Lastcall can't tell when to restore it. Use Restore now.</p>}
-      {badge === 'Held' && row.hold?.tagless && <p>Held without a tag: Buffer didn't let Lastcall add one. It's in your Buffer drafts.</p>}
-      {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
-        <p>
-          {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
+      <div>
+        <p class="row-head">
+          <span class="badge">{badgeText(row, badge)}</span>
+          {row.sample && <span class="tag">Sample</span>}
+          <span class="channel">
+            {row.channelName} · {row.service}
+            {row.channelDisconnected ? ' (disconnected)' : ''}
+          </span>
         </p>
-      )}
-      {badge === 'Stale' && (
-        <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`}>
-          <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Hold</button>
-        </form>
-      )}
-      {badge === 'Held' && (
-        <form method="post" action={`/holds/${row.hold!.id}/restore`}>
-          <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Restore now</button>
-        </form>
-      )}
+        <p class="excerpt">{row.excerpt}</p>
+        {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
+        {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} summary={badgeText(row, badge)} csrf={csrf} />}
+        {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
+        {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
+          <p class="problem">Every link on this post is ignored, so Lastcall can't tell when to restore it. Use Restore now.</p>
+        )}
+        {badge === 'Held' && row.hold?.tagless && <p class="problem">Held without a tag: Buffer didn't let Lastcall add one. It's in your Buffer drafts.</p>}
+        {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
+          <p class="problem">
+            {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
+          </p>
+        )}
+        {badge === 'Stale' && (
+          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <button type="submit" class="primary">
+              Hold
+            </button>
+          </form>
+        )}
+        {badge === 'Held' && (
+          <form method="post" action={`/holds/${row.hold!.id}/restore`}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <button type="submit" class="primary">
+              Restore now
+            </button>
+          </form>
+        )}
+      </div>
     </li>
   );
+}
+
+const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
+
+/** The queue in one sentence. It says "still true" only of Fresh posts, and never of a queue with a post it can't read. */
+export function queueHeadline(counts: Record<Badge, number>): string | undefined {
+  const { Stale: stale, Held: held, Fresh: fresh } = counts;
+  if (stale > 0) return `${posts(stale)} need${stale === 1 ? 's' : ''} you`;
+  if (held > 0) return `${posts(held)} held, and nothing needs you`;
+  const pending = counts.Checking + counts['Not checked yet'];
+  const open = [...(counts["Can't check"] > 0 ? [`${posts(counts["Can't check"])} Lastcall can't check`] : []), ...(pending > 0 ? [`${posts(pending)} still being checked`] : [])];
+  if (open.length > 0) return [...(fresh > 0 ? [`${posts(fresh)} still true`] : []), ...open].join(', ');
+  if (fresh > 0) return fresh === 1 ? 'Your 1 checked post is still true' : `All ${fresh} checked posts are still true`;
+  return counts['No link'] > 0 ? 'No links to check in your queue' : undefined;
 }
 
 export type ScanSummary = { posts: number; withLinks: number; readable: number; blocked: number; pending: number };
@@ -271,6 +306,7 @@ export function TimelinePage(props: {
   now?: Date;
 }) {
   const { email, groups, summary, csrf } = props;
+  const now = props.now ?? new Date();
   const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
   const notice = known ? NOTICES[props.notice as NoticeCode] : undefined;
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
@@ -279,40 +315,41 @@ export function TimelinePage(props: {
   const scan = scanSummary(rows);
   const frozen = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen').length;
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
-  const sinceSync = summary.lastSyncAt ? (props.now ?? new Date()).getTime() - summary.lastSyncAt.getTime() : Infinity;
+  const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
   return (
-    <Layout title="Timeline · Lastcall" {...(live && { refresh: LIVE_REFRESH })}>
-      <nav>
-        <span>Signed in as {email}</span>
-        <a href="/try">Try it with a sample post</a>
-        <a href="/activity">Activity</a>
-        <a href="/settings">Settings</a>
-        <a href="/freeze">Freeze</a>
-        <a href="/account/delete">Disconnect and delete my data</a>
-      </nav>
+    <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh: LIVE_REFRESH })}>
       {notice && (
         <p class="notice" role="status">
           {notice}
         </p>
       )}
-      <h2>Upcoming posts</h2>
-      <p class="scan">
-        {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
-      </p>
-      <p class="summary">
-        {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
-          <span>
-            {summary.counts[b]} {b}
-          </span>
-        ))}
-      </p>
-      <p class="summary">
-        <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
-        {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
-        {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
-      </p>
-      {summary.lastSyncFailed && <p>Last sync failed. This is what Lastcall saw before it.</p>}
+      <section class="board">
+        <h2 class="headline">{queueHeadline(summary.counts) ?? 'Upcoming posts'}</h2>
+        {rows.length > 0 && (
+          <ol class="queue-map" aria-hidden="true">
+            {groups.flatMap((g) => g.rows).map((row) => (
+              <li class={`sq ${BADGE_LOOK[badgeFor(row)].square}`} />
+            ))}
+          </ol>
+        )}
+        <p class="summary">
+          {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
+            <span>
+              <span class={`sq ${BADGE_LOOK[b].square}`} /> {summary.counts[b]} {b}
+            </span>
+          ))}
+        </p>
+        <p class="scan">
+          {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
+        </p>
+        <p class="summary times">
+          <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
+          {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
+          {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
+        </p>
+      </section>
+      {summary.lastSyncFailed && <p class="notice">Last sync failed. This is what Lastcall saw before it.</p>}
       {summary.rateLimitedMinutes !== undefined && (
         <p class="notice">
           Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
@@ -327,16 +364,21 @@ export function TimelinePage(props: {
       {loading ? (
         <Skeleton />
       ) : groups.length === 0 ? (
-        <p>
-          Your queue has no upcoming posts in the next 30 days. <a href="/try">Try it with a sample post</a>
-        </p>
+        <div class="panel">
+          <p>Your queue has no upcoming posts in the next 30 days.</p>
+          <p>
+            <a class="button primary" href="/try">
+              Try it with a sample post
+            </a>
+          </p>
+        </div>
       ) : (
         groups.map((group) => (
           <section>
-            <h3>{group.label}</h3>
+            <h3 class="day">{group.label}</h3>
             <ul class="posts">
               {group.rows.map((row) => (
-                <PostRow row={row} csrf={csrf} />
+                <PostRow row={row} csrf={csrf} now={now} />
               ))}
             </ul>
           </section>

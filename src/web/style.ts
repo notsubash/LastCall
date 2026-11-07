@@ -74,8 +74,8 @@ progress { display: block; width: 100%; height: 0.75rem; margin: 0.5rem 0; accen
 .log span { color: var(--ink-2); font-size: 0.9375rem; }
 
 /* The board: one sentence on the queue, then one square per post in publishing order. */
-.board { margin: 1rem 0 0.5rem; }
-.headline { margin: 0; font: 700 2rem/1.1 var(--cond); letter-spacing: -0.01em; text-wrap: balance; max-width: none; }
+.board { margin: 1.75rem 0 0.5rem; }
+.headline { margin: 0; }
 .queue-map { display: flex; flex-wrap: wrap; gap: 3px; margin: 0.75rem 0 0.5rem; padding: 0; list-style: none; }
 .sq { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 2px; background: var(--pale); }
 .sq-fresh { background: var(--rail); }
@@ -123,7 +123,6 @@ summary:hover { color: var(--ink); }
 .link-evidence { margin: 0.5rem 0; padding: 0.625rem 0.75rem; background: var(--ground); border-radius: var(--r); font-size: 0.9375rem; }
 .post-pale .link-evidence, .post-hollow .link-evidence, .post-fresh .link-evidence { background: var(--stock); }
 .link-evidence p { margin: 0.125rem 0; }
-.link-evidence button { min-height: 36px; padding: 0.25rem 0.625rem; font-size: 0.9375rem; }
 .evidence { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; margin: 0.625rem 0 0; padding-top: 0.5rem; border-top: 1px dashed var(--gap); }
 .evidence dt { color: var(--ink-2); }
 .evidence dd { margin: 0; }
@@ -134,7 +133,7 @@ summary:hover { color: var(--ink); }
 .example { margin-top: 2.5rem; }
 
 @media (max-width: 40rem) {
-  h2, .headline { font-size: 1.75rem; }
+  h2 { font-size: 1.75rem; }
   .log li { grid-template-columns: minmax(0, 1fr); }
   .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stack, .stack tbody, .stack tr, .stack td { display: block; width: 100%; }
