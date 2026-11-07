@@ -54,7 +54,7 @@ select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; co
 .choice { display: flex; gap: 0.625rem; padding: 0.75rem; margin: 0 0 0.375rem; background: var(--stock); border: 2px solid transparent; border-radius: var(--r); cursor: pointer; max-width: none; }
 .choice:has(input:checked) { border-color: var(--rail); }
 .choice:has(input:disabled) { color: var(--ink-2); cursor: not-allowed; }
-.choice label { display: flex; gap: 0.625rem; }
+.choice label { display: flex; flex: 1; gap: 0.625rem; }
 .spread { justify-content: space-between; flex-wrap: wrap; }
 .choice small { display: block; font-size: 0.9375rem; color: var(--ink-2); }
 .notice { margin: 1rem 0; padding: 0.625rem 0.875rem; max-width: none; background: var(--stock); border: 1px solid var(--line); border-radius: var(--r); }
@@ -63,6 +63,7 @@ select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; co
 .message { max-width: 30rem; padding-top: 2.5rem; }
 .message svg { display: block; width: 4.5rem; height: 4.5rem; margin-left: -0.75rem; }
 .isolate { margin-top: 3rem; }
+.sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; background: var(--stock); border-radius: var(--r); }
 th { text-align: left; font-size: 1.0625rem; font-weight: 700; padding: 0.5rem 0.75rem; border-bottom: 2px solid var(--rail); }
 td { padding: 0.5rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--pale); }
@@ -79,7 +80,7 @@ progress { display: block; width: 100%; height: 0.75rem; margin: 0.5rem 0; accen
 .board { margin: 1.75rem 0 0.5rem; }
 .headline { margin: 0; }
 .queue-map { display: flex; flex-wrap: wrap; gap: 3px; margin: 0.75rem 0 0.5rem; padding: 0; list-style: none; }
-.sq { display: inline-block; flex: none; width: 0.75rem; height: 0.75rem; border-radius: 2px; background: var(--pale); }
+.sq { display: inline-block; flex: none; width: 0.875rem; height: 0.875rem; border-radius: 2px; background: var(--pale); }
 .sq-fresh { background: var(--rail); }
 .sq-stale { background: var(--need); box-shadow: inset 0 0 0 1px var(--ink); }
 .sq-held { background: transparent; outline: 1px dashed var(--gap); outline-offset: -1px; }
@@ -91,7 +92,7 @@ progress { display: block; width: 100%; height: 0.75rem; margin: 0.5rem 0; accen
 /* The stack. */
 .day { margin: 2rem 0 0.5rem; }
 ul.posts { list-style: none; margin: 0; padding: 0; }
-.post { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0 1rem; padding: 0.625rem 0.75rem; margin: 0 -0.75rem; border-radius: 8px; }
+.post { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0 1.25rem; padding: 0.625rem 0.75rem; margin: 0 -0.75rem 0.25rem; border-radius: 8px; }
 .slot { position: relative; width: 4.5rem; height: 4.5rem; border-radius: var(--r); }
 .ticket { display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r); background: var(--rail); color: #fff; font: 700 1.625rem/1 var(--cond); }
 .post-pale .ticket { background: var(--pale); color: var(--ink-2); }

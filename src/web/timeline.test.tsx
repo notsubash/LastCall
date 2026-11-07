@@ -114,6 +114,17 @@ describe('the ticket stack', () => {
     expect(await page([row(over)])).toContain(`class="post ${state}"`);
   });
 
+  it('a live page swaps in changes by script, with the refresh as its no-script fallback; a calm page has neither', async () => {
+    const live = await page([row({ sample: true })]);
+    expect(live).toContain('<noscript><meta http-equiv="refresh" content="3;url=/?live=1"/></noscript>');
+    expect(live).toContain('<script id="live" data-url="/?live=1" data-seconds="3">');
+    expect(live).toContain('id="live-post-p1"');
+
+    const calm = await page([row()]);
+    expect(calm).not.toContain('<script');
+    expect(calm).not.toContain('http-equiv="refresh"');
+  });
+
   it('draws one square per post on the queue map, in publishing order', async () => {
     const html = await page([
       row({ postId: 'b', dueAt: '2026-11-03T09:00:00.000Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),

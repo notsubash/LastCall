@@ -31,7 +31,7 @@ Lastcall checks the truth of the destination, not the health of the post. Its ve
 ## Capabilities and Constraints
 
 - Terminology follows `GLOSSARY.md`: Post, Link, Evidence, Verdict, Hold, Restore, Release, Grant. Badges are Fresh, Stale, Can't check, Checking, Held, Not checked yet, No link.
-- Pages are server-rendered with Hono JSX and carry no script. Live updates are a meta refresh. Any client behaviour has to justify itself against that.
+- Pages are server-rendered with Hono JSX and carry no script, except live pages: a small inline script swaps in what changed, with a meta refresh as the no-script fallback. Any other client behaviour has to justify itself against that.
 - Lastcall never publishes, never edits post content, and never acts on Can't check. Copy must not imply otherwise.
 - Buffer's rate limit is shared by every user, so the UI can't offer actions that spend requests carelessly.
 
@@ -43,7 +43,7 @@ Lastcall checks the truth of the destination, not the health of the post. Its ve
 
 ## Evidence on Hand
 
-- A real accuracy harness: 122 URLs at 100% Stale precision (`harness/reports/`).
+- A real accuracy harness: 147 URLs at 100% Stale precision (`harness/reports/`).
 - A working demo shop at `lastcall-shop.subash-pandey.com`, a fictional brand with no real products.
 - No customers, testimonials or usage numbers exist. Don't invent any.
 

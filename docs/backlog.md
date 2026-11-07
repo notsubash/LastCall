@@ -70,5 +70,5 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | # | Item | Source |
 |---|---|---|
 | 3.15 | The toggle rate limiter is in memory: fine with one app container | Decision log 4.7 |
-| 3.16 | Live updates are a meta refresh, not SSE (supersedes deferred 1.7) | Decision log 4.2 |
+| 3.16 | Live updates are a small script with a meta refresh fallback, not SSE (supersedes deferred 1.7) | Decision log 4.2 |
 | 3.17 | knip reports the 4 standalone scripts as unused files | Phase 4 bloat review |

@@ -38,13 +38,15 @@ export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: Freez
         stay held.
       </p>
       {run && (
-        <div class="notice">
-          <p role="status">{runLine(run)}</p>
+        <div id="live-run" class="notice">
+          <p role="status" data-say>
+            {runLine(run)}
+          </p>
           {running && <progress value={run.done} max={run.total} aria-label="Posts done so far" />}
         </div>
       )}
       {running && (
-        <form method="post" action="/freeze/cancel">
+        <form id="live-cancel" method="post" action="/freeze/cancel">
           <input type="hidden" name="csrf" value={csrf} />
           <button type="submit" disabled={run.cancelled}>
             {run.cancelled ? 'Cancelling after this batch' : 'Cancel'}
@@ -57,7 +59,7 @@ export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: Freez
         </p>
       )}
       {orgs.map((org) => (
-        <section class="panel">
+        <section id={`live-org-${org.id}`} class="panel">
           <h3>{org.name}</h3>
           <p>
             {posts(org.upcoming)} upcoming, {posts(org.frozen)} frozen.

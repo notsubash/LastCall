@@ -1,6 +1,7 @@
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
 import type { ActivityRow } from '../db/activity';
+import { LIVE_SCRIPT } from './live';
 import { STYLE } from './style';
 
 /** The signed-in pages, for the rail's current marker. */
@@ -34,10 +35,12 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
 )}`;
 
 /**
- * Every page: a doctype, `lang`, one `<h1>`, and no script. `refresh` reloads the page (`<seconds>;url=<path>`). `nav`
- * marks a signed-in page, which shows the links and the way to leave; `email` names the account.
+ * Every page: a doctype, `lang` and one `<h1>`. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
+ * with a script (see live.ts). `nav` marks a signed-in page, which shows the links and the way to leave; `email` names
+ * the account.
  */
 export function Layout({ title, children, refresh, nav, email }: { title: string; children?: Child; refresh?: string; nav?: NavKey; email?: string }) {
+  const [seconds, url] = refresh?.split(';url=') ?? [];
   return (
     <>
       {raw('<!doctype html>')}
@@ -46,7 +49,11 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title}</title>
-          {refresh && <meta http-equiv="refresh" content={refresh} />}
+          {refresh && (
+            <noscript>
+              <meta http-equiv="refresh" content={refresh} />
+            </noscript>
+          )}
           <link rel="icon" href={FAVICON} />
           <style>{raw(STYLE)}</style>
         </head>
@@ -71,6 +78,14 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
             </div>
           </header>
           <main>{children}</main>
+          {refresh && (
+            <>
+              <p id="said" class="sr" role="status" />
+              <script id="live" data-url={url} data-seconds={seconds}>
+                {raw(LIVE_SCRIPT)}
+              </script>
+            </>
+          )}
           <footer>
             {nav && (
               <p class="leave">
@@ -199,7 +214,7 @@ const EXAMPLE: { time: string; state: string; status: string; text: string; host
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">
-      <p class="promise">Everything in your queue is still true when it publishes.</p>
+      <h2 class="promise">Everything in your queue is still true when it publishes.</h2>
       <p class="lead">
         Lastcall watches the links in your scheduled Buffer posts. When what a post points at stops being true, it tells you or holds the post, then puts it back
         at its original time when the link is fresh again.

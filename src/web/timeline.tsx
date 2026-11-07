@@ -174,7 +174,7 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
   return (
-    <li class={`post ${BADGE_LOOK[badge].ticket}${moveClass(row, now)}`}>
+    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge].ticket}${moveClass(row, now)}`}>
       <div class="slot">
         <span class="ticket">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
       </div>
@@ -288,7 +288,7 @@ export function demoShopDown(rows: TimelineRow[], shopHost: string): boolean {
 /** Placeholder rows while the first sync runs: the page's shape, never a bare spinner (W4.3). */
 function Skeleton() {
   return (
-    <ul class="posts" aria-busy="true" aria-label="Loading your queue">
+    <ul id="live-loading" class="posts" aria-busy="true" aria-label="Loading your queue">
       {[0, 1, 2].map(() => (
         <li class="skeleton">Loading a post…</li>
       ))}
@@ -324,8 +324,10 @@ export function TimelinePage(props: {
           {notice}
         </p>
       )}
-      <section class="board">
-        <h2 class="headline">{queueHeadline(summary.counts) ?? 'Upcoming posts'}</h2>
+      <section id="live-board" class="board">
+        <h2 class="headline" data-say>
+          {queueHeadline(summary.counts) ?? 'Upcoming posts'}
+        </h2>
         {rows.length > 0 && (
           <ol class="queue-map" aria-hidden="true">
             {groups.flatMap((g) => g.rows).map((row) => (
