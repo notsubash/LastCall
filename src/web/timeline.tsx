@@ -93,10 +93,10 @@ function badgeText(row: TimelineRow, badge: Badge): string {
  * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
  * "Ignore this link" (FR-F4) for each link that still counts.
  */
-function EvidenceDrawer({ postId, links, summary, csrf }: { postId: string; links: LinkEvidence[]; summary: string; csrf: string }) {
+function EvidenceDrawer({ postId, links, csrf }: { postId: string; links: LinkEvidence[]; csrf: string }) {
   return (
     <details>
-      <summary>Why: {summary}</summary>
+      <summary>Evidence</summary>
       {links.map((link) => (
         <div class="link-evidence">
           <p>
@@ -148,15 +148,15 @@ function EvidenceDrawer({ postId, links, summary, csrf }: { postId: string; link
   );
 }
 
-/** What a badge looks like: filled tickets were read, hollow ones couldn't be, pale ones have nothing to read. */
-const BADGE_LOOK: Record<Badge, { ticket: string; square: string }> = {
-  Fresh: { ticket: 'post-fresh', square: 'sq-fresh' },
-  Stale: { ticket: 'post-stale', square: 'sq-stale' },
-  Held: { ticket: 'post-held', square: 'sq-held' },
-  "Can't check": { ticket: 'post-hollow', square: 'sq-hollow' },
-  Checking: { ticket: 'post-hollow', square: 'sq-hollow' },
-  'Not checked yet': { ticket: 'post-hollow', square: 'sq-hollow' },
-  'No link': { ticket: 'post-pale', square: 'sq-pale' },
+/** A row's class: only Stale and Held carry a mark; the rest are plain text. */
+const BADGE_LOOK: Record<Badge, string> = {
+  Fresh: 'post-fresh',
+  Stale: 'post-stale',
+  Held: 'post-held',
+  "Can't check": 'post-query',
+  Checking: 'post-query',
+  'Not checked yet': 'post-query',
+  'No link': 'post-nolink',
 };
 
 /** Shorter than the live page's reload, so a move plays on one render only. */
@@ -174,7 +174,7 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
   return (
-    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge].ticket}${moveClass(row, now)}`}>
+    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${moveClass(row, now)}`}>
       <div class="slot">
         <span class="ticket">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
       </div>
@@ -189,7 +189,7 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
         </p>
         <p class="excerpt">{row.excerpt}</p>
         {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
-        {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} summary={badgeText(row, badge)} csrf={csrf} />}
+        {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} csrf={csrf} />}
         {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
         {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
           <p class="problem">Every link on this post is ignored, so Lastcall can't tell when to restore it. Use Restore now.</p>
@@ -301,7 +301,7 @@ function Skeleton() {
   return (
     <ul id="live-loading" class="posts" aria-busy="true" aria-label="Loading your queue">
       {[0, 1, 2].map(() => (
-        <li class="skeleton">Loading a post…</li>
+        <li class="skeleton" />
       ))}
     </ul>
   );
@@ -340,17 +340,10 @@ export function TimelinePage(props: {
         <h2 class="headline" data-say>
           {loading ? 'Reading your queue' : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts')}
         </h2>
-        {rows.length > 0 && (
-          <ol class="queue-map" aria-hidden="true">
-            {groups.flatMap((g) => g.rows).map((row) => (
-              <li class={`sq ${BADGE_LOOK[badgeFor(row)].square}`} />
-            ))}
-          </ol>
-        )}
         <p class="summary">
           {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
             <span>
-              <span class={`sq ${BADGE_LOOK[b].square}`} /> {summary.counts[b]} {b}
+              {summary.counts[b]} {b}
             </span>
           ))}
         </p>

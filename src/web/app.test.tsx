@@ -28,7 +28,7 @@ describe('GET /health', () => {
 });
 
 describe('design assets and error pages', () => {
-  it('serves the two fonts with a long cache, and nothing else from /fonts', async () => {
+  it('serves the font with a long cache, and nothing else from /fonts', async () => {
     const app = createApp({ config } as AppDeps);
 
     const font = await app.request('/fonts/sofia-sans.woff2');

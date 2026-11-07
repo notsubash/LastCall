@@ -70,7 +70,7 @@ export type AppDeps = {
 };
 
 const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
-const FONTS = new Map(['sofia-sans.woff2', 'sofia-sans-condensed.woff2'].map((name) => [name, fontFile(name)]));
+const FONTS = new Map(['sofia-sans.woff2'].map((name) => [name, fontFile(name)]));
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;

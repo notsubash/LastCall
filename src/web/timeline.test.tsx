@@ -96,7 +96,7 @@ describe('queueHeadline', () => {
   });
 });
 
-describe('the ticket stack', () => {
+describe('the proof', () => {
   const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 0, Stale: 0, "Can't check": 0, Checking: 0, Held: 0 } as Record<Badge, number>;
   const now = new Date('2026-10-30T12:00:00Z');
   const hold = (state: string, secondsAgo: number) => ({
@@ -114,11 +114,11 @@ describe('the ticket stack', () => {
     { name: 'fresh', over: {}, state: 'post-fresh' },
     { name: 'stale', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, state: 'post-stale' },
     { name: 'held', over: { hold: hold('held', 600) }, state: 'post-held' },
-    { name: "can't check", over: { linkVerdicts: ['cant_check'] }, state: 'post-hollow' },
-    { name: 'checking', over: { linkVerdicts: ['checking'] }, state: 'post-hollow' },
-    { name: 'not checked', over: { linkVerdicts: [undefined] }, state: 'post-hollow' },
-    { name: 'no link', over: { hosts: [], linkVerdicts: [] }, state: 'post-pale' },
-  ])('a $name post is a $state ticket', async ({ over, state }) => {
+    { name: "can't check", over: { linkVerdicts: ['cant_check'] }, state: 'post-query' },
+    { name: 'checking', over: { linkVerdicts: ['checking'] }, state: 'post-query' },
+    { name: 'not checked', over: { linkVerdicts: [undefined] }, state: 'post-query' },
+    { name: 'no link', over: { hosts: [], linkVerdicts: [] }, state: 'post-nolink' },
+  ])('a $name post is a $state row', async ({ over, state }) => {
     expect(await page([row(over)])).toContain(`class="post ${state}"`);
   });
 
@@ -186,23 +186,21 @@ describe('the ticket stack', () => {
     expect(html).not.toContain('<img');
   });
 
-  it('draws one square per post on the queue map, in publishing order', async () => {
-    const html = await page([
-      row({ postId: 'b', dueAt: '2026-11-03T09:00:00.000Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),
-      row({ postId: 'a', dueAt: '2026-11-02T09:00:00.000Z' }),
-    ]);
+  it('says the counts in words, with no chart to decode', async () => {
+    const groups = groupByDay([row()]);
+    const html = String(await (<TimelinePage email="u@example.com" groups={groups} summary={{ counts: { ...counts, Stale: 1, Fresh: 1 }, lastSyncFailed: false }} csrf="t" />).toString());
 
-    const map = html.slice(html.indexOf('class="queue-map"'), html.indexOf('</ol>'));
-    expect(map.match(/class="sq [^"]*"/g)).toEqual(['class="sq sq-fresh"', 'class="sq sq-stale"']);
-    expect(html).toContain('aria-hidden="true"');
+    expect(html).toContain('1 Stale');
+    expect(html).toContain('1 Fresh');
+    expect(html).not.toContain('queue-map');
   });
 
-  it('lifts a ticket out only on the render right after the hold', async () => {
+  it('marks a post as held only on the render right after the hold', async () => {
     expect(await page([row({ hold: hold('held', 1) })])).toContain('class="post post-held post-out"');
     expect(await page([row({ hold: hold('held', 30) })])).not.toContain('post-held post-out"');
   });
 
-  it('drops a ticket back only on the render right after the restore', async () => {
+  it('unmarks a post only on the render right after the restore', async () => {
     expect(await page([row({ hold: hold('restored', 1) })])).toContain('class="post post-fresh post-back"');
     expect(await page([row({ hold: hold('restored', 30) })])).not.toContain('post-fresh post-back"');
     expect(await page([row({ hold: hold('failed', 1) })])).not.toContain('post-fresh post-back"');
@@ -366,7 +364,7 @@ describe('evidence drawer (P2-10)', () => {
   it('shows every link, every evidence row with its six fields, conflicts, the notice and the last check time', async () => {
     const html = await render();
     expect(html).toContain('<details>');
-    expect(html).toContain('<summary>Why: Stale: sold out</summary>');
+    expect(html).toContain('<summary>Evidence</summary>');
     expect(html).toContain('https://bit.ly/tee');
     expect(html).toContain('https://shop.example.com/products/tee');
     expect(html).toContain('https://gig.example.com/e/1');
