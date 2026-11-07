@@ -103,7 +103,7 @@ describe('demo shop catalogue', () => {
     const html = await res.text();
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('<html lang="en">');
-    expect(html).toContain('This is a demo shop for Lastcall. It isn&#39;t a real store, and nothing here is for sale.');
+    expect(html).toContain('This is a demo shop for Lastcall. It isn’t a real store, and nothing here is for sale.');
     expect(html).not.toMatch(/buffer/i);
     return jsonLd(html);
   }

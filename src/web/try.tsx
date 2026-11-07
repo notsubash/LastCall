@@ -1,7 +1,8 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
 import { TOGGLES } from '../demo/toggles';
 import { curly, Layout } from './pages';
-import { DEMO_DOWN, serviceName } from './timeline';
+import { serviceName } from './service';
+import { DEMO_DOWN } from './timeline';
 
 // "Try it with a sample post" (FR-I2, D3): pick a channel and a demo item; the box below scopes automatic holds to
 // the demo shop only.

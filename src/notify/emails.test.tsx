@@ -49,13 +49,13 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
     ['stale', 'Stale: sold out · fake.bsky.social', [HOLD, IGNORE], [RESTORE]],
     ['held', 'Held: sold out · fake.bsky.social', [RESTORE], [HOLD, IGNORE]],
     ['restored', 'Restored · fake.bsky.social', [], [HOLD, RESTORE, IGNORE]],
-    ['cant_restore', "Can't restore · fake.bsky.social", [RESTORE], [HOLD, IGNORE]],
-    ['heads_up', "Can't check a post due soon · fake.bsky.social", [], [HOLD, RESTORE, IGNORE]],
+    ['cant_restore', 'Can’t restore · fake.bsky.social', [RESTORE], [HOLD, IGNORE]],
+    ['heads_up', 'Can’t check a post due soon · fake.bsky.social', [], [HOLD, RESTORE, IGNORE]],
   ])('%s: subject, every FR-G2 field and its action links, in HTML and text', (event, subject, links, absent) => {
     const email = renderEmail(event, data, APP);
 
     expect(email.subject).toBe(subject);
-    const fields = ['bluesky', 'fake.bsky.social', post.dueAtLocal, post.excerpt, post.link, 'sold out', post.evidenceLine];
+    const fields = ['Bluesky', 'fake.bsky.social', post.dueAtLocal, post.excerpt, post.link, 'sold out', post.evidenceLine];
     for (const body of [email.html, email.text]) {
       for (const field of fields) expect(body).toContain(field);
     }
@@ -78,7 +78,7 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
   });
 
   it('held without a tag says where to find the post; restored at a slot says why', () => {
-    expect(renderEmail('held', { post, tagless: true }, APP).text).toContain("Buffer didn't let Lastcall add the held: tag");
+    expect(renderEmail('held', { post, tagless: true }, APP).text).toContain("Buffer didn’t let Lastcall add the held: tag");
     const restored = renderEmail('restored', { post, restoredAtLocal: 'Mon 2 Nov, 09:00', slot: true }, APP).text;
     expect(restored).toContain('Mon 2 Nov, 09:00');
     expect(restored).toContain('next free slot');
@@ -103,7 +103,7 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
 
       A link in this scheduled post is no longer true. Lastcall changed nothing in Buffer.
 
-      Post: bluesky · fake.bsky.social, scheduled Sun 1 Nov, 22:30 (America/New_York)
+      Post: fake.bsky.social on Bluesky, scheduled Sun 1 Nov, 22:30 (America/New_York)
       Text: Last few tees left
       Link: https://shop.example.com/products/tee
       Why: sold out

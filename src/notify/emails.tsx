@@ -1,5 +1,6 @@
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
+import { serviceName } from '../web/service';
 
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
@@ -50,7 +51,7 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
     }
     case 'held': {
       const lead = ['Lastcall moved this post to your Buffer drafts, so it will not publish while its link is stale.'];
-      if (data.tagless) lead.push("Buffer didn't let Lastcall add the held: tag, so look for this post in Drafts.");
+      if (data.tagless) lead.push('Buffer didn’t let Lastcall add the held: tag, so look for this post in Drafts.');
       lead.push('Lastcall puts it back at its time when the link is fresh again.');
       return { subject: `Held: ${post?.reason ?? 'link'} · ${channel}`, lead, actions: hold };
     }
@@ -62,17 +63,17 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
     }
     case 'cant_restore':
       return {
-        subject: `Can't restore · ${channel}`,
+        subject: `Can’t restore · ${channel}`,
         lead: [
-          `Lastcall can't put this post back: ${data.why ?? 'Buffer refused the change'}.`,
+          `Lastcall can’t put this post back: ${data.why ?? 'Buffer refused the change'}.`,
           'It stays in your Buffer drafts. You can set a time for it by hand in Buffer, or try again here.',
         ],
         actions: hold,
       };
     case 'heads_up':
       return {
-        subject: `Can't check a post due soon · ${channel}`,
-        lead: ["Lastcall couldn't check a link in this post twice in a row, and it's due within 2 hours. Lastcall won't act on it."],
+        subject: `Can’t check a post due soon · ${channel}`,
+        lead: ['Lastcall couldn’t check a link in this post twice in a row, and it’s due within 2 hours. Lastcall won’t act on it.'],
         actions: [],
       };
     case 'media':
@@ -98,7 +99,7 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
 
 /** `postOnly` is for a change that isn't about the post's link: the link's reason and evidence would contradict it. */
 const postFields = (p: PostLine, postOnly = false): [string, string][] => [
-  ['Post', `${p.network} · ${p.channelName}, scheduled ${p.dueAtLocal}`],
+  ['Post', `${p.channelName} on ${serviceName(p.network)}, scheduled ${p.dueAtLocal}`],
   ['Text', p.excerpt],
   ...(postOnly
     ? []
@@ -109,60 +110,61 @@ const postFields = (p: PostLine, postOnly = false): [string, string][] => [
       ] as [string, string][])),
 ];
 
-const LINK = 'color:#284b63';
-const BUTTON = 'display:inline-block;padding:12px 20px;background:#284b63;color:#ffffff;border-radius:6px;font-weight:600;text-decoration:none';
-const PANEL = 'margin:1rem 0;padding:0.75rem 1rem;background:#fbfcfa;border-radius:6px;';
+const INK = '#15181a';
+const INK_2 = '#464b50';
+const RULE = '#d4d6d5';
+const LINK = `color:${INK}`;
+const BUTTON = `display:inline-block;padding:12px 20px;background:${INK};color:#f2f3f1;border-radius:2px;font-weight:500;text-decoration:none`;
+const WORDS = 'font-family:Georgia,serif';
 const FOOTER = 'Lastcall · Built on the Buffer API';
 
-/** The app's ticket colours: yellow needs the user, teal is out of the queue, slate is back in it. */
+/** The app's margin rule: red needs the user, ink is held, grey is back in the queue. */
 const TONE: Record<EmailEvent, string> = {
-  stale: '#ffd23f',
-  cant_restore: '#ffd23f',
-  reconnect: '#ffd23f',
-  media: '#ffd23f',
-  heads_up: '#ffd23f',
-  held: '#3c6e71',
-  restored: '#284b63',
+  stale: '#b3261b',
+  cant_restore: '#b3261b',
+  reconnect: '#b3261b',
+  media: '#b3261b',
+  heads_up: '#b3261b',
+  held: INK,
+  restored: '#6d7378',
 };
 
-function Ticket({ event }: { event: EmailEvent }) {
-  return <span style={`display:inline-block;width:14px;height:14px;margin-right:8px;border-radius:3px;background:${TONE[event]}`} />;
-}
-
-function PostBlock({ post, postOnly }: { post: PostLine; postOnly?: boolean | undefined }) {
+function PostBlock({ post, postOnly, tone }: { post: PostLine; postOnly?: boolean | undefined; tone: string }) {
   return (
-    <dl style={PANEL}>
+    <dl style={`margin:1.25rem 0;padding:0 0 0 1rem;border-left:2px solid ${tone}`}>
       {postFields(post, postOnly).map(([label, value]) => (
         <>
-          <dt style="font-weight:600;font-size:0.875rem;color:#44585f">{label}</dt>
-          <dd style="margin:0 0 0.5rem 0">{label === 'Link' ? <a href={value} style={LINK}>{value}</a> : value}</dd>
+          <dt style={`font-size:0.875rem;color:${INK_2}`}>{label}</dt>
+          <dd style={`margin:0 0 0.5rem 0${label === 'Text' ? `;${WORDS}` : ''}`}>{label === 'Link' ? <a href={value} style={LINK}>{value}</a> : value}</dd>
         </>
       ))}
     </dl>
   );
 }
 
-/** One change: its lead, post and actions. */
-function Body({ c, post }: { c: Content; post?: PostLine | undefined }) {
+/** One change: its lead, post and actions. The first action leads; any other is a plain link beside it. */
+function Body({ c, post, event }: { c: Content; post?: PostLine | undefined; event: EmailEvent }) {
   return (
     <>
       {c.lead.map((line) => (
         <p>{line}</p>
       ))}
-      {post && <PostBlock post={post} postOnly={c.postOnly} />}
-      {c.list?.map((p) => <PostBlock post={p} />)}
-      {c.actions.map((a) => (
+      {post && <PostBlock post={post} postOnly={c.postOnly} tone={TONE[event]} />}
+      {c.list?.map((p) => <PostBlock post={p} tone={TONE[event]} />)}
+      {c.actions.length > 0 && (
         <p>
-          <a href={a.url} style={BUTTON}>
-            {a.label}
-          </a>
+          {c.actions.map((a, i) => (
+            <a href={a.url} style={i === 0 ? BUTTON : `${LINK};margin-left:1rem`}>
+              {a.label}
+            </a>
+          ))}
         </p>
-      ))}
+      )}
     </>
   );
 }
 
-function Page({ title, event, children }: { title: string; event?: EmailEvent; children: Child }) {
+function Page({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw('<!doctype html>')}
@@ -171,17 +173,14 @@ function Page({ title, event, children }: { title: string; event?: EmailEvent; c
           <meta charset="utf-8" />
           <title>{title}</title>
         </head>
-        <body style="margin:0;font:16px/1.5 system-ui,sans-serif;color:#14262e;background:#e4ecea">
-          <div role="banner" style="padding:10px 16px;background:#284b63;color:#ffffff;font-weight:800;font-size:1.125rem">
-            Lastcall
-          </div>
-          <div role="main" style="max-width:36rem;margin:0 auto;padding:1rem">
-            <h1 style="font-size:1.375rem;line-height:1.25;margin:0.5rem 0 1rem">
-              {event && <Ticket event={event} />}
-              {title}
-            </h1>
+        <body style={`margin:0;font:16px/1.5 system-ui,sans-serif;color:${INK};background:#f2f3f1`}>
+          <div role="main" style="max-width:36rem;margin:0 auto;padding:1.5rem 1rem">
+            <p role="banner" style={`margin:0 0 1.5rem;padding-bottom:0.75rem;border-bottom:1px solid ${RULE};font-weight:600`}>
+              Lastcall
+            </p>
+            <h1 style="font-size:1.375rem;line-height:1.25;font-weight:500;margin:0 0 1rem">{title}</h1>
             {children}
-            <p style="color:#44585f;font-size:0.875rem">{FOOTER}</p>
+            <p style={`margin-top:2rem;padding-top:0.75rem;border-top:1px solid ${RULE};color:${INK_2};font-size:0.875rem`}>{FOOTER}</p>
           </div>
         </body>
       </html>
@@ -206,8 +205,8 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
   c.subject = c.subject.replace(/[\r\n]+/g, ' ');
   const post = event === 'reconnect' ? undefined : data.post;
   const html = (
-    <Page title={c.subject} event={event}>
-      <Body c={c} post={post} />
+    <Page title={c.subject}>
+      <Body c={c} post={post} event={event} />
     </Page>
   );
   return { subject: c.subject, html: String(html), text: [c.subject, '', ...textBody(c, post), '', FOOTER].join('\n') };
@@ -221,11 +220,8 @@ export function renderDigest(items: { event: EmailEvent; data: EmailData }[], ap
     <Page title={subject}>
       {sections.map(({ event, c, post }) => (
         <>
-          <h2 style="font-size:1.125rem;margin-top:1.75rem">
-            <Ticket event={event} />
-            {c.subject}
-          </h2>
-          <Body c={c} post={post} />
+          <h2 style={`font-size:1.125rem;line-height:1.3;font-weight:500;margin:2rem 0 0.5rem;padding-top:1rem;border-top:1px solid ${RULE}`}>{c.subject}</h2>
+          <Body c={c} post={post} event={event} />
         </>
       ))}
     </Page>

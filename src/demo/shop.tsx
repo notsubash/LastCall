@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import { Hono } from 'hono';
+import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import { EVENTS, JOBS, PRODUCTS, RENAMED, type Product } from './catalogue';
 import { createToggleLimiter, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
@@ -13,21 +14,30 @@ const FLAKY_DELAY_MS = 11_000;
 const PRICE = '25.00';
 const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock');
 
-// The shop's own look, so it reads as a separate site from Lastcall.
+// The shop's own look: a harbour printer's signage, so it reads as a separate site. Lastcall's control sits apart, at the foot.
 const STYLE = `*, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; font: 17px/1.5 Georgia, "Times New Roman", serif; color: #1b2a41; background: #fff; overflow-wrap: anywhere; }
-.banner { margin: 0; padding: 0.5rem 1rem; font: 0.875rem/1.4 system-ui, sans-serif; text-align: center; background: #1b2a41; color: #fff; }
-h1 { margin: 0; padding: 1.5rem 1rem; text-align: center; font-size: 1.75rem; font-weight: 400; letter-spacing: 0.08em; border-bottom: 1px solid #d9dee6; }
-main { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
-h2 { margin: 1.5rem 0 0.25rem; font-size: 2.25rem; line-height: 1.15; font-weight: 400; }
-ul { padding-left: 1.25rem; }
+html { overflow-x: clip; }
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 18px/1.5 Georgia, "Noto Serif", serif; color: #12303f; background: #fff; overflow-wrap: anywhere; }
+.banner { margin: 0; padding: 0.5rem 1rem; font: 0.875rem/1.4 system-ui, sans-serif; text-align: center; background: #12303f; color: #fff; }
+h1 { max-width: 64rem; margin: 0 auto; padding: 1.25rem 1.5rem; font-size: 1rem; line-height: 1.4; font-weight: 400; letter-spacing: 0.16em; text-transform: uppercase; }
+main { flex: 1; display: flex; flex-direction: column; width: 100%; max-width: 64rem; margin: 0 auto; padding: 1.5rem 1.5rem 0; }
+h2 { margin: 1rem 0 1rem; font-size: clamp(3rem, 11vw, 7rem); line-height: 1; font-weight: 400; letter-spacing: -0.025em; }
+main > p { margin: 0; font-size: 1.5rem; }
+main > :nth-last-child(2) { margin-bottom: 3rem; }
+ul { max-width: 30rem; margin: 1rem 0 0; padding: 0; list-style: none; font-size: 1.25rem; }
+li { padding: 0.5rem 0; border-top: 1px solid #c3d0d6; }
+li:last-child { border-bottom: 1px solid #c3d0d6; }
 li a { display: inline-flex; align-items: center; min-height: 44px; }
-.toggle { margin-top: 2.5rem; padding: 1rem; font: 1rem/1.5 system-ui, sans-serif; background: #f2f4f7; border-radius: 6px; }
-.toggle p { margin: 0 0 0.5rem; }
-.toggle form { display: inline-block; margin: 0.25rem 0.5rem 0 0; }
-button { min-height: 44px; padding: 0.5rem 1rem; font: 600 1rem/1.2 system-ui, sans-serif; color: #fff; background: #b4432b; border: 0; border-radius: 6px; cursor: pointer; }
-button:hover { background: #93351f; }
-:focus-visible { outline: 3px solid #1b2a41; outline-offset: 2px; }`;
+a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+.toggle { margin: auto calc(50% - 50vw) 0; padding: 1.25rem max(1.5rem, calc(50vw - 30.5rem)) 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: #15181a; color: #f2f3f1; }
+.toggle p { margin: 0 0 0.75rem; font-size: 1rem; }
+.toggle strong { font-weight: 600; }
+.toggle form { display: inline-block; margin: 0 0.5rem 0.25rem 0; }
+button { min-height: 44px; padding: 0.5rem 1rem; font: 500 1rem/1.2 system-ui, sans-serif; color: #15181a; background: #f2f3f1; border: 1px solid #f2f3f1; border-radius: 2px; cursor: pointer; transition: background-color 120ms ease, color 120ms ease, transform 120ms ease; }
+button:active { transform: scale(0.98); }
+:focus-visible { outline: 2px solid currentcolor; outline-offset: 2px; }
+@media (hover: hover) { button:hover { background: transparent; color: #f2f3f1; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }`;
 
 /** A full HTML page with the demo banner and, when given, one JSON-LD block. */
 function render(title: string, jsonLd: object | null, body: Child): string {
@@ -38,12 +48,12 @@ function render(title: string, jsonLd: object | null, body: Child): string {
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{`${title} · ${BRAND}`}</title>
-        <style>{STYLE}</style>
+        <style>{raw(STYLE)}</style>
         {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />}
       </head>
       <body>
         <header>
-          <p class="banner">This is a demo shop for Lastcall. It isn't a real store, and nothing here is for sale.</p>
+          <p class="banner">This is a demo shop for Lastcall. It isn’t a real store, and nothing here is for sale.</p>
           <h1>{BRAND}</h1>
         </header>
         <main>{body}</main>
@@ -59,7 +69,7 @@ function Toggle({ id, state }: { id: string; state: string }) {
   return (
     <section class="toggle">
       <p>
-        Demo control. Now: <strong>{STATE_LABEL[state]}</strong>. Anyone can change this; it resets every hour.
+        Demo control. Now: <strong>{STATE_LABEL[state]}</strong>. Anyone can change this. It resets every hour.
       </p>
       {others.map((next) => (
         <form method="post" action={`/demo/toggle/${id}`}>

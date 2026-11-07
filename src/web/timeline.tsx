@@ -3,6 +3,7 @@ import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
 import { curly, Layout, utcTime } from './pages';
+import { serviceName } from './service';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
 export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
@@ -138,10 +139,6 @@ function Excerpt({ parts }: { parts: ExcerptPart[] }) {
     </p>
   );
 }
-
-/** The service as people write it. */
-const SERVICE_NAMES: Record<string, string> = { linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', googlebusiness: 'Google Business' };
-export const serviceName = (service: string): string => SERVICE_NAMES[service] ?? `${service.charAt(0).toUpperCase()}${service.slice(1)}`;
 
 /**
  * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
