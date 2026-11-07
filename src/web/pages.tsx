@@ -4,7 +4,7 @@ import type { ActivityRow } from '../db/activity';
 import { LIVE_SCRIPT } from './live';
 import { STYLE } from './style';
 
-/** The signed-in pages, for the rail's current marker. */
+/** The signed-in pages, for the masthead's current marker. */
 export type NavKey = 'timeline' | 'try' | 'coverage' | 'activity' | 'freeze' | 'settings' | 'operator';
 
 const NAV: [NavKey, string, string][] = [

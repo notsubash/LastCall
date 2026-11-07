@@ -213,7 +213,7 @@ const BADGE_LOOK: Record<Badge, string> = {
 /** Shorter than the live page's reload, so a move plays on one render only. */
 const MOVE_MS = 3000;
 
-/** `post-out` lifts a ticket out of the stack and `post-back` drops it in, on the render right after the change. */
+/** `post-out` draws a hold's bracket and `post-back` settles a restored post, on the render right after the change. */
 function moveClass(row: TimelineRow, now: Date): string {
   const at = row.hold?.updatedAt;
   if (at === undefined || now.getTime() - Date.parse(at) >= MOVE_MS) return '';
