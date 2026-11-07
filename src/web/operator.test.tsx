@@ -215,7 +215,10 @@ describe('operator controls', () => {
     });
 
     it('a signed-in user who is not the operator → 404', async () => {
-      expect((await get(await sessionCookie(otherId))).status).toBe(404);
+      const res = await get(await sessionCookie(otherId));
+
+      expect(res.status).toBe(404);
+      expect(await res.text()).toContain('Nothing here');
     });
 
     it('OPERATOR_BUFFER_ACCOUNT_ID unset → 404, even for that account', async () => {

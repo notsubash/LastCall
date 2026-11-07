@@ -27,6 +27,47 @@ describe('GET /health', () => {
   });
 });
 
+describe('design assets and error pages', () => {
+  it('serves the two fonts with a long cache, and nothing else from /fonts', async () => {
+    const app = createApp({ config } as AppDeps);
+
+    const font = await app.request('/fonts/sofia-sans.woff2');
+
+    expect(font.status).toBe(200);
+    expect(font.headers.get('content-type')).toBe('font/woff2');
+    expect(font.headers.get('cache-control')).toContain('immutable');
+    expect((await app.request('/fonts/OFL.txt')).status).toBe(404);
+    expect((await app.request('/fonts/..%2Fapp.tsx')).status).toBe(404);
+  });
+
+  it('answers an unexpected error with the designed 500, and logs only the error type', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const signer = new Hono().get('/', async (c) => {
+      await setSignedCookie(c, 'lc_session', '1.0', config.sessionSecret);
+      return c.text('');
+    });
+    const cookie = (await signer.request('/')).headers.getSetCookie()[0]!.split(';')[0]!;
+
+    // No database behind a valid session, so the handler throws.
+    const res = await createApp({ config } as AppDeps).request('/', { headers: { cookie } });
+
+    expect(res.status).toBe(500);
+    expect(await res.text()).toContain('Something went wrong');
+    expect(log.mock.calls.flat().join(' ')).toMatch(/^Request failed: \w+$/);
+    log.mockRestore();
+  });
+
+  it('answers an unknown path with a designed 404 that has a way back', async () => {
+    const res = await createApp({ config } as AppDeps).request('/no-such-page');
+
+    expect(res.status).toBe(404);
+    const html = await res.text();
+    expect(html).toContain('Nothing here');
+    expect(html).toContain('href="/"');
+  });
+});
+
 const accountFixture = readFileSync(new URL('../../test/fixtures/buffer/account.json', import.meta.url), 'utf8');
 /** A Sync answer with no posts and no channels. */
 const EMPTY_SYNC_PAGE = JSON.stringify({
@@ -439,7 +480,7 @@ describe('OAuth sign-in and pages', () => {
 
       const res = await home(jar.header());
 
-      expect(await res.text()).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(await res.text()).toMatch(/<a [^>]*href="\/auth\/login"[^>]*>\s*Sign in again\s*<\/a>/);
       expect(bufferCalls).toBe(callsBefore);
     });
 
@@ -466,7 +507,7 @@ describe('OAuth sign-in and pages', () => {
       expect(res.status).toBe(200);
       const html = await res.text();
       expect(html).toContain('Your Buffer session expired.');
-      expect(html).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(html).toMatch(/<a [^>]*href="\/auth\/login"[^>]*>\s*Sign in again\s*<\/a>/);
       expect(count(db, 'buffer_requests')).toBe(before);
       expect(bufferCalls).toBe(callsBefore);
     });
@@ -733,7 +774,7 @@ describe('timeline, hold and restore', () => {
     it('needs reconnect says what to do and what is kept', async () => {
       db.prepare("UPDATE grants SET status = 'needs_reconnect'").run();
       const html = await (await home()).text();
-      expect(html).toMatch(/<a href="\/auth\/login">Sign in again<\/a>/);
+      expect(html).toMatch(/<a [^>]*href="\/auth\/login"[^>]*>\s*Sign in again\s*<\/a>/);
       expect(html).toContain('Your settings and held posts are kept.');
     });
 
@@ -783,6 +824,16 @@ describe('timeline, hold and restore', () => {
       expect(page).toContain('2 of 2 posts held.');
       expect(page).toContain('Unfreeze Fake Org One');
       expect(await (await home()).text()).toContain('2 posts are frozen in your Buffer drafts.');
+    });
+
+    it('polling the freeze page costs no Buffer requests', async () => {
+      await home();
+      const before = buffer.requests.length;
+
+      await home('/freeze');
+      await home('/freeze');
+
+      expect(buffer.requests).toHaveLength(before);
     });
 
     it('FR-F6 a post added in Buffer a minute after the last sync is frozen too', async () => {

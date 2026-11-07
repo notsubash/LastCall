@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
@@ -39,7 +40,9 @@ import {
   ConfirmPage,
   DeleteAccountPage,
   DeletedPage,
+  NotFoundPage,
   PrivacyPage,
+  ServerErrorPage,
   SignedOutPage,
   SignInAgainPage,
   waitMinutes,
@@ -65,6 +68,9 @@ export type AppDeps = {
   /** Tests only: receives each freeze or unfreeze run, to await it. */
   onFreezeRun?: (job: Promise<void>) => void;
 };
+
+const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
+const FONTS = new Map(['sofia-sans.woff2', 'sofia-sans-condensed.woff2'].map((name) => [name, fontFile(name)]));
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
@@ -127,7 +133,17 @@ export function createApp(deps: AppDeps): Hono {
     if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
     await next();
   });
+  app.notFound((c) => c.html(<NotFoundPage />, 404));
+  app.onError((err, c) => {
+    console.error(`Request failed: ${errorLabel(err)}`);
+    return c.html(<ServerErrorPage />, 500);
+  });
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/fonts/:file', (c) => {
+    const font = FONTS.get(c.req.param('file'));
+    if (!font) return c.notFound();
+    return c.body(new Uint8Array(font), 200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' });
+  });
   app.get('/privacy', (c) => c.html(<PrivacyPage />));
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
 
