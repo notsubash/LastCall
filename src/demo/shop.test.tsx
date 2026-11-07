@@ -245,6 +245,12 @@ describe('demo shop catalogue', () => {
     expect((await shop.request('/products/tidewater-cap')).status).toBe(404);
   });
 
+  it('stacked links stay big enough to tap (WCAG 2.5.8)', async () => {
+    const res = await shop.request('/collections/summer');
+
+    expect(await res.text()).toContain('li a { display: inline-flex; align-items: center; min-height: 44px; }');
+  });
+
   it('/collections/summer → a CollectionPage with no offers', async () => {
     const ld = await page('/collections/summer');
 

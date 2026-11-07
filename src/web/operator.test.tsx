@@ -198,6 +198,13 @@ describe('operator controls', () => {
       });
     });
 
+    it('says so when nothing happened in the last 24 hours, instead of drawing empty tables', async () => {
+      const html = await (await get(await sessionCookie(operatorId))).text();
+
+      expect(html).toContain('No requests in the last 24 hours.');
+      expect(html).toContain('No checks in the last 24 hours.');
+    });
+
     it('TS-9 shows refreshes today per grant, with an alert over 30', async () => {
       db.prepare("UPDATE grants SET refreshes_today = 31, refreshes_day = '2026-10-30' WHERE user_id = ?").run(otherId);
       db.prepare("UPDATE grants SET refreshes_today = 9, refreshes_day = '2026-10-29' WHERE user_id = ?").run(operatorId);

@@ -223,15 +223,26 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
 
 const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
 
-/** The queue in one sentence. It says "still true" only of Fresh posts, and never of a queue with a post it can't read. */
-export function queueHeadline(counts: Record<Badge, number>): string | undefined {
-  const { Stale: stale, Held: held, Fresh: fresh } = counts;
+/** Fresh posts with a link Lastcall only saw load (§8.2 rule 7): it never read their stock or status. */
+const pageOnlyPosts = (rows: TimelineRow[]) => rows.filter((r) => badgeFor(r) === 'Fresh' && (!r.links?.length || r.links.some((l) => !l.ignored && (l.verdict?.tierUsed ?? 3) > 2))).length;
+
+/**
+ * The queue in one sentence. "Still true" is only for Fresh posts read from a feed or structured data, and never for a
+ * whole queue with a post it can't read. `pageOnly` is how many Fresh posts only loaded.
+ */
+export function queueHeadline(counts: Record<Badge, number>, pageOnly: number): string | undefined {
+  const { Stale: stale, Held: held } = counts;
   if (stale > 0) return `${posts(stale)} need${stale === 1 ? 's' : ''} you`;
   if (held > 0) return `${posts(held)} held, and nothing needs you`;
+  const read = counts.Fresh - pageOnly;
   const pending = counts.Checking + counts['Not checked yet'];
-  const open = [...(counts["Can't check"] > 0 ? [`${posts(counts["Can't check"])} Lastcall can't check`] : []), ...(pending > 0 ? [`${posts(pending)} still being checked`] : [])];
-  if (open.length > 0) return [...(fresh > 0 ? [`${posts(fresh)} still true`] : []), ...open].join(', ');
-  if (fresh > 0) return fresh === 1 ? 'Your 1 checked post is still true' : `All ${fresh} checked posts are still true`;
+  const open = [
+    ...(pageOnly > 0 ? [pageOnly === 1 ? '1 post whose page loads' : `${pageOnly} posts whose pages load`] : []),
+    ...(counts["Can't check"] > 0 ? [`${posts(counts["Can't check"])} Lastcall can't check`] : []),
+    ...(pending > 0 ? [`${posts(pending)} still being checked`] : []),
+  ];
+  if (open.length > 0) return [...(read > 0 ? [`${posts(read)} still true`] : []), ...open].join(', ');
+  if (read > 0) return read === 1 ? 'Your 1 checked post is still true' : `All ${read} checked posts are still true`;
   return counts['No link'] > 0 ? 'No links to check in your queue' : undefined;
 }
 
@@ -239,8 +250,8 @@ export type ScanSummary = { posts: number; withLinks: number; readable: number; 
 
 /**
  * The first-scan summary (§4 step 2), counted per post from routes and the checks so far, so it shows straight after
- * the first sync (P4-04). A post is readable when any of its links is: a platform feed, or a page whose latest check
- * found tier 1–2 evidence. It blocks checks when none is readable and one is walled or was blocked; it is pending
+ * the first sync (P4-04). A post is readable when any of its links is: a platform feed not checked yet, or a link whose
+ * latest check found tier 1–2 evidence. It blocks checks when none is readable and one is walled or was blocked; it is pending
  * when a page link has no check yet.
  */
 export function scanSummary(rows: TimelineRow[]): ScanSummary {
@@ -251,7 +262,7 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
     summary.withLinks++;
     const kinds = links.map((l) => {
       const checker = route(l.resolvedUrl ?? l.displayUrl);
-      if (FEED_CHECKERS.includes(checker) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
+      if ((FEED_CHECKERS.includes(checker) && l.evidence.length === 0) || l.evidence.some((e) => e.tier <= 2 && e.says !== 'none')) return 'readable';
       if (checker === 'walled' || l.evidence.some((e) => e.detail === 'blocked')) return 'blocked';
       // An unrouted link is never checked, so it is never pending.
       return l.evidence.length === 0 && checker !== 'unrouted' ? 'pending' : 'other';
@@ -313,7 +324,8 @@ export function TimelinePage(props: {
   const rows = groups.flatMap((g) => g.rows);
   const loading = summary.syncing === true && rows.length === 0;
   const scan = scanSummary(rows);
-  const frozen = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen').length;
+  const frozenRows = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen');
+  const frozen = frozenRows.length;
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
@@ -326,7 +338,7 @@ export function TimelinePage(props: {
       )}
       <section id="live-board" class="board">
         <h2 class="headline" data-say>
-          {queueHeadline(summary.counts) ?? 'Upcoming posts'}
+          {loading ? 'Reading your queue' : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts')}
         </h2>
         {rows.length > 0 && (
           <ol class="queue-map" aria-hidden="true">
@@ -342,9 +354,11 @@ export function TimelinePage(props: {
             </span>
           ))}
         </p>
-        <p class="scan">
-          {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
-        </p>
+        {rows.length > 0 && (
+          <p class="scan">
+            {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
+          </p>
+        )}
         <p class="summary times">
           <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
           {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
@@ -360,7 +374,8 @@ export function TimelinePage(props: {
       {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice">{DEMO_DOWN}</p>}
       {frozen > 0 && (
         <p class="notice">
-          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. <a href="/freeze">Unfreeze</a>
+          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && "Posts held for other reasons won't restore on their own until you unfreeze. "}
+          <a href="/freeze">Unfreeze</a>
         </p>
       )}
       {loading ? (

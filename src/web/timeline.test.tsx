@@ -80,11 +80,19 @@ describe('queueHeadline', () => {
     { counts: { 'No link': 3 }, headline: 'No links to check in your queue' },
     { counts: {}, headline: undefined },
   ])('$counts → $headline', ({ counts, headline }) => {
-    expect(queueHeadline({ ...none, ...counts })).toBe(headline);
+    expect(queueHeadline({ ...none, ...counts }, 0)).toBe(headline);
+  });
+
+  it.each<{ fresh: number; pageOnly: number; headline: string }>([
+    { fresh: 4, pageOnly: 4, headline: '4 posts whose pages load' },
+    { fresh: 1, pageOnly: 1, headline: '1 post whose page loads' },
+    { fresh: 4, pageOnly: 1, headline: '3 posts still true, 1 post whose page loads' },
+  ])('$fresh Fresh, $pageOnly only by a page loading → $headline', ({ fresh, pageOnly, headline }) => {
+    expect(queueHeadline({ ...none, Fresh: fresh }, pageOnly)).toBe(headline);
   });
 
   it("never calls a queue true while a post can't be read", () => {
-    expect(queueHeadline({ ...none, Fresh: 9, "Can't check": 1 })).not.toContain('All');
+    expect(queueHeadline({ ...none, Fresh: 9, "Can't check": 1 }, 0)).not.toContain('All');
   });
 });
 
@@ -123,6 +131,59 @@ describe('the ticket stack', () => {
     const calm = await page([row()]);
     expect(calm).not.toContain('<script');
     expect(calm).not.toContain('http-equiv="refresh"');
+  });
+
+  it('says it is reading while the first sync runs, and never counts 0 posts before it knows', async () => {
+    const html = String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, syncing: true }} csrf="t" now={now} />).toString());
+
+    expect(html).toContain('Reading your queue');
+    expect(html).not.toContain('0 upcoming posts');
+  });
+
+  it('never says "still true" of a post Lastcall only saw load (§8.2 rule 7)', async () => {
+    const link = (tierUsed: 1 | 2 | 3): LinkEvidence => ({
+      displayUrl: 'https://shop.example.com/a',
+      evidence: [],
+      ignored: false,
+      verdict: { verdict: 'fresh', reason: '', tierUsed, conflicts: [], decidedAt: now },
+    });
+    const html = String(
+      await (
+        <TimelinePage
+          email="u@example.com"
+          groups={groupByDay([row({ postId: 'a', links: [link(3)] }), row({ postId: 'b', links: [link(1)] })])}
+          summary={{ counts: { ...counts, Fresh: 2 }, lastSyncFailed: false }}
+          csrf="t"
+          now={now}
+        />
+      ).toString(),
+    );
+
+    expect(html).toContain('1 post still true, 1 post whose page loads');
+    expect(html).not.toContain('All 2 checked posts');
+  });
+
+  it('fails closed: a Fresh post with no links loaded is never called true', async () => {
+    const html = String(
+      await (<TimelinePage email="u@example.com" groups={groupByDay([row()])} summary={{ counts: { ...counts, Fresh: 1 }, lastSyncFailed: false }} csrf="t" now={now} />).toString(),
+    );
+
+    expect(html).toContain('1 post whose page loads');
+  });
+
+  it('says automatic restores are paused while a freeze is on, and stops once Unfreeze has been tried', async () => {
+    const frozen = (lastError?: string) => row({ hold: { ...hold('held', 600), reason: 'frozen', ...(lastError && { lastError }) } });
+    const PAUSED = 'restore on their own until you unfreeze';
+
+    expect(await page([frozen()])).toContain(PAUSED);
+    expect(await page([frozen('No free slot in the next 14 days')])).not.toContain(PAUSED);
+  });
+
+  it('a hostile excerpt on a live page stays text: the only script is ours', async () => {
+    const html = await page([row({ sample: true, excerpt: '<img src=x onerror=alert(1)><script>alert(1)</script>' })]);
+
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).not.toContain('<img');
   });
 
   it('draws one square per post on the queue map, in publishing order', async () => {
@@ -387,6 +448,11 @@ describe('first-scan summary (P4-04)', () => {
   it('a job board link is readable before any check, like every platform feed', () => {
     const job = 'https://job-boards.greenhouse.io/acme/jobs/1';
     expect(scanSummary([post(link(job))])).toMatchObject({ readable: 1, pending: 0 });
+  });
+
+  it("doesn't call a link readable once its check found no feed", () => {
+    expect(scanSummary([post(link(SHOPIFY, [ev(3, 'available')]))])).toMatchObject({ readable: 0 });
+    expect(scanSummary([post(link(SHOPIFY))])).toMatchObject({ readable: 1 });
   });
 
   it('counts posts the way the spec example reads', () => {

@@ -52,6 +52,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const ledger = budgetState({ ...inputs, header: {} });
     const rates = checkerRates(deps.db, deps.now());
     const errors = recentErrors(deps.db);
+    const users = userRequests(deps.db, deps.now());
     return c.html(
       <Layout title="Operator · Lastcall" nav="operator">
         <h2>Requests</h2>
@@ -78,41 +79,49 @@ export function createOperatorApp(deps: AppDeps): Hono {
           </tbody>
         </table>
         <h2>Requests per user, 24 hours</h2>
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">User</th>
-              <th scope="col">Requests</th>
-            </tr>
-          </thead>
-          <tbody>
-            {userRequests(deps.db, deps.now()).map((u) => (
+        {users.length === 0 ? (
+          <p>No requests in the last 24 hours.</p>
+        ) : (
+          <table>
+            <thead>
               <tr>
-                <td>{u.userId === null ? 'No user' : `User ${u.userId}`}</td>
-                <td>{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
+                <th scope="col">User</th>
+                <th scope="col">Requests</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-        <h2>Checker success by host, 24 hours</h2>
-        <table>
-          <thead>
-            <tr>
-              {['Host', 'Checks', 'Read'].map((column) => (
-                <th scope="col">{column}</th>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr>
+                  <td>{u.userId === null ? 'No user' : `User ${u.userId}`}</td>
+                  <td>{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
+                </tr>
               ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rates.map((r) => (
+            </tbody>
+          </table>
+        )}
+        <h2>Checker success by host, 24 hours</h2>
+        {rates.length === 0 ? (
+          <p>No checks in the last 24 hours.</p>
+        ) : (
+          <table>
+            <thead>
               <tr>
-                <td>{r.host}</td>
-                <td>{r.checks}</td>
-                <td>{Math.round(r.success * 100)}%</td>
+                {['Host', 'Checks', 'Read'].map((column) => (
+                  <th scope="col">{column}</th>
+                ))}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rates.map((r) => (
+                <tr>
+                  <td>{r.host}</td>
+                  <td>{r.checks}</td>
+                  <td>{Math.round(r.success * 100)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
         <h2>Errors</h2>
         {errors.length === 0 ? (
           <p>No errors.</p>

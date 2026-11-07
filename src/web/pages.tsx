@@ -58,6 +58,9 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
           <style>{raw(STYLE)}</style>
         </head>
         <body>
+          <a class="skip" href="#main">
+            Skip to content
+          </a>
           <header class="rail">
             <div class="rail-in">
               <h1>
@@ -77,7 +80,7 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
               )}
             </div>
           </header>
-          <main>{children}</main>
+          <main id="main">{children}</main>
           {refresh && (
             <>
               <p id="said" class="sr" role="status" />

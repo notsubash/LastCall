@@ -32,7 +32,7 @@ export type EmailData = {
 };
 
 type Action = { label: string; url: string };
-type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[] };
+type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[]; postOnly?: boolean };
 
 const confirm = (appBaseUrl: string, query: Record<string, string>) => `${appBaseUrl}/confirm?${new URLSearchParams(query).toString()}`;
 
@@ -80,6 +80,7 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
         subject: `Media problem · ${channel}`,
         lead: [`An image or video in this post may not publish: ${data.why ?? 'it could not be read'}. Lastcall changed nothing in Buffer.`],
         actions: [],
+        postOnly: true,
       };
     case 'reconnect':
       return {
@@ -95,23 +96,45 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
   }
 }
 
-const postFields = (p: PostLine): [string, string][] => [
+/** `postOnly` is for a change that isn't about the post's link: the link's reason and evidence would contradict it. */
+const postFields = (p: PostLine, postOnly = false): [string, string][] => [
   ['Post', `${p.network} · ${p.channelName}, scheduled ${p.dueAtLocal}`],
   ['Text', p.excerpt],
-  ['Link', p.link],
-  ['Why', p.reason],
-  ['Evidence', p.evidenceLine],
+  ...(postOnly
+    ? []
+    : ([
+        ['Link', p.link],
+        ['Why', p.reason],
+        ['Evidence', p.evidenceLine],
+      ] as [string, string][])),
 ];
 
-const LINK = 'color:#1e40af';
+const LINK = 'color:#284b63';
+const BUTTON = 'display:inline-block;padding:12px 20px;background:#284b63;color:#ffffff;border-radius:6px;font-weight:600;text-decoration:none';
+const PANEL = 'margin:1rem 0;padding:0.75rem 1rem;background:#fbfcfa;border-radius:6px;';
 const FOOTER = 'Lastcall · Built on the Buffer API';
 
-function PostBlock({ post }: { post: PostLine }) {
+/** The app's ticket colours: yellow needs the user, teal is out of the queue, slate is back in it. */
+const TONE: Record<EmailEvent, string> = {
+  stale: '#ffd23f',
+  cant_restore: '#ffd23f',
+  reconnect: '#ffd23f',
+  media: '#ffd23f',
+  heads_up: '#ffd23f',
+  held: '#3c6e71',
+  restored: '#284b63',
+};
+
+function Ticket({ event }: { event: EmailEvent }) {
+  return <span style={`display:inline-block;width:14px;height:14px;margin-right:8px;border-radius:3px;background:${TONE[event]}`} />;
+}
+
+function PostBlock({ post, postOnly }: { post: PostLine; postOnly?: boolean | undefined }) {
   return (
-    <dl>
-      {postFields(post).map(([label, value]) => (
+    <dl style={PANEL}>
+      {postFields(post, postOnly).map(([label, value]) => (
         <>
-          <dt style="font-weight:600">{label}</dt>
+          <dt style="font-weight:600;font-size:0.875rem;color:#44585f">{label}</dt>
           <dd style="margin:0 0 0.5rem 0">{label === 'Link' ? <a href={value} style={LINK}>{value}</a> : value}</dd>
         </>
       ))}
@@ -126,11 +149,11 @@ function Body({ c, post }: { c: Content; post?: PostLine | undefined }) {
       {c.lead.map((line) => (
         <p>{line}</p>
       ))}
-      {post && <PostBlock post={post} />}
+      {post && <PostBlock post={post} postOnly={c.postOnly} />}
       {c.list?.map((p) => <PostBlock post={p} />)}
       {c.actions.map((a) => (
         <p>
-          <a href={a.url} style={LINK}>
+          <a href={a.url} style={BUTTON}>
             {a.label}
           </a>
         </p>
@@ -139,15 +162,27 @@ function Body({ c, post }: { c: Content; post?: PostLine | undefined }) {
   );
 }
 
-function Page({ title, children }: { title: string; children: Child }) {
+function Page({ title, event, children }: { title: string; event?: EmailEvent; children: Child }) {
   return (
     <>
       {raw('<!doctype html>')}
       <html lang="en">
-        <body style="font:16px/1.5 system-ui,sans-serif;color:#222;background:#fff;max-width:36rem;margin:0 auto;padding:1rem">
-          <h1 style="font-size:1.25rem">{title}</h1>
-          {children}
-          <p style="color:#555;font-size:0.875rem">{FOOTER}</p>
+        <head>
+          <meta charset="utf-8" />
+          <title>{title}</title>
+        </head>
+        <body style="margin:0;font:16px/1.5 system-ui,sans-serif;color:#14262e;background:#e4ecea">
+          <div role="banner" style="padding:10px 16px;background:#284b63;color:#ffffff;font-weight:800;font-size:1.125rem">
+            Lastcall
+          </div>
+          <div role="main" style="max-width:36rem;margin:0 auto;padding:1rem">
+            <h1 style="font-size:1.375rem;line-height:1.25;margin:0.5rem 0 1rem">
+              {event && <Ticket event={event} />}
+              {title}
+            </h1>
+            {children}
+            <p style="color:#44585f;font-size:0.875rem">{FOOTER}</p>
+          </div>
         </body>
       </html>
     </>
@@ -155,7 +190,7 @@ function Page({ title, children }: { title: string; children: Child }) {
 }
 
 function textBody(c: Content, post: PostLine | undefined): string[] {
-  const block = (p: PostLine) => postFields(p).map(([label, value]) => `${label}: ${value}`).join('\n');
+  const block = (p: PostLine) => postFields(p, c.postOnly).map(([label, value]) => `${label}: ${value}`).join('\n');
   return [
     ...c.lead,
     ...(post ? ['', block(post)] : []),
@@ -171,7 +206,7 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
   c.subject = c.subject.replace(/[\r\n]+/g, ' ');
   const post = event === 'reconnect' ? undefined : data.post;
   const html = (
-    <Page title={c.subject}>
+    <Page title={c.subject} event={event}>
       <Body c={c} post={post} />
     </Page>
   );
@@ -181,12 +216,15 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
 /** FR-G3: every queued change in one email, each as its own email would read. */
 export function renderDigest(items: { event: EmailEvent; data: EmailData }[], appBaseUrl: string): { subject: string; html: string; text: string } {
   const subject = `Lastcall digest: ${items.length} ${items.length === 1 ? 'change' : 'changes'}`;
-  const sections = items.map(({ event, data }) => ({ c: content(event, data, appBaseUrl), post: data.post }));
+  const sections = items.map(({ event, data }) => ({ event, c: content(event, data, appBaseUrl), post: data.post }));
   const html = (
     <Page title={subject}>
-      {sections.map(({ c, post }) => (
+      {sections.map(({ event, c, post }) => (
         <>
-          <h2 style="font-size:1.125rem">{c.subject}</h2>
+          <h2 style="font-size:1.125rem;margin-top:1.75rem">
+            <Ticket event={event} />
+            {c.subject}
+          </h2>
           <Body c={c} post={post} />
         </>
       ))}

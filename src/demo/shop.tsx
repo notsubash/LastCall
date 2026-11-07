@@ -13,10 +13,21 @@ const FLAKY_DELAY_MS = 11_000;
 const PRICE = '25.00';
 const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock');
 
-const STYLE = `body { font: 16px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #1d3b4a; background: #f4f8f9; }
-.banner { background: #fff3c4; padding: 0.5rem 1rem; }
-.toggle { border-top: 1px solid #c9d8de; margin-top: 2rem; padding-top: 1rem; }
-.toggle form { display: inline; margin-right: 0.5rem; }`;
+// The shop's own look, so it reads as a separate site from Lastcall.
+const STYLE = `*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.5 Georgia, "Times New Roman", serif; color: #1b2a41; background: #fff; overflow-wrap: anywhere; }
+.banner { margin: 0; padding: 0.5rem 1rem; font: 0.875rem/1.4 system-ui, sans-serif; text-align: center; background: #1b2a41; color: #fff; }
+h1 { margin: 0; padding: 1.5rem 1rem; text-align: center; font-size: 1.75rem; font-weight: 400; letter-spacing: 0.08em; border-bottom: 1px solid #d9dee6; }
+main { max-width: 36rem; margin: 0 auto; padding: 1rem 1rem 3rem; }
+h2 { margin: 1.5rem 0 0.25rem; font-size: 2.25rem; line-height: 1.15; font-weight: 400; }
+ul { padding-left: 1.25rem; }
+li a { display: inline-flex; align-items: center; min-height: 44px; }
+.toggle { margin-top: 2.5rem; padding: 1rem; font: 1rem/1.5 system-ui, sans-serif; background: #f2f4f7; border-radius: 6px; }
+.toggle p { margin: 0 0 0.5rem; }
+.toggle form { display: inline-block; margin: 0.25rem 0.5rem 0 0; }
+button { min-height: 44px; padding: 0.5rem 1rem; font: 600 1rem/1.2 system-ui, sans-serif; color: #fff; background: #b4432b; border: 0; border-radius: 6px; cursor: pointer; }
+button:hover { background: #93351f; }
+:focus-visible { outline: 3px solid #1b2a41; outline-offset: 2px; }`;
 
 /** A full HTML page with the demo banner and, when given, one JSON-LD block. */
 function render(title: string, jsonLd: object | null, body: Child): string {
@@ -31,9 +42,11 @@ function render(title: string, jsonLd: object | null, body: Child): string {
         {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />}
       </head>
       <body>
-        <p class="banner">This is a demo shop for Lastcall. It isn't a real store, and nothing here is for sale.</p>
-        <h1>{BRAND}</h1>
-        {body}
+        <header>
+          <p class="banner">This is a demo shop for Lastcall. It isn't a real store, and nothing here is for sale.</p>
+          <h1>{BRAND}</h1>
+        </header>
+        <main>{body}</main>
       </body>
     </html>
   );
@@ -254,7 +267,7 @@ export function createShopApp(deps: {
   });
 
   shop.get('/flaky', async (c) => {
-    if (random() < 0.5) return c.text('Service unavailable. Try again later.', 503);
+    if (random() < 0.5) return c.html(render('Unavailable', null, <p>Service unavailable. Try again later.</p>), 503);
     await new Promise((resolve) => setTimeout(resolve, FLAKY_DELAY_MS));
     return c.html(render('Flaky page', null, <p>This page answers slowly or not at all.</p>));
   });

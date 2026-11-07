@@ -11,7 +11,7 @@ export const STYLE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/so
 *, *::before, *::after { box-sizing: border-box; }
 html { scrollbar-color: var(--gap) var(--ground); }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 400 1.0625rem/1.5 var(--body); color: var(--ink);
-  background: var(--ground); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+  background: var(--ground); overflow-wrap: anywhere; }
 ::selection { background: var(--rail); color: #fff; }
 a { color: var(--rail); text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
 a:hover { color: var(--rail-2); text-decoration-thickness: 2px; }
@@ -22,6 +22,8 @@ h3 { margin: 1.75rem 0 0.5rem; font-size: 1.3125rem; line-height: 1.2; font-weig
 p { margin: 0.5rem 0; max-width: 68ch; }
 code { font: 0.875em var(--mono); }
 ul { padding-left: 1.25rem; }
+.skip { position: absolute; left: 1rem; top: -4rem; z-index: 1; padding: 0.5rem 1rem; background: var(--stock); color: var(--rail); border-radius: var(--r); }
+.skip:focus { top: 0.5rem; }
 .rail { background: var(--rail); color: #fff; }
 .rail-in { max-width: 46rem; margin: 0 auto; padding: 0.375rem 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0 1.5rem; }
 .rail h1 { margin: 0; font: 800 1.5rem/1 var(--cond); letter-spacing: -0.01em; }
@@ -49,7 +51,7 @@ button:disabled { background: var(--pale); border-color: var(--pale); color: var
 form { margin: 0.75rem 0 0; }
 fieldset { margin: 1.25rem 0; padding: 0; border: 0; min-width: 0; }
 legend { padding: 0; margin-bottom: 0.5rem; font-size: 1.3125rem; font-weight: 700; }
-input[type="radio"], input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0.15rem 0 0; accent-color: var(--rail); flex: none; }
+input[type="radio"], input[type="checkbox"] { width: 1.5rem; height: 1.5rem; margin: 0; accent-color: var(--rail); flex: none; }
 select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; color: var(--ink); background: var(--stock); border: 1px solid var(--gap); border-radius: var(--r); }
 .choice { display: flex; gap: 0.625rem; padding: 0.75rem; margin: 0 0 0.375rem; background: var(--stock); border: 2px solid transparent; border-radius: var(--r); cursor: pointer; max-width: none; }
 .choice:has(input:checked) { border-color: var(--rail); }
@@ -64,9 +66,11 @@ select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; co
 .message svg { display: block; width: 4.5rem; height: 4.5rem; margin-left: -0.75rem; }
 .isolate { margin-top: 3rem; }
 .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+table, .times, .log span, .evidence, .ticket { font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; margin: 0.75rem 0; background: var(--stock); border-radius: var(--r); }
 th { text-align: left; font-size: 1.0625rem; font-weight: 700; padding: 0.5rem 0.75rem; border-bottom: 2px solid var(--rail); }
 td { padding: 0.5rem 0.75rem; vertical-align: top; border-bottom: 1px solid var(--pale); }
+th, td:not(:first-child) { overflow-wrap: break-word; }
 tr:last-child td { border-bottom: 0; }
 progress { display: block; width: 100%; height: 0.75rem; margin: 0.5rem 0; accent-color: var(--lift); }
 .panel { padding: 0.875rem 1rem; margin: 0.75rem 0; background: var(--stock); border-radius: var(--r); }
@@ -125,6 +129,7 @@ summary:hover { color: var(--ink); }
 /* The evidence receipt. */
 .link-evidence { margin: 0.5rem 0; padding: 0.625rem 0.75rem; background: var(--ground); border-radius: var(--r); font-size: 0.9375rem; }
 .post-pale .link-evidence, .post-hollow .link-evidence, .post-fresh .link-evidence { background: var(--stock); }
+.post-stale .link-evidence, .post-held .link-evidence { padding: 0.5rem 0 0; background: none; border-radius: 0; border-top: 1px dashed var(--gap); }
 .link-evidence p { margin: 0.125rem 0; }
 .evidence { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: 0.125rem 0.75rem; margin: 0.625rem 0 0; padding-top: 0.5rem; border-top: 1px dashed var(--gap); }
 .evidence dt { color: var(--ink-2); }
@@ -138,6 +143,7 @@ summary:hover { color: var(--ink); }
 @media (max-width: 40rem) {
   h2 { font-size: 1.75rem; }
   .log li { grid-template-columns: minmax(0, 1fr); }
+  th, td { padding-inline: 0.5rem; }
   .stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .stack, .stack tbody, .stack tr, .stack td { display: block; width: 100%; }
   .stack tr { padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--pale); }
