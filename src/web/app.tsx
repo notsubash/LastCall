@@ -231,14 +231,15 @@ export function createApp(deps: AppDeps): Hono {
     }
   };
 
-  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
-  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
+  /** Runs a hold or restore and redirects with its notice to the post it acted on; an unknown post or hold is a 404. */
+  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>, postId: (userId: number) => string | undefined) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     const notice = await bufferAction(c, () => run(session.user.id));
     if (notice instanceof Response) return notice;
     if (notice === 'not_found') return c.notFound();
-    return c.redirect(`/?notice=${notice}`, 303);
+    const post = postId(session.user.id);
+    return c.redirect(`/?notice=${notice}${post ? `#live-post-${post}` : ''}`, 303);
   };
 
   app.post('/posts/:id/hold', (c) =>
@@ -247,7 +248,7 @@ export function createApp(deps: AppDeps): Hono {
       if (outcome!.kind === 'held') return 'held';
       if (outcome!.kind !== 'skipped') return 'failed';
       return outcome!.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome!.why];
-    }),
+    }, () => c.req.param('id')),
   );
 
   app.post('/holds/:id{[0-9]+}/restore', (c) =>
@@ -256,7 +257,7 @@ export function createApp(deps: AppDeps): Hono {
       if (outcome!.kind === 'failed') return outcome!.message === NOT_HELD ? 'not_held' : 'failed';
       if (outcome!.kind === 'restored') return outcome!.slot ? 'restored_slot' : 'restored';
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
-    }),
+    }, (userId) => getHold(deps.db, userId, Number(c.req.param('id')))?.postId),
   );
 
   /** The try page for this user, with an optional error line. */
@@ -425,7 +426,7 @@ export function createApp(deps: AppDeps): Hono {
       const form = await c.req.parseBody();
       const key = typeof form.matchKey === 'string' ? form.matchKey : '';
       return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
-    }),
+    }, () => c.req.param('id')),
   );
 
   /** The user's held posts, for the delete pages. */

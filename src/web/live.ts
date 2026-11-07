@@ -13,11 +13,19 @@ export const LIVE_SCRIPT = `(() => {
     old.replaceWith(el);
     if (focused) el.querySelector('summary, button, a')?.focus();
   };
+  // A change moves rather than jumps: the page glides between the old and new layout where the browser can.
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  const glide = (change) => (document.startViewTransition && !still.matches ? document.startViewTransition(change) : change());
   const swap = (next) => {
     const fresh = parts(next).map((el) => [el, el.outerHTML]);
     const sameParts = fresh.map(([el]) => el.id).join() === [...seen.keys()].join();
-    if (sameParts) for (const [el, html] of fresh) if (seen.get(el.id) !== html) replace(document.getElementById(el.id), el);
-    if (!sameParts) document.querySelector('main').replaceWith(next.querySelector('main'));
+    const changed = fresh.filter(([el, html]) => seen.get(el.id) !== html);
+    if (sameParts && changed.length > 0) glide(() => changed.forEach(([el]) => replace(document.getElementById(el.id), el)));
+    if (!sameParts) {
+      const main = next.querySelector('main');
+      if (document.getElementById('live-loading')) main.classList.add('arrive');
+      document.querySelector('main').replaceWith(main);
+    }
     seen = new Map(fresh.map(([el, html]) => [el.id, html]));
   };
   const tick = async () => {

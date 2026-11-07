@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
 import { activityDays, curly } from './pages';
-import { badgeFor, excerptParts, groupByDay, queueHeadline, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
+import { badgeFor, dayLabel, dueIn, excerptParts, groupByDay, queueHeadline, rulerMarks, scanSentence, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -44,6 +44,78 @@ describe('groupByDay', () => {
     const ny = row({ postId: 'ny', timezone: 'America/New_York', dueAt: '2026-11-02T03:30:00.000Z' });
 
     expect(groupByDay([london, ny]).map((g) => g.day)).toEqual(['2026-11-01', '2026-11-02']);
+  });
+});
+
+describe('dueIn', () => {
+  const now = new Date('2026-11-07T12:00:00Z');
+
+  it.each([
+    ['2026-11-07T12:00:20Z', 'in under a minute'],
+    ['2026-11-07T12:01:00Z', 'in 1 minute'],
+    ['2026-11-07T12:18:00Z', 'in 18 minutes'],
+    ['2026-11-07T13:00:00Z', 'in 1 hour'],
+    ['2026-11-08T05:00:00Z', 'in 17 hours'],
+    ['2026-11-09T11:00:00Z', 'in 47 hours'],
+    ['2026-11-09T12:00:00Z', 'in 2 days'],
+    ['2026-11-30T12:00:00Z', 'in 23 days'],
+    ['2026-11-07T11:00:00Z', 'now'],
+  ])('%s is %s', (dueAt, words) => {
+    expect(dueIn(now, dueAt)).toBe(words);
+  });
+});
+
+describe('rulerMarks', () => {
+  const now = new Date('2026-11-01T00:00:00Z');
+
+  it('places each post by its time across the next 30 days, and keeps anything later at the far end', () => {
+    expect(
+      rulerMarks(
+        [
+          row({ postId: 'a', dueAt: '2026-11-01T00:00:00Z' }),
+          row({ postId: 'b', dueAt: '2026-11-16T00:00:00Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),
+          row({ postId: 'c', dueAt: '2027-05-01T00:00:00Z', hosts: [], linkVerdicts: [] }),
+        ],
+        now,
+      ),
+    ).toEqual([
+      { at: 0, kind: 'fresh' },
+      { at: 50, kind: 'stale' },
+      { at: 100, kind: 'nolink' },
+    ]);
+  });
+
+  it('never places a post before today', () => {
+    expect(rulerMarks([row({ dueAt: '2026-10-30T00:00:00Z' })], now)).toEqual([{ at: 0, kind: 'fresh' }]);
+  });
+});
+
+describe('dayLabel', () => {
+  const noon = new Date('2026-11-07T12:00:00Z');
+  const group = (day: string, label: string) => ({ day, label, rows: [row({ timezone: 'UTC' })] });
+
+  it.each([
+    ['2026-11-07', 'Saturday 7 November', 'Today, Saturday 7 November'],
+    ['2026-11-08', 'Sunday 8 November', 'Tomorrow, Sunday 8 November'],
+    ['2026-11-09', 'Monday 9 November', 'Monday 9 November'],
+  ])('%s reads %s', (day, label, words) => {
+    expect(dayLabel(group(day, label), noon)).toBe(words);
+  });
+});
+
+describe('stakes', () => {
+  const now = new Date('2026-11-02T02:30:00.000Z');
+  const hold = (reason: string) => ({ id: 1, state: 'held', reason, originalDueAt: '2026-11-02T03:30:00.000Z', tagless: false });
+
+  it.each<{ name: string; over: Partial<TimelineRow>; words: string | undefined }>([
+    { name: 'a Stale post says what happens if you do nothing', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, words: "It publishes in 1 hour unless you hold it." },
+    { name: 'a Held post says it is safe', over: { linkVerdicts: ['stale'], hold: hold('sold out') }, words: "It won't publish. Lastcall puts it back when the link is fresh." },
+    { name: 'a frozen post waits for Unfreeze', over: { hold: hold('frozen') }, words: "It won't publish until you unfreeze." },
+    { name: "Can't check never reads as a problem", over: { linkVerdicts: ['cant_check'] }, words: "Lastcall won't act on this post." },
+    { name: 'a Fresh post says nothing', over: {}, words: undefined },
+  ])('$name', ({ over, words }) => {
+    const r = row(over);
+    expect(stakes(r, badgeFor(r), now)).toBe(words);
   });
 });
 
@@ -546,7 +618,7 @@ describe('first-scan summary (P4-04)', () => {
 
     expect(scanSummary(rows)).toEqual({ posts: 18, withLinks: 14, readable: 11, blocked: 3, pending: 0 });
     expect(scanSentence(scanSummary(rows))).toBe(
-      '18 upcoming posts, 14 with links. We can read stock or status on 11. 3 link to sites that block checks.',
+      '18 upcoming posts, 14 with links. Lastcall can read stock or status on 11. 3 link to sites that block checks.',
     );
   });
 
@@ -554,7 +626,7 @@ describe('first-scan summary (P4-04)', () => {
     const summary = scanSummary([post(link(SHOPIFY)), post(link(PAGE))]);
 
     expect(summary).toMatchObject({ readable: 1, pending: 1 });
-    expect(scanSentence(summary)).toBe('2 upcoming posts, 2 with links. We can read stock or status on 1. 1 still being checked.');
+    expect(scanSentence(summary)).toBe('2 upcoming posts, 2 with links. Lastcall can read stock or status on 1. 1 still being checked.');
   });
 
   it('a page with only tier-3 evidence that is not blocked is neither readable nor blocked', () => {
@@ -575,7 +647,7 @@ describe('first-scan summary (P4-04)', () => {
   });
 
   it('singulars, and no block sentence at 0', () => {
-    expect(scanSentence(scanSummary([post(link(SHOPIFY))]))).toBe('1 upcoming post, 1 with a link. We can read stock or status on 1.');
+    expect(scanSentence(scanSummary([post(link(SHOPIFY))]))).toBe('1 upcoming post, 1 with a link. Lastcall can read stock or status on 1.');
     expect(scanSentence(scanSummary([]))).toBe('0 upcoming posts, 0 with links.');
   });
 
@@ -585,6 +657,6 @@ describe('first-scan summary (P4-04)', () => {
         <TimelinePage email="u@example.com" groups={groupByDay([post(link(SHOPIFY))])} summary={{ counts: {} as Record<Badge, number>, lastSyncFailed: false }} csrf="t" />
       ).toString(),
     );
-    expect(html).toContain('1 upcoming post, 1 with a link. We can read stock or status on 1.');
+    expect(html).toContain('1 upcoming post, 1 with a link. Lastcall can read stock or status on 1.');
   });
 });

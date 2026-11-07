@@ -1052,7 +1052,7 @@ describe('timeline, hold and restore', () => {
     const held = await submit('/posts/post_stale/hold', { csrf: csrf() });
 
     expect(held.status).toBe(303);
-    expect(held.headers.get('location')).toBe('/?notice=held');
+    expect(held.headers.get('location')).toMatch(/^\/\?notice=held#live-post-[\w-]+$/);
     expect(mockPost('post_stale').status).toBe('draft');
     const after = await (await home('/?notice=held')).text();
     expect(after).toMatch(/Held\. It(&#39;|'|’)s in your Buffer drafts\./);
@@ -1062,7 +1062,7 @@ describe('timeline, hold and restore', () => {
     const restored = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
     expect(restored.status).toBe(303);
-    expect(restored.headers.get('location')).toBe('/?notice=restored');
+    expect(restored.headers.get('location')).toMatch(/^\/\?notice=restored#live-post-[\w-]+$/);
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
   });
 
@@ -1225,7 +1225,7 @@ describe('timeline, hold and restore', () => {
       const res = await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/?notice=ignored');
+      expect(res.headers.get('location')).toMatch(/^\/\?notice=ignored#live-post-[\w-]+$/);
       const page = await (await home('/?notice=ignored')).text();
       expect(page).toContain('Ignored that link.');
       expect(page).not.toContain('>Stale: sold out<');
@@ -1269,7 +1269,7 @@ describe('timeline, hold and restore', () => {
 
     const res = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
-    expect(res.headers.get('location')).toBe('/?notice=cant_restore');
+    expect(res.headers.get('location')).toMatch(/^\/\?notice=cant_restore#live-post-[\w-]+$/);
     // One re-read (FR-F7), no edit.
     expect(ledger()).toBe(before + 1);
     expect(mockPost('post_stale').status).toBe('draft');
@@ -1314,7 +1314,7 @@ describe('timeline, hold and restore', () => {
 
     const res = await submit('/posts/post_plain/hold', { csrf: csrf() });
 
-    expect(res.headers.get('location')).toBe('/?notice=not_stale');
+    expect(res.headers.get('location')).toMatch(/^\/\?notice=not_stale#live-post-[\w-]+$/);
     expect(await (await home('/?notice=not_stale')).text()).toContain('Only Stale posts can be held.');
     expect(ledger()).toBe(before);
   });
@@ -1324,14 +1324,14 @@ describe('timeline, hold and restore', () => {
     seedStale();
     await submit('/posts/post_stale/hold', { csrf: csrf() });
     const again = await submit('/posts/post_stale/hold', { csrf: csrf() });
-    expect(again.headers.get('location')).toBe('/?notice=already_held');
+    expect(again.headers.get('location')).toMatch(/^\/\?notice=already_held#live-post-[\w-]+$/);
     expect(await (await home('/?notice=already_held')).text()).toContain('This post is already held.');
 
     const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
     await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
     const twice = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
-    expect(twice.headers.get('location')).toBe('/?notice=not_held');
+    expect(twice.headers.get('location')).toMatch(/^\/\?notice=not_held#live-post-[\w-]+$/);
     expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|'|’)t held any more\./);
   });
 

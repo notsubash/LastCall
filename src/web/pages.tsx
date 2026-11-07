@@ -24,7 +24,9 @@ function Mark() {
       <rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a" />
       <rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a" />
       <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#6d7378" stroke-width="3" stroke-dasharray="5 4" />
-      <rect x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" transform="rotate(12 68 22)" />
+      <g transform="rotate(12 68 22)">
+        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" />
+      </g>
     </svg>
   );
 }
@@ -32,6 +34,28 @@ function Mark() {
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#15181a"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" transform="rotate(12 68 22)"/></svg>',
 )}`;
+
+/** The marks a proofreader makes, drawn by hand. Rare moments only: everyday rows stay ruled and exact. */
+const PENCIL = {
+  tick: { box: '0 0 24 24', d: 'M4 13.5c2 1.4 3.9 3.8 5.4 6.3C12 13 16 7.6 21 3.6' },
+  caret: { box: '0 0 40 24', d: 'M3 21.5C8 17 15 9 20.4 3c4.4 6 10.6 13.5 16.6 18.4' },
+  ring: { box: '0 0 240 72', d: 'M196 11C140 1 52 3 18 20-6 33 10 62 84 67c62 4 150-5 152-33 1-20-58-29-124-27' },
+} as const;
+
+export function Pencil({ mark }: { mark: keyof typeof PENCIL }) {
+  const { box, d } = PENCIL[mark];
+  return (
+    <svg class={`pencil pencil-${mark}`} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
+      <path d={d} pathLength="1" />
+    </svg>
+  );
+}
+
+/**
+ * On a form that waits for Buffer: shows the press at once, and that it is still going. The one script outside live
+ * pages, because a second press would spend the shared budget. Without it the form still works.
+ */
+export const BUSY = { onsubmit: 'this.dataset.busy = 1' };
 
 /** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
 export const curly = (text: string): string => text.replaceAll("'", '’');
@@ -221,22 +245,24 @@ export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: H
   );
 }
 
-/** The proof as it looks in use. Every line is an example, and the page says so. */
+/** The proof as it looks in use. Every line is an example, and the page says so. It marks itself up once, in under five seconds. */
 const SHOP = 'lastcall-shop.subash-pandey.com';
-const EXAMPLE: { time: string; state: string; verdict: string; text: string; link: string; channel: string }[] = [
-  { time: '09:00', state: 'post-fresh', verdict: 'Fresh', text: 'New this week: the Harbour Tee, in every size. ', link: `${SHOP}/products/harbour-tee`, channel: 'tidewatertees.bsky.social on Bluesky' },
-  { time: '12:30', state: 'post-stale', verdict: 'Stale: sold out', text: 'Last few Tidewater Caps. Get yours before the weekend. ', link: `${SHOP}/products/tidewater-cap`, channel: 'tidewatertees.bsky.social on Bluesky' },
-  { time: '17:45', state: 'post-held', verdict: 'Held: job closed', text: "We're hiring a barista. Come and work by the water. ", link: `${SHOP}/jobs/barista`, channel: 'tidewater@mastodon.social on Mastodon' },
-];
 
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">
-      <h1 class="promise">Everything in your queue is still true when it publishes.</h1>
+      <h1 class="promise">
+        Everything in your queue is{' '}
+        <span class="hero-ring">
+          still true
+          <Pencil mark="ring" />
+        </span>{' '}
+        when it publishes.
+      </h1>
       <div class="pitch">
         <p>
-          Lastcall watches the links in your scheduled Buffer posts. When what a post points at stops being true, it tells you or holds the post, then puts it back
-          at its original time when the link is fresh again.
+          Lastcall reads the links in your scheduled Buffer posts. When a product sells out, a job closes or an event is cancelled, it tells you or holds the post,
+          then puts it back at its original time when the link is fresh again.
         </p>
         <p>
           <a class="button primary" href="/auth/login">
@@ -244,26 +270,78 @@ export function SignedOutPage() {
           </a>
         </p>
       </div>
-      <section class="example wide ruled" aria-label="Example">
+      <ul class="vows">
+        <li>
+          <strong>Never publishes.</strong> Buffer does that, on your schedule.
+        </li>
+        <li>
+          <strong>Never changes your words.</strong> A hold moves a post to your drafts with a tag, and back.
+        </li>
+        <li>
+          <strong>Never acts on a guess.</strong> If Lastcall can’t read a page, it says Can’t check and leaves the post alone.
+        </li>
+        <li>Last accuracy run: 147 real links, no false Stale verdicts.</li>
+      </ul>
+      <section class="example story wide ruled" aria-label="Example">
         <h2>An example queue</h2>
         <ul class="posts">
-          {EXAMPLE.map((e) => (
-            <li class={`post ${e.state}`}>
-              <p class="time">{e.time}</p>
-              <div class="copy">
-                <p class="excerpt">
-                  {e.text}
-                  <span class={e.state === 'post-fresh' ? '' : 'mark'}>{e.link}</span>
-                  {e.state === 'post-stale' && <span class="leader" aria-hidden="true" />}
-                </p>
-                <p class="byline">{e.channel}</p>
-              </div>
-              <div class="note">
-                <p class="verdict">{e.verdict}</p>
-              </div>
-            </li>
-          ))}
+          <li class="post post-fresh">
+            <p class="time">09:00</p>
+            <div class="copy">
+              <p class="excerpt">New this week: the Harbour Tee, in every size. {SHOP}/products/harbour-tee</p>
+              <p class="byline">tidewatertees.bsky.social on Bluesky</p>
+            </div>
+            <div class="note">
+              <p class="verdict">Fresh</p>
+            </div>
+          </li>
+          <li class="post post-stale s-stale">
+            <p class="time">12:30</p>
+            <div class="copy">
+              <p class="excerpt">
+                Last few Tidewater Caps. Get yours before the weekend. <span class="mark">{SHOP}/products/tidewater-cap</span>
+                <span class="leader" aria-hidden="true" />
+              </p>
+              <p class="byline">tidewatertees.bsky.social on Bluesky</p>
+            </div>
+            <div class="note">
+              <p class="verdict v-stack">
+                <span class="v-was" aria-hidden="true">
+                  Fresh
+                </span>
+                <span class="v-now">Stale: sold out</span>
+              </p>
+              <p class="stakes">It publishes in 5 hours unless you hold it.</p>
+            </div>
+          </li>
+          <li class="post post-held s-held">
+            <p class="time">17:45</p>
+            <div class="copy">
+              <p class="excerpt">
+                We’re hiring a barista. Come and work by the water. <span class="mark">{SHOP}/jobs/barista</span>
+              </p>
+              <p class="byline">tidewater@mastodon.social on Mastodon</p>
+            </div>
+            <div class="note">
+              <p class="verdict v-stack">
+                <span class="v-was" aria-hidden="true">
+                  Fresh
+                </span>
+                <span class="v-now">Held: job closed</span>
+              </p>
+              <p class="stakes">It won’t publish. Lastcall puts it back when the job reopens.</p>
+            </div>
+          </li>
         </ul>
+        <figure class="mail" aria-label="The email Lastcall sends">
+          <p class="mail-from">
+            <span>Lastcall</span>
+            <span>12:31</span>
+          </p>
+          <p class="mail-subject">Stale: sold out · tidewatertees.bsky.social</p>
+          <p>A link in this scheduled post is no longer true. Lastcall changed nothing in Buffer.</p>
+          <span class="mail-button">Hold this post</span>
+        </figure>
       </section>
     </Layout>
   );

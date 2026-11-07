@@ -2,7 +2,7 @@ import { FEED_CHECKERS, route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
-import { curly, Layout, utcTime } from './pages';
+import { BUSY, curly, Layout, Pencil, utcTime } from './pages';
 import { serviceName } from './service';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
@@ -91,6 +91,50 @@ function badgeText(row: TimelineRow, badge: Badge): string {
     return `Held: ${row.hold.reason}, was ${was}`;
   }
   return badge;
+}
+
+const MINUTE_MS = 60_000;
+const HOUR_MS = 60 * MINUTE_MS;
+const DAY_MS = 24 * HOUR_MS;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** How soon a post publishes, in words. */
+export function dueIn(now: Date, dueAt: string): string {
+  const ms = Date.parse(dueAt) - now.getTime();
+  if (ms <= 0) return 'now';
+  if (ms < MINUTE_MS) return 'in under a minute';
+  if (ms < HOUR_MS) return `in ${plural(Math.floor(ms / MINUTE_MS), 'minute')}`;
+  if (ms < 2 * DAY_MS) return `in ${plural(Math.floor(ms / HOUR_MS), 'hour')}`;
+  return `in ${plural(Math.floor(ms / DAY_MS), 'day')}`;
+}
+
+/** What happens to this post if nobody touches it. Fresh posts say nothing: only trouble earns a line. */
+export function stakes(row: TimelineRow, badge: Badge, now: Date): string | undefined {
+  if (badge === 'Stale') return `It publishes ${dueIn(now, row.dueAt)} unless you hold it.`;
+  if (badge === 'Held') return row.hold?.reason === 'frozen' ? "It won't publish until you unfreeze." : "It won't publish. Lastcall puts it back when the link is fresh.";
+  return badge === "Can't check" ? "Lastcall won't act on this post." : undefined;
+}
+
+/** The next 30 days, the span the queue covers. */
+const RULER_DAYS = 30;
+
+export type RulerMark = { at: number; kind: 'fresh' | 'stale' | 'held' | 'query' | 'nolink' };
+const MARK_KIND: Record<Badge, RulerMark['kind']> = { Fresh: 'fresh', Stale: 'stale', Held: 'held', "Can't check": 'query', Checking: 'query', 'Not checked yet': 'query', 'No link': 'nolink' };
+
+/** Each post's place on the ruler, as a percentage of the next 30 days. Anything later sits at the far end. */
+export function rulerMarks(rows: TimelineRow[], now: Date): RulerMark[] {
+  return rows.map((row) => {
+    const at = ((Date.parse(row.dueAt) - now.getTime()) / (RULER_DAYS * DAY_MS)) * 100;
+    return { at: Math.round(Math.min(100, Math.max(0, at)) * 10) / 10, kind: MARK_KIND[badgeFor(row)] };
+  });
+}
+
+/** A day heading, with "Today" or "Tomorrow" in the row's own time zone. */
+export function dayLabel(group: DayGroup, now: Date): string {
+  const zone = group.rows[0]?.timezone ?? 'UTC';
+  const on = (at: Date) => formatter(zone, YMD, 'en-CA').format(at);
+  if (group.day === on(now)) return `Today, ${group.label}`;
+  return group.day === on(new Date(now.getTime() + DAY_MS)) ? `Tomorrow, ${group.label}` : group.label;
 }
 
 /** Excerpts are stored as the first 80 characters, so a longer post stops mid-word or mid-link. */
@@ -216,9 +260,12 @@ const MOVE_MS = 3000;
 /** `post-out` draws a hold's bracket and `post-back` settles a restored post, on the render right after the change. */
 function moveClass(row: TimelineRow, now: Date): string {
   const at = row.hold?.updatedAt;
-  if (at === undefined || now.getTime() - Date.parse(at) >= MOVE_MS) return '';
-  if (row.hold?.state === 'held') return ' post-out';
-  return row.hold?.state === 'restored' ? ' post-back' : '';
+  if (at !== undefined && now.getTime() - Date.parse(at) < MOVE_MS) {
+    if (row.hold?.state === 'held') return ' post-out';
+    if (row.hold?.state === 'restored') return ' post-back';
+  }
+  const justMarked = row.links?.some((l) => l.verdict?.verdict === 'stale' && now.getTime() - l.verdict.decidedAt.getTime() < MOVE_MS);
+  return justMarked ? ' post-new' : '';
 }
 
 function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date }) {
@@ -228,8 +275,11 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
   const parts = excerptParts(row.excerpt, row.hosts, staleUrls);
   const shown = parts.map((p) => p.text).join('');
   const offPage = row.hosts.filter((host) => !shown.includes(host));
+  const move = moveClass(row, now);
+  const next = stakes(row, badge, now);
+  const shopLink = row.sample ? row.links?.[0]?.displayUrl : undefined;
   return (
-    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${moveClass(row, now)}`}>
+    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${move}`} style={`--vt: post-${row.postId.replace(/[^\w-]/g, '-')}`}>
       <p class="time">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</p>
       <div class="copy">
         <Excerpt parts={parts} />
@@ -243,8 +293,19 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
         </p>
       </div>
       <div class="note">
-        <p class="verdict">{curly(badgeText(row, badge))}</p>
+        <p class="verdict">
+          {curly(badgeText(row, badge))}
+          {move === ' post-back' && <Pencil mark="tick" />}
+        </p>
+        {next && <p class="stakes">{curly(next)}</p>}
         {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} csrf={csrf} />}
+        {shopLink && badge !== 'Held' && (
+          <p class="problem">
+            <a href={shopLink} target="_blank" rel="noopener">
+              Open in the demo shop
+            </a>
+          </p>
+        )}
         {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
         {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
           <p class="problem">Every link on this post is ignored, so Lastcall can’t tell when to restore it. Use Restore now.</p>
@@ -256,7 +317,7 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
           </p>
         )}
         {badge === 'Stale' && (
-          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`}>
+          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`} {...BUSY}>
             <input type="hidden" name="csrf" value={csrf} />
             <button type="submit" class="primary">
               Hold
@@ -264,7 +325,7 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
           </form>
         )}
         {badge === 'Held' && (
-          <form method="post" action={`/holds/${row.hold!.id}/restore`}>
+          <form method="post" action={`/holds/${row.hold!.id}/restore`} {...BUSY}>
             <input type="hidden" name="csrf" value={csrf} />
             <button type="submit" class="primary">
               Restore now
@@ -331,8 +392,8 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
 
 export function scanSentence(s: ScanSummary): string {
   const parts = [`${s.posts} upcoming ${s.posts === 1 ? 'post' : 'posts'}, ${s.withLinks} with ${s.withLinks === 1 ? 'a link' : 'links'}.`];
-  if (s.withLinks > 0) parts.push(`We can read stock or status on ${s.readable}.`);
-  if (s.blocked > 0) parts.push(`${s.blocked} link to sites that block checks.`);
+  if (s.withLinks > 0) parts.push(`Lastcall can read stock or status on ${s.readable}.`);
+  if (s.blocked > 0) parts.push(s.blocked === 1 ? '1 links to a site that blocks checks.' : `${s.blocked} link to sites that block checks.`);
   if (s.pending > 0) parts.push(`${s.pending} still being checked.`);
   return parts.join(' ');
 }
@@ -355,8 +416,8 @@ export function demoShopDown(rows: TimelineRow[], shopHost: string): boolean {
 function Skeleton() {
   return (
     <ul id="live-loading" class="posts" aria-busy="true" aria-label="Loading your queue">
-      {[0, 1, 2].map(() => (
-        <li class="skeleton" />
+      {[0, 1, 2].map((i) => (
+        <li class="skeleton" style={`--i: ${i}`} />
       ))}
     </ul>
   );
@@ -384,7 +445,7 @@ export function TimelinePage(props: {
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
-  const needs = groups.flatMap((g) => g.rows.filter((r) => badgeFor(r) === 'Stale').map((row) => ({ row, day: g.label })));
+  const needs = groups.flatMap((g) => g.rows.filter((r) => badgeFor(r) === 'Stale').map((row) => ({ row })));
   const empty = 'Your queue has no upcoming posts';
   const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');
   return (
@@ -414,14 +475,25 @@ export function TimelinePage(props: {
           </h1>
           {needs.length > 0 && (
             <ul class="needs">
-              {needs.map(({ row, day }) => (
+              {needs.map(({ row }) => (
                 <li>
                   <a href={`#live-post-${row.postId}`}>
-                    {day}, {formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}: {row.staleReason ?? 'stale'}
+                    <span class="needs-when">{dueIn(now, row.dueAt)}</span>
+                    <span class="needs-what">{row.staleReason ?? 'stale'}</span>
+                    <span class="needs-post">{row.excerpt}</span>
                   </a>
                 </li>
               ))}
             </ul>
+          )}
+          {rows.length > 0 && (
+            <div class="ruler" aria-hidden="true">
+              {rulerMarks(rows, now).map((mark) => (
+                <i class={`on-${mark.kind}`} style={`left: ${mark.at}%`} />
+              ))}
+              <span>Today</span>
+              <span>30 days</span>
+            </div>
           )}
           {rows.length > 0 && (
             <p class="scan">
@@ -434,6 +506,7 @@ export function TimelinePage(props: {
               <a class="button primary" href="/try">
                 Try it with a sample post
               </a>
+              <Pencil mark="caret" />
             </div>
           )}
         </div>
@@ -461,7 +534,7 @@ export function TimelinePage(props: {
       ) : (
         groups.map((group) => (
           <section class="day wide ruled">
-            <h2>{group.label}</h2>
+            <h2>{dayLabel(group, now)}</h2>
             <ul class="posts">
               {group.rows.map((row) => (
                 <PostRow row={row} csrf={csrf} now={now} />

@@ -175,7 +175,7 @@ details[open] summary::after { transform: translateY(-2px) rotate(45deg); }
 .evidence dd.raw { font: 0.8125rem/1.45 var(--mono); }
 
 /* The signed-out page: the promise, then a proof to read. */
-.promise { grid-column: 2 / -1; max-width: 15em; font-size: clamp(2.5rem, 6.4vw, 5rem); line-height: 1.03; letter-spacing: -0.022em; }
+.promise { grid-column: 2 / -1; max-width: 14em; font-size: clamp(2.5rem, 6.4vw, 5rem); line-height: 1.03; letter-spacing: -0.022em; }
 .pitch { margin-top: 1.5rem; }
 .example { margin-top: 3.5rem; }
 .example h2 { font-size: 1.0625rem; font-weight: 600; line-height: 1.5; padding-bottom: 0.5rem; margin: 0; border-bottom: 1px solid var(--ink); }
@@ -186,6 +186,148 @@ details[open] summary::after { transform: translateY(-2px) rotate(45deg); }
 .log .time { padding: 0.5rem 0; }
 .log .entry { padding: 0.5rem 0; line-height: 1.625rem; }
 .log .repeats { margin-left: 0.5rem; color: var(--ink-3); font-size: 0.875rem; }
+
+/* Motion. Frequent things (navigation, hover, opening evidence) answer at once. Rare things get a moment: a link going
+   Stale, a hold, a restore, the first scan. Each plays once, on the render right after the change, and never under
+   reduced motion. Two curves: --travel for things moving between places, --arrive for things arriving. */
+:root { --travel: cubic-bezier(0.45, 0, 0.1, 1); --arrive: cubic-bezier(0.25, 0.8, 0.25, 1); }
+@view-transition { navigation: auto; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-group(nav-mark) { animation-duration: 260ms; animation-timing-function: var(--travel); }
+.masthead nav a { position: relative; }
+.masthead nav a[aria-current="page"] { box-shadow: none; }
+.masthead nav a[aria-current="page"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink); view-transition-name: nav-mark; }
+
+/* The mark's lifted square: it lifts when you point at it, and once more when a post is held. */
+.brand .lift { transform-box: fill-box; transform-origin: 30% 80%; transition: transform 320ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+.brand:hover .lift { transform: translate(1px, -2px) rotate(8deg); }
+body:has(.post-out) .brand .lift { animation: lift 900ms cubic-bezier(0.3, 1.4, 0.5, 1) 200ms both; }
+@keyframes lift { 40% { transform: translate(2px, -5px) rotate(14deg); } }
+
+/* Press feedback on a button that waits for Buffer: a pencil line runs under its words until the next page. */
+button { position: relative; }
+form[data-busy] button { cursor: progress; }
+form[data-busy] button::after { content: ""; position: absolute; left: 0.75rem; right: 0.75rem; bottom: 0.5rem; height: 1px; background: currentcolor; transform-origin: left; animation: busy 900ms var(--travel) 6 both; }
+@keyframes busy { 0% { transform: scaleX(0); } 60% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+
+/* Boxes and dots, drawn rather than swapped. */
+input[type="checkbox"], input[type="radio"] { appearance: none; display: grid; place-items: center; border: 1px solid var(--edge); background: var(--raised); transition: border-color 120ms ease, background-color 120ms ease; }
+input[type="checkbox"] { border-radius: 2px; }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]::after { content: ""; width: 0.75rem; height: 0.4rem; border: solid var(--paper); border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg) scale(0); transition: transform 160ms var(--arrive); }
+input[type="radio"]::after { content: ""; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--ink); transform: scale(0); transition: transform 160ms var(--arrive); }
+input[type="checkbox"]:checked { background: var(--ink); border-color: var(--ink); }
+input[type="checkbox"]:checked::after { transform: translateY(-1px) rotate(-45deg) scale(1); }
+input[type="radio"]:checked { border-color: var(--ink); }
+input[type="radio"]:checked::after { transform: scale(1); }
+input:disabled { background: var(--rule); border-color: var(--rule); }
+@media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { appearance: auto; } }
+
+/* Pencil: the proofreader's own marks, for rare moments only. */
+.pencil { display: inline-block; overflow: visible; pointer-events: none; }
+.pencil path { fill: none; stroke: currentcolor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; }
+.pencil-tick { width: 1.125rem; height: 1.125rem; margin-left: 0.375rem; vertical-align: -0.125rem; color: var(--ink); }
+.pencil-tick path { animation: draw 420ms var(--arrive) 250ms both; }
+.pencil-caret { display: block; width: 2.5rem; height: 1.5rem; margin: 0.5rem 0 0 1rem; color: var(--ink-3); }
+.pencil-caret path { animation: draw 700ms var(--arrive) 300ms both; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+
+/* The board: what needs you first, then the next 30 days as a ruler. */
+.needs { display: grid; gap: 0.25rem; margin: 1.25rem 0 0; }
+.needs a { display: grid; grid-template-columns: 7.5rem 8.5rem minmax(0, 1fr); align-items: baseline; gap: 0 1rem; min-height: 40px; padding: 0.375rem 0; color: var(--ink); text-decoration: none; border-top: 1px solid var(--rule); }
+.needs li:last-child a { border-bottom: 1px solid var(--rule); }
+.needs-when { color: var(--red); font-weight: 500; font-variant-numeric: tabular-nums; }
+.needs-what { color: var(--red); }
+.needs-post { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-family: var(--serif); color: var(--ink-2); }
+.needs a:hover .needs-post, .needs a:focus-visible .needs-post { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+.ruler { position: relative; height: 2.75rem; margin: 1.5rem 0 0.25rem; background: repeating-linear-gradient(to right, var(--rule) 0 1px, transparent 1px calc(100% / 30)) 0 0 / 100% 0.375rem no-repeat, linear-gradient(var(--ink-3), var(--ink-3)) 0 0 / 100% 1px no-repeat; }
+.ruler i { position: absolute; top: 0; width: 1px; height: 0.875rem; margin-left: -0.5px; background: var(--ink-3); }
+.ruler .on-stale { width: 2px; height: 1.375rem; background: var(--red); }
+.ruler .on-held { height: 1.125rem; background: var(--ink); }
+.ruler .on-query { background: none; border-left: 1px dashed var(--ink-3); }
+.ruler .on-nolink { height: 0.5rem; background: var(--rule); }
+.ruler span { position: absolute; bottom: 0; font-size: 0.875rem; line-height: 1; color: var(--ink-3); }
+.ruler span:last-of-type { right: 0; }
+.stakes { margin: 0.125rem 0 0; font-size: 0.875rem; line-height: 1.45; color: var(--ink-2); }
+.post-stale .stakes { color: var(--ink); }
+
+/* Day headings stay in view while their posts scroll past. */
+.day h2 { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+
+/* The leader: from the end of the marked link to the margin rule, ending in a junction dot. */
+@supports (anchor-scope: --mark) {
+  .post { position: relative; anchor-scope: --mark; }
+  .post-stale .leader { anchor-name: --mark; }
+  .post-stale .leader::after { display: none; }
+  .post-stale::after { content: ""; position: absolute; position-anchor: --mark; left: anchor(right); right: var(--note); top: calc(anchor(top) + 0.25rem); height: 1px; background: var(--red); transform-origin: left; pointer-events: none; }
+  .post-stale::before { content: ""; position: absolute; position-anchor: --mark; right: calc(var(--note) - 3.5px); top: calc(anchor(top) + 0.25rem - 3px); width: 7px; height: 7px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 2px var(--paper); z-index: 1; pointer-events: none; }
+  .post-stale:target::before { box-shadow: 0 0 0 2px var(--raised); }
+}
+
+/* A link that has just gone Stale: underline, then leader, then the dot and the note. Replays when you jump to it. */
+.post-new .mark, .post-stale:target .mark { animation: underline 420ms var(--travel) both; }
+.post-new::after, .post-stale:target::after, .post-new .leader::after, .post-stale:target .leader::after { animation: lead 380ms var(--travel) 320ms both; }
+.post-new::before, .post-stale:target::before { animation: dot 220ms var(--arrive) 640ms both; }
+.post-new .verdict, .post-out .verdict { animation: write 420ms var(--arrive) 380ms both; }
+.post-new .stakes, .post-out .stakes { animation: rise 360ms var(--arrive) 620ms both; }
+@keyframes underline { from { background-size: 0 1px; } }
+@keyframes lead { from { transform: scaleX(0); } }
+@keyframes dot { from { transform: scale(0.2); opacity: 0; } }
+@keyframes write { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes rise { from { opacity: 0; transform: translateY(4px); } }
+
+/* The first scan: rows arrive top to bottom where their skeletons were. */
+.skeleton::before, .skeleton::after { transform-origin: left; animation: reading 1600ms var(--travel) calc(var(--i, 0) * 180ms) infinite; }
+@keyframes reading { 0% { transform: scaleX(0.15); opacity: 0.5; } 45%, 100% { transform: scaleX(1); opacity: 1; } }
+main.arrive .post { animation: rise 420ms var(--arrive) both; }
+main.arrive .post:nth-child(2) { animation-delay: 50ms; }
+main.arrive .post:nth-child(3) { animation-delay: 100ms; }
+main.arrive .post:nth-child(4) { animation-delay: 150ms; }
+main.arrive .post:nth-child(n + 5) { animation-delay: 200ms; }
+
+/* Evidence opens with a short settle; it is used often enough to stay quick. */
+details[open] > .link-evidence { animation: rise 200ms var(--arrive) both; }
+
+/* Notices arrive from just above. */
+main > .notice { animation: drop 360ms var(--arrive) both; }
+@keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+
+/* The signed-out page: a promise ringed in pencil, three vows in the margin, and a proof that marks itself up once. */
+.hero-ring { position: relative; white-space: nowrap; }
+.hero-ring .pencil { position: absolute; left: -7%; top: 2%; width: 116%; height: 106%; color: var(--ink-3); }
+.hero-ring .pencil path { stroke-width: 2; animation: draw 900ms var(--arrive) 300ms both; }
+.pitch { grid-column: 2; padding-right: 2rem; }
+.vows { grid-column: 3; margin: 1.5rem 0 0; padding: 0 0 0 1.25rem; list-style: none; border-left: 1px solid var(--rule); font-size: 0.875rem; line-height: 1.45; color: var(--ink-2); }
+.vows li + li { margin-top: 0.75rem; }
+.vows strong { display: block; color: var(--ink); }
+.story .post { position: relative; }
+.v-stack { display: grid; }
+.v-stack > * { grid-area: 1 / 1; }
+.story .v-was { color: var(--ink-2); font-weight: 400; animation: roll-out 300ms var(--travel) var(--at) both; }
+.story .v-now { animation: roll-in 300ms var(--travel) var(--at) both; }
+@keyframes roll-out { to { opacity: 0; transform: translateY(-0.5em); } }
+@keyframes roll-in { from { opacity: 0; transform: translateY(0.5em); } }
+.story .s-stale { --at: 1100ms; }
+.story .s-held { --at: 3000ms; }
+.story .s-stale .mark { animation: underline 450ms var(--travel) 600ms both; }
+.story .s-stale::after, .story .s-stale .leader::after { animation: lead 400ms var(--travel) 1000ms both; }
+.story .s-stale::before { animation: dot 220ms var(--arrive) 1380ms both; }
+.story .s-stale .time { animation: to-red 200ms ease 1100ms both; }
+.story .s-stale .note { animation: rule-red 200ms ease 1100ms both; }
+.story .s-held .mark { animation: underline 400ms var(--travel) 2600ms both; }
+.story .s-held .copy::before { animation: mark-held 400ms var(--arrive) 3000ms both; }
+.story .s-held .excerpt { animation: set-aside 400ms ease 3000ms both; }
+.story .s-stale .stakes { animation: rise 360ms var(--arrive) 1600ms both; }
+.story .s-held .stakes { animation: rise 360ms var(--arrive) 3400ms both; }
+@keyframes to-red { from { color: var(--ink-2); } }
+@keyframes rule-red { from { border-left-color: transparent; } }
+.mail { position: absolute; z-index: 3; right: calc(var(--note) + 2rem); top: calc(100% - 0.75rem); width: 18rem; margin: 0; padding: 0.875rem 1rem 1rem; background: var(--raised); border-radius: 4px; box-shadow: 0 0 0 1px var(--rule), 0 12px 32px -8px rgb(21 24 26 / 0.22); font-size: 0.875rem; line-height: 1.45; animation: mail-in 700ms var(--arrive) 1700ms both; }
+@keyframes mail-in { from { opacity: 0; transform: translateY(-10px) scale(0.98); } }
+.mail-from { display: flex; justify-content: space-between; color: var(--ink-3); }
+.mail-subject { margin: 0.25rem 0 0; font-weight: 600; color: var(--ink); }
+.mail p { margin: 0.25rem 0 0; color: var(--ink-2); }
+.mail-button { display: inline-block; margin-top: 0.75rem; padding: 0.375rem 0.75rem; background: var(--ink); color: var(--paper); border-radius: 2px; font-weight: 500; }
+.example { position: relative; margin-bottom: 8rem; }
 
 @media (hover: hover) {
   a:hover { text-decoration-thickness: 2px; }
@@ -236,6 +378,13 @@ details[open] summary::after { transform: translateY(-2px) rotate(45deg); }
   .stack td { padding: 0.125rem 0; border: 0; text-align: left; }
   .stack td:first-child { white-space: normal; overflow-wrap: anywhere; font-weight: 500; }
   .stack td[data-label]::before { content: attr(data-label) ": "; color: var(--ink-2); }
+  .needs a { grid-template-columns: 6.5rem minmax(0, 1fr); }
+  .needs-post { grid-column: 1 / -1; }
+  .pitch { padding-right: 0; }
+  .vows { margin-top: 2rem; }
+  .mail { position: relative; right: auto; top: auto; width: auto; margin: 1rem 0 0 var(--time); }
+  .example { margin-bottom: 0; }
+  .post-stale::after, .post-stale::before { display: none; }
 }
 @media (max-width: 24rem) { .masthead nav a { font-size: 0.875rem; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }`;
