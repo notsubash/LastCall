@@ -20,26 +20,25 @@ const NAV: [NavKey, string, string][] = [
 function Mark() {
   return (
     <svg viewBox="0 0 96 96" aria-hidden="true">
-      <rect x="20" y="22" width="24" height="24" rx="6" fill="#15181a" />
-      <rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a" />
-      <rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a" />
-      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#6d7378" stroke-width="3" stroke-dasharray="5 4" />
+      <rect x="20" y="22" width="24" height="24" rx="6" fill="#1f1a14" />
+      <rect x="20" y="50" width="24" height="24" rx="6" fill="#1f1a14" />
+      <rect x="48" y="50" width="24" height="24" rx="6" fill="#1f1a14" />
+      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#8a8177" stroke-width="3" stroke-dasharray="5 4" />
       <g transform="rotate(12 68 22)">
-        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" />
+        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" fill="#e0483a" />
       </g>
     </svg>
   );
 }
 
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#15181a"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" transform="rotate(12 68 22)"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#e0483a" transform="rotate(12 68 22)"/></svg>',
 )}`;
 
 /** The marks a proofreader makes, drawn by hand. Rare moments only: everyday rows stay ruled and exact. */
 const PENCIL = {
   tick: { box: '0 0 24 24', d: 'M4 13.5c2 1.4 3.9 3.8 5.4 6.3C12 13 16 7.6 21 3.6' },
   caret: { box: '0 0 40 24', d: 'M3 21.5C8 17 15 9 20.4 3c4.4 6 10.6 13.5 16.6 18.4' },
-  ring: { box: '0 0 240 72', d: 'M196 11C140 1 52 3 18 20-6 33 10 62 84 67c62 4 150-5 152-33 1-20-58-29-124-27' },
 } as const;
 
 export function Pencil({ mark }: { mark: keyof typeof PENCIL }) {
@@ -245,113 +244,141 @@ export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: H
   );
 }
 
-/** The proof as it looks in use. Every line is an example, and the page says so. It marks itself up once, in under five seconds. */
-const SHOP = 'lastcall-shop.subash-pandey.com';
+/** The signed-out page: the promise, a pinned note of promises, and a short demo of the whole story. */
+const DEMO_STORY =
+  'An example: a cap sells out in the demo shop. Lastcall marks the post that links to it Stale and emails you. You hold the post. When the cap is back in stock, the post is restored to its time.';
 
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">
-      <h1 class="promise">
-        Everything in your queue is{' '}
-        <span class="hero-ring">
-          still true
-          <Pencil mark="ring" />
-        </span>{' '}
-        when it publishes.
-      </h1>
-      <div class="pitch">
-        <p>
-          Lastcall reads the links in your scheduled Buffer posts. When a product sells out, a job closes or an event is cancelled, it tells you or holds the post,
-          then puts it back at its original time when the link is fresh again.
-        </p>
-        <p>
-          <a class="button primary" href="/auth/login">
-            Sign in with Buffer
-          </a>
-        </p>
-      </div>
-      <ul class="vows">
-        <li>
-          <strong>Never publishes.</strong> Buffer does that, on your schedule.
-        </li>
-        <li>
-          <strong>Never changes your words.</strong> A hold moves a post to your drafts with a tag, and back.
-        </li>
-        <li>
-          <strong>Never acts on a guess.</strong> If Lastcall can’t read a page, it says Can’t check and leaves the post alone.
-        </li>
-        <li>Last accuracy run: 147 real links, no false Stale verdicts.</li>
-      </ul>
-      <section class="example story wide ruled" aria-label="Example">
-        <h2>An example queue</h2>
-        <ul class="posts">
-          <li class="post post-fresh">
-            <p class="time">09:00</p>
-            <div class="copy">
-              <p class="excerpt">New this week: the Harbour Tee, in every size. {SHOP}/products/harbour-tee</p>
-              <p class="byline">tidewatertees.bsky.social on Bluesky</p>
-            </div>
-            <div class="note">
-              <p class="verdict">Fresh</p>
-            </div>
+      <div class="hero">
+        <div>
+          <h1 class="promise">
+            Everything in your queue is <span class="hero-ring">still true</span> when it publishes.
+          </h1>
+          <div class="pitch">
+            <p>
+              Lastcall reads the links in your scheduled Buffer posts. When a product sells out, a job closes or an event is cancelled, it tells you or holds the
+              post, then puts it back at its original time when the link is fresh again.
+            </p>
+            <a class="button primary" href="/auth/login">
+              Sign in with Buffer
+            </a>
+          </div>
+        </div>
+        <ul class="vows">
+          <li>
+            <strong>Never publishes.</strong> Buffer does that, on your schedule.
           </li>
-          <li class="post post-stale s-stale">
-            <p class="time">12:30</p>
-            <div class="copy">
-              <p class="excerpt">
-                Last few Tidewater Caps. Get yours before the weekend. <span class="mark">{SHOP}/products/tidewater-cap</span>
-                <span class="leader" aria-hidden="true" />
-              </p>
-              <p class="byline">tidewatertees.bsky.social on Bluesky</p>
-            </div>
-            <div class="note">
-              <p class="verdict v-stack">
-                <span class="v-was" aria-hidden="true">
-                  Fresh
-                </span>
-                <span class="v-now">Stale: sold out</span>
-              </p>
-              <p class="stakes">It publishes in 5 hours unless you hold it.</p>
-            </div>
+          <li>
+            <strong>Never changes your words.</strong> A hold moves a post to your drafts with a tag, and back.
           </li>
-          <li class="post post-held s-held">
-            <p class="time">17:45</p>
-            <div class="copy">
-              <p class="excerpt">
-                We’re hiring a barista. Come and work by the water. <span class="mark">{SHOP}/jobs/barista</span>
-              </p>
-              <p class="byline">tidewater@mastodon.social on Mastodon</p>
-            </div>
-            <div class="note">
-              <p class="verdict v-stack">
-                <span class="v-was" aria-hidden="true">
-                  Fresh
-                </span>
-                <span class="v-now">Held: job closed</span>
-              </p>
-              <p class="stakes">It won’t publish. Lastcall puts it back when the job reopens.</p>
-            </div>
+          <li>
+            <strong>Never acts on a guess.</strong> If Lastcall can’t read a page, it says Can’t check and leaves the post alone.
           </li>
+          <li>Last accuracy run: 147 real links, no false Stale verdicts.</li>
         </ul>
-        <figure class="mail" aria-label="The email Lastcall sends">
-          <p class="mail-from">
-            <span>Lastcall</span>
-            <span>12:31</span>
-          </p>
-          <p class="mail-subject">Stale: sold out · tidewatertees.bsky.social</p>
-          <p>A link in this scheduled post is no longer true. Lastcall changed nothing in Buffer.</p>
-          <span class="mail-button">Hold this post</span>
-        </figure>
+      </div>
+      <section class="example wide" aria-label="Example">
+        <h2>An example queue</h2>
+        <div class="demo">
+          <input type="checkbox" id="demo-pause" class="sr" />
+          <label for="demo-pause" class="demo-pause">
+            Pause
+          </label>
+          <div class="stage" role="img" aria-label={DEMO_STORY}>
+            <div class="win">
+              <div class="win-bar">
+                <Mark />
+                Timeline
+              </div>
+              <div class="win-head">
+                <span class="h-calm">All 3 posts are still true</span>
+                <span class="h-needs">1 post needs you</span>
+                <span class="h-held">1 post held, nothing needs you</span>
+              </div>
+              <div class="drow">
+                <span class="t">09:00</span>
+                <span class="x">New this week: the Harbour Tee, in every size.</span>
+                <span class="chip">
+                  <span class="c-fresh">Fresh</span>
+                </span>
+              </div>
+              <div class="drow drow-2">
+                <span class="t">12:30</span>
+                <span class="x">
+                  Last few Tidewater Caps. <b>shop/tidewater-cap</b>
+                </span>
+                <span class="chip">
+                  <span class="c-fresh">Fresh</span>
+                  <span class="c-stale">Stale: sold out</span>
+                  <span class="c-held">Held: sold out</span>
+                  <span class="c-back">Restored</span>
+                </span>
+                <span class="hold-btn">Hold</span>
+              </div>
+              <div class="drow">
+                <span class="t">17:45</span>
+                <span class="x">We’re hiring a barista. Come and work by the water.</span>
+                <span class="chip">
+                  <span class="c-fresh">Fresh</span>
+                </span>
+              </div>
+              <div class="drow">
+                <span class="t">09:00</span>
+                <span class="x">Harbour Gig tickets are on sale for Friday.</span>
+                <span class="chip">
+                  <span class="c-fresh">Fresh</span>
+                </span>
+              </div>
+              <div class="drow">
+                <span class="t">12:30</span>
+                <span class="x">The Two-Tone Hoodie is back in every size.</span>
+                <span class="chip">
+                  <span class="c-fresh">Fresh</span>
+                </span>
+              </div>
+            </div>
+            <figure class="mail">
+              <p class="mail-from">
+                <Mark />
+                <span>Lastcall</span>
+                <span>now</span>
+              </p>
+              <p class="mail-subject">Stale: sold out</p>
+              <p>Your 12:30 post links to a cap that sold out. Nothing changed in Buffer.</p>
+              <span class="mail-button">Hold this post</span>
+            </figure>
+            <div class="shop">
+              <p class="shop-name">Tidewater Tees</p>
+              <p class="shop-title">Tidewater Cap</p>
+              <p class="shop-state">
+                <span class="s-in">$25.00 · In stock</span>
+                <span class="s-out">$25.00 · Sold out</span>
+              </p>
+              <div class="shop-btn">
+                <span class="b-sell">Mark sold out</span>
+                <span class="b-restock">Mark in stock</span>
+              </div>
+              <span class="stamp">Sold out</span>
+            </div>
+            <div class="cursor">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.8-6.4h6.3z" fill="#1f1a14" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
+              </svg>
+            </div>
+          </div>
+        </div>
       </section>
     </Layout>
   );
 }
 
 /** A page with one thing to say: the mark, what happened, and the way on. */
-function Message({ heading, children }: { heading: string; children?: Child }) {
+function Message({ heading, children, mood }: { heading: string; children?: Child; mood?: 'lost' }) {
   return (
     <Layout title={`${heading} · Lastcall`}>
-      <div class="message">
+      <div class={`message${mood ? ` message-${mood}` : ''}`}>
         <Mark />
         <h1>{heading}</h1>
         {children}
@@ -386,7 +413,7 @@ export function BufferUnavailablePage() {
 
 export function NotFoundPage() {
   return (
-    <Message heading="Nothing here">
+    <Message heading="Nothing here" mood="lost">
       <p>This page doesn’t exist, or it isn’t yours to see.</p>
       <p>
         <a href="/">Back to the timeline</a>
