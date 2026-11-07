@@ -107,6 +107,104 @@ describe('operator controls', () => {
       expect(html.split(`name="csrf" value="${csrfToken(SECRET, operatorId, 0)}"`)).toHaveLength(2);
     });
 
+    describe('P5-08 panels', () => {
+      const request = (userId: number | null, status: number | null, at: string, extra: { ratelimit?: string; policy?: string } = {}) =>
+        db.prepare('INSERT INTO buffer_requests (user_id, purpose, status, ratelimit, ratelimit_policy, at) VALUES (?, ?, ?, ?, ?, ?)').run(userId, 'sync', status, extra.ratelimit ?? null, extra.policy ?? null, at);
+      const page = async () => (await get(await sessionCookie(operatorId))).text();
+      const HOUR_AGO = '2026-10-30T11:00:00.000Z';
+
+      it('requests per window: the ledger, the limit for the connected users, and Buffer\'s own count', async () => {
+        request(operatorId, 200, '2026-10-30T11:55:00.000Z', {
+          ratelimit: '"a";r=95;t=600, "b";r=500;t=3600, "c";r=15000;t=86400',
+          policy: '"a";q=120;w=900, "b";q=550;w=86400, "c";q=15200;w=2592000',
+        });
+        request(operatorId, 200, HOUR_AGO);
+
+        const html = await page();
+
+        expect(html).toContain('Requests');
+        expect(html).toMatch(/15 minutes<\/td><td>1<\/td><td>25<\/td><td>120<\/td>/);
+        expect(html).toMatch(/24 hours<\/td><td>2<\/td><td>50<\/td><td>550<\/td>/);
+        expect(html).toMatch(/30 days<\/td><td>2<\/td><td>200<\/td>/);
+      });
+
+      it('a header whose reset has passed shows no Buffer count', async () => {
+        request(operatorId, 200, '2026-10-30T09:00:00.000Z', { ratelimit: '"a";r=95;t=600', policy: '"a";q=120;w=900' });
+        expect(await page()).toMatch(/15 minutes<\/td><td>0<\/td><td>not reported<\/td>/);
+      });
+
+      it('checker success rates by host, the worst first', async () => {
+        const verdict = db.prepare('INSERT INTO verdicts (match_key, verdict, decided_at) VALUES (?, ?, ?)');
+        verdict.run(SHOP_LINK, 'fresh', HOUR_AGO);
+        verdict.run(SHOP_LINK, 'stale', HOUR_AGO);
+        verdict.run(OTHER_LINK, 'fresh', HOUR_AGO);
+        verdict.run(OTHER_LINK, 'cant_check', HOUR_AGO);
+        verdict.run(OTHER_LINK, 'cant_check', '2026-10-20T00:00:00.000Z');
+
+        const html = await page();
+
+        expect(html).toContain('Checker success by host');
+        expect(html).toMatch(/other\.example\.org<\/td><td>2<\/td><td>50%<\/td>/);
+        expect(html.indexOf('other.example.org')).toBeLessThan(html.indexOf('shop.example.com</td>'));
+      });
+
+      it('the error list shows a write the reconciler found failed', async () => {
+        db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at, result, reconciled_at) VALUES (?, 'restore', '{}', ?, 'reconciled: failed', ?)").run(operatorId, HOUR_AGO, HOUR_AGO);
+
+        expect(await page()).toContain('restore: failed');
+      });
+
+      it('the error list: failed requests, failed writes, unconfirmed writes and failed actions', async () => {
+        request(operatorId, 500, HOUR_AGO);
+        db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at, result, reconciled_at) VALUES (?, 'createTag', '{}', ?, 'reconciled: unknown', ?)").run(operatorId, HOUR_AGO, HOUR_AGO);
+        db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at, result, reconciled_at) VALUES (?, 'hold', '{}', ?, 'failed: Your post Summer sale cannot', ?)").run(operatorId, HOUR_AGO, HOUR_AGO);
+        db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'hold_failed', 'Hold failed: Your post Summer sale cannot')").run(otherId, HOUR_AGO);
+        db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'a normal check')").run(otherId, HOUR_AGO);
+
+        const html = await page();
+
+        expect(html).toContain('Errors');
+        expect(html).toContain('sync: HTTP 500');
+        expect(html).toContain('createTag: unconfirmed');
+        expect(html).toContain('hold: failed');
+        expect(html).toContain('hold_failed');
+        expect(html).not.toContain('a normal check');
+        // A message Buffer wrote can quote the post, so only fixed labels show.
+        expect(html).not.toContain('Summer sale');
+      });
+
+      it('a clean system says so', async () => {
+        expect(await page()).toContain('No errors.');
+      });
+
+      it('per-user requests in 24 hours, flagged over the target of 12', async () => {
+        for (let i = 0; i < 13; i++) request(otherId, 200, HOUR_AGO);
+        request(operatorId, 200, HOUR_AGO);
+        request(null, 200, HOUR_AGO);
+
+        const html = await page();
+
+        expect(html).toContain('Requests per user');
+        expect(html).toMatch(new RegExp(`User ${otherId}</td><td>13, over target</td>`));
+        expect(html).toMatch(new RegExp(`User ${operatorId}</td><td>1</td>`));
+        expect(html).toMatch(/No user<\/td><td>1<\/td>/);
+      });
+
+      it('shows no token, no email and no post text', async () => {
+        request(otherId, 200, HOUR_AGO);
+        const html = await page();
+        expect(html).not.toContain('@example.com');
+        expect(html).not.toContain('access_token');
+      });
+    });
+
+    it('says so when nothing happened in the last 24 hours, instead of drawing empty tables', async () => {
+      const html = await (await get(await sessionCookie(operatorId))).text();
+
+      expect(html).toContain('No requests in the last 24 hours.');
+      expect(html).toContain('No checks in the last 24 hours.');
+    });
+
     it('TS-9 shows refreshes today per grant, with an alert over 30', async () => {
       db.prepare("UPDATE grants SET refreshes_today = 31, refreshes_day = '2026-10-30' WHERE user_id = ?").run(otherId);
       db.prepare("UPDATE grants SET refreshes_today = 9, refreshes_day = '2026-10-29' WHERE user_id = ?").run(operatorId);
@@ -124,7 +222,10 @@ describe('operator controls', () => {
     });
 
     it('a signed-in user who is not the operator → 404', async () => {
-      expect((await get(await sessionCookie(otherId))).status).toBe(404);
+      const res = await get(await sessionCookie(otherId));
+
+      expect(res.status).toBe(404);
+      expect(await res.text()).toContain('Nothing here');
     });
 
     it('OPERATOR_BUFFER_ACCOUNT_ID unset → 404, even for that account', async () => {

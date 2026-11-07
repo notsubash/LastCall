@@ -38,6 +38,11 @@ describe('restoreEligible (spec §8.4, ADR-0006)', () => {
     expect(restoreEligible([[fresh(3, 5), fresh(3, 0)]], pageGoneHold)).toBe(true);
   });
 
+  it('a job closed on a tier-3 sighting restores on page loads, as its causing tier allows (decision 5.4)', () => {
+    const histories = [[fresh(3, 5), fresh(3, 0)]];
+    expect(restoreEligible(histories, { causingTier: 3, frozen: false })).toBe(true);
+  });
+
   it('a frozen hold is never eligible', () => {
     expect(restoreEligible([[fresh(1, 10), fresh(1, 0)]], { causingTier: 1, frozen: true })).toBe(false);
   });

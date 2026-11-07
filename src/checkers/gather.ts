@@ -1,9 +1,11 @@
 import type { Evidence } from '../core/evidence';
 import { parseShopifyJs } from '../core/parse/shopify';
 import { parseHttp } from '../core/parse/http';
+import { isUnlisted, jobClosed, jobLink, parseJobList } from '../core/parse/jobs';
 import { parsePageHints } from '../core/parse/hints';
 import { parseJsonLd } from '../core/parse/jsonld';
 import { oEmbedUrl, parseOEmbed } from '../core/parse/oembed';
+import { parseWooProducts, wooProduct } from '../core/parse/woo';
 import { route } from '../core/url/links';
 import type { FetchResult } from '../fetcher/fetcher';
 
@@ -28,6 +30,14 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
       if (!res.ok) return [failed(1, 'youtube-oembed', res.error, deps.now())];
       return [parseOEmbed(res, deps.now())];
     }
+    case 'woocommerce': {
+      const feed = await wooFeed(deps, url);
+      return feed.says === 'none' ? [feed, ...(await pageChain(deps, url))] : [feed];
+    }
+    case 'greenhouse':
+    case 'lever':
+    case 'ashby':
+      return jobChain(deps, url);
     case 'page':
       return pageChain(deps, url);
     case 'shortener':
@@ -43,6 +53,27 @@ async function shopifyFeed(deps: GatherDeps, url: string): Promise<Evidence> {
   const res = await deps.fetchPage(`${parsed.origin}${match[1] ?? ''}/products/${match[2]}.js`);
   if (!res.ok) return failed(1, 'shopify-feed', res.error, deps.now());
   return parseShopifyJs(res, parsed.searchParams.get('variant'), deps.now());
+}
+
+async function wooFeed(deps: GatherDeps, url: string): Promise<Evidence> {
+  const product = wooProduct(new URL(url))!;
+  const res = await deps.fetchPage(product.apiUrl);
+  if (!res.ok) return failed(1, 'woocommerce', res.error, deps.now());
+  return parseWooProducts(res, product.slug, deps.now());
+}
+
+/**
+ * A job board's open-jobs list, cached per board by the fetcher. A job that isn't listed may still be open by link,
+ * so it's closed only when its own page is gone or moved too, and then rule 6 confirms it like any page.
+ */
+async function jobChain(deps: GatherDeps, url: string): Promise<Evidence[]> {
+  const job = jobLink(new URL(url))!;
+  const res = await deps.fetchPage(job.listUrl);
+  const list = res.ok ? parseJobList(job.source, res, job.jobId, deps.now()) : failed(1, job.source, res.error, deps.now());
+  if (list.says === 'available') return [list];
+  const page = await pageChain(deps, url);
+  const gone = (e: Evidence) => isUnlisted(list) && e.tier === 3 && (e.says === 'gone' || e.says === 'moved');
+  return [list, ...page.map((e) => (gone(e) ? jobClosed(e, list) : e))];
 }
 
 /** One page fetch: structured data, the HTTP outcome and page hints. */

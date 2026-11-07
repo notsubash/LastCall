@@ -7,6 +7,7 @@ import { runAutoActions } from './actions/autoActions';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
+import { checkDueMedia } from './scheduler/mediaJob';
 import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
 import { openDb } from './db/db';
@@ -14,7 +15,7 @@ import { resetDemo, TOGGLES } from './demo/toggles';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
-import { sendPending } from './notify/outbox';
+import { sendDigests, sendPending } from './notify/outbox';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -62,6 +63,9 @@ startScheduler({
   checkDueLinks: async () => {
     await checkDueLinks({ db, fetchPage, now });
   },
+  checkMedia: async () => {
+    await checkDueMedia({ db, fetchPage, now });
+  },
   autoActions: () => runAutoActions({ ...holdDeps, autoHoldAllowed: gate }),
   reconcile: async () => {
     await reconcile(holdDeps, { olderThanMs: 60_000 });
@@ -72,6 +76,7 @@ startScheduler({
   ...(mailer && {
     sendEmails: async () => {
       await sendPending({ db, mailer, appBaseUrl: config.appBaseUrl, now });
+      await sendDigests({ db, mailer, appBaseUrl: config.appBaseUrl, now });
     },
   }),
 });

@@ -60,6 +60,7 @@ const node = (p: MockPost) => ({
   shareMode: p.shareMode,
   updatedAt: p.updatedAt,
   tags: p.tags,
+  assets: p.assets,
   metadata: p.metadata,
 });
 

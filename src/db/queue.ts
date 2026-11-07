@@ -17,6 +17,7 @@ export type QueuePost = FreshPost & {
   excerpt: string;
   tagIds: string[];
   links: ExtractedLink[];
+  assets: string[];
 };
 
 /** Replaces the user's organizations and stamps `users.orgs_synced_at`. */
@@ -160,8 +161,13 @@ export function upsertPosts(db: Database, userId: number, orgId: string, posts: 
     `INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (match_key) DO UPDATE SET checker_id = excluded.checker_id`,
   );
+  const postAssets = db.prepare('SELECT url FROM post_assets WHERE user_id = ? AND post_id = ?');
+  const dropAsset = db.prepare('DELETE FROM post_assets WHERE user_id = ? AND post_id = ? AND url = ?');
+  const insertAsset = db.prepare('INSERT OR IGNORE INTO post_assets (user_id, post_id, url) VALUES (?, ?, ?)');
   db.transaction(() => {
     for (const p of posts) {
+      for (const { url } of postAssets.all(userId, p.id) as { url: string }[]) if (!p.assets.includes(url)) dropAsset.run(userId, p.id, url);
+      for (const url of p.assets) insertAsset.run(userId, p.id, url);
       const tagIds = JSON.stringify(p.tagIds);
       upsertPost.run(userId, p.id, orgId, p.channelId, p.status, p.dueAt, p.shareMode, p.excerpt, p.textHash, tagIds, at, syncId);
       clearLinks.run(userId, p.id);
@@ -196,6 +202,8 @@ export function applyPosts(
   return db.transaction(() => {
     upsertPosts(db, userId, orgId, posts, syncId, now);
     const left = markLeft.all(now.toISOString(), userId, orgId, syncId) as { id: string }[];
+    const dropAssets = db.prepare('DELETE FROM post_assets WHERE user_id = ? AND post_id = ?');
+    for (const { id } of left) dropAssets.run(userId, id);
     return { leftQueue: left.map((row) => row.id) };
   })();
 }
@@ -246,8 +254,10 @@ export type TimelineRow = {
   links?: LinkEvidence[];
   /** A sample post Lastcall made (FR-I2). */
   sample?: true;
+  /** What's wrong with the post's images or videos (FR-C4). Notify-only. */
+  mediaProblems?: string[];
   /** The post's latest hold, in any state. */
-  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string };
+  hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string; updatedAt?: string };
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
@@ -277,8 +287,9 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
      FROM post_links pl JOIN links l ON l.match_key = pl.match_key
      WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
   );
+  const assetProblems = db.prepare('SELECT DISTINCT problem FROM post_assets WHERE user_id = ? AND post_id = ? AND problem IS NOT NULL ORDER BY problem');
   const latestHold = db.prepare(
-    'SELECT id, state, reason, original_due_at, tagless, last_error FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
+    'SELECT id, state, reason, original_due_at, tagless, last_error, updated_at FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
 
   return posts.map((p) => {
@@ -299,13 +310,15 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
       links: evidenceForPost(db, userId, p.id),
     };
     if (p.sample === 1) row.sample = true;
+    const problems = (assetProblems.all(userId, p.id) as { problem: string }[]).map((a) => a.problem);
+    if (problems.length > 0) row.mediaProblems = problems;
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as
-      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null }
+      | { id: number; state: string; reason: string; original_due_at: string; tagless: number; last_error: string | null; updated_at: string }
       | undefined;
     if (hold) {
-      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1 };
+      row.hold = { id: hold.id, state: hold.state, reason: hold.reason, originalDueAt: hold.original_due_at, tagless: hold.tagless === 1, updatedAt: hold.updated_at };
       if (hold.last_error !== null) row.hold.lastError = hold.last_error;
     }
     return row;

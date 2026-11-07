@@ -1,0 +1,6 @@
+{
+  "source": "https://burrowpress.com/wp-json/wc/store/v1/products?slug=15-tote",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 200,
+  "body": "[{\"id\": 23334, \"slug\": \"15-tote\", \"type\": \"simple\", \"permalink\": \"https://burrowpress.com/product/15-tote/\", \"is_in_stock\": true, \"is_purchasable\": true, \"is_on_backorder\": false, \"stock_availability\": {\"text\": \"In stock\", \"class\": \"in-stock\"}}]"
+}

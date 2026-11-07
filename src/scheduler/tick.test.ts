@@ -144,6 +144,20 @@ describe('scheduler', () => {
       expect(userRequests(userId)).toBe(3);
     });
 
+    it('a forced sync skips the debounce but never the budget', async () => {
+      const userId = await signIn();
+      await maybeAppOpenSync(deps, userId);
+      const before = userRequests(userId);
+
+      await maybeAppOpenSync(deps, userId, { force: true });
+      const afterForce = userRequests(userId);
+      loadM15(0.95);
+      await maybeAppOpenSync(deps, userId, { force: true });
+
+      expect(afterForce).toBeGreaterThan(before);
+      expect(userRequests(userId)).toBe(afterForce);
+    });
+
     it('above 90% of m15 there is no scheduled sync and an app open makes no request', async () => {
       const userId = await signIn();
       at(12 * HOUR);
@@ -246,13 +260,13 @@ describe('scheduler', () => {
     });
   });
 
-  it('runs checks, then automatic actions, then reconcile, then emails', async () => {
+  it('runs checks, then automatic actions, reconcile and emails, and media last', async () => {
     const order: string[] = [];
     const step = (name: string) => async () => void order.push(name);
 
-    await tick({ ...deps, checkDueLinks: step('checks'), autoActions: step('auto'), reconcile: step('reconcile'), sendEmails: step('emails') });
+    await tick({ ...deps, checkDueLinks: step('checks'), autoActions: step('auto'), reconcile: step('reconcile'), sendEmails: step('emails'), checkMedia: step('media') });
 
-    expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails']);
+    expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails', 'media']);
   });
 
   it('runs link checks and reconcile on every tick', async () => {

@@ -13,10 +13,7 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
   const full = samples >= MAX_SAMPLES;
   const connected = channels.some((c) => !c.disconnected);
   return (
-    <Layout title="Try it · Lastcall">
-      <nav>
-        <a href="/">Back to the timeline</a>
-      </nav>
+    <Layout title="Try it · Lastcall" nav="try">
       <h2>Try it with a sample post</h2>
       <p>
         Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Mark the item sold out
@@ -29,48 +26,53 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
         </p>
       )}
       {full ? (
-        <p>You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
+        <p class="panel">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
       ) : !connected ? (
-        <p>You have no connected channel. Connect one in Buffer, then reload.</p>
+        <p class="panel">You have no connected channel. Connect one in Buffer, then reload.</p>
       ) : (
         <form method="post" action="/samples">
           <input type="hidden" name="csrf" value={csrf} />
           <fieldset>
             <legend>Channel</legend>
             {channels.map((c, i) => (
-              <p>
-                <label>
-                  <input type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === channels.findIndex((x) => !x.disconnected)} />{' '}
+              <label class="choice">
+                <input type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === channels.findIndex((x) => !x.disconnected)} />
+                <span>
                   {c.name} · {c.service}
                   {c.disconnected && ' (disconnected. Reconnect it in Buffer)'}
-                </label>
-              </p>
+                </span>
+              </label>
             ))}
           </fieldset>
           <fieldset>
             <legend>Demo item</legend>
             {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => (
-              <p>
+              <div class="choice spread">
                 <label>
                   <input type="radio" name="item" value={id} checked={i === 0} /> {item.label}
-                </label>{' '}
+                </label>
                 <a href={`https://${shopHost}${TOGGLES[id]!.path}`}>Open in the demo shop</a>
-              </p>
+              </div>
             ))}
           </fieldset>
-          <p>
-            <label>
-              <input type="checkbox" name="autoHold" value="1" checked /> Hold automatically if this sample goes stale
-            </label>
-          </p>
-          <p>This turns on automatic holds for the demo shop only. Your other rules stay as they are.</p>
-          <button type="submit">Create the sample post</button>
+          <label class="choice">
+            <input type="checkbox" name="autoHold" value="1" checked />
+            <span>
+              Hold automatically if this sample goes stale
+              <small>This turns on automatic holds for the demo shop only. Your other rules stay as they are.</small>
+            </span>
+          </label>
+          <button type="submit" class="primary">
+            Create the sample post
+          </button>
         </form>
       )}
       {samples > 0 && (
-        <form method="post" action="/samples/delete">
+        <form class="isolate" method="post" action="/samples/delete">
           <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Delete sample posts ({samples})</button>
+          <button type="submit" class="danger">
+            Delete sample posts ({samples})
+          </button>
         </form>
       )}
     </Layout>

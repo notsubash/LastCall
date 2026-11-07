@@ -1,0 +1,156 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-07T05:48:12.867090+00:00",
+  "title": "Design System: Lastcall",
+  "extensions": {
+    "colorMeta": {
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink"
+      },
+      "ink-2": {
+        "role": "neutral",
+        "displayName": "Ink 2"
+      },
+      "ground": {
+        "role": "neutral",
+        "displayName": "Ground"
+      },
+      "stock": {
+        "role": "neutral",
+        "displayName": "Stock"
+      },
+      "pale": {
+        "role": "neutral",
+        "displayName": "Pale"
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Line"
+      },
+      "rail": {
+        "role": "primary",
+        "displayName": "Rail"
+      },
+      "rail-2": {
+        "role": "primary",
+        "displayName": "Rail Deep"
+      },
+      "lift": {
+        "role": "secondary",
+        "displayName": "Lift"
+      },
+      "need": {
+        "role": "tertiary",
+        "displayName": "Need"
+      },
+      "gap": {
+        "role": "neutral",
+        "displayName": "Gap"
+      },
+      "bad": {
+        "role": "error",
+        "displayName": "Bad"
+      },
+      "rail-soft": {
+        "role": "primary",
+        "displayName": "Rail Soft"
+      }
+    },
+    "typographyMeta": {
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Page and section headings."
+      },
+      "ticket": {
+        "displayName": "Ticket",
+        "purpose": "Publishing times on tickets."
+      },
+      "raw": {
+        "displayName": "Raw",
+        "purpose": "Evidence excerpts only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lifted",
+        "value": "0 4px 10px rgb(20 38 46 / 0.3)",
+        "purpose": "A held ticket only. Nothing else in the app has a shadow."
+      }
+    ],
+    "motion": [
+      {
+        "name": "lift",
+        "value": "720ms cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "A ticket leaving or rejoining the stack, once, right after the change."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "40rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one action a screen or row asks for.",
+      "html": "<button class=\"ds-btn\">Restore now</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; min-height: 44px; padding: 8px 16px; border: 2px solid #284b63; border-radius: 6px; background: #284b63; color: #fff; font: 600 1rem/1.2 'Sofia Sans', system-ui, sans-serif; cursor: pointer; } .ds-btn:hover { background: #1c3748; border-color: #1c3748; } .ds-btn:focus-visible { outline: 3px solid #284b63; outline-offset: 2px; }"
+    },
+    {
+      "name": "Fresh Ticket",
+      "kind": "custom",
+      "refersTo": "ticket-fresh",
+      "description": "A post Lastcall read, with its publishing time.",
+      "html": "<span class=\"ds-ticket\">09:00</span>",
+      "css": ".ds-ticket { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 6px; background: #284b63; color: #fff; font: 700 1.625rem/1 'Sofia Sans Condensed', 'Arial Narrow', sans-serif; font-variant-numeric: tabular-nums; }"
+    },
+    {
+      "name": "Held Ticket",
+      "kind": "custom",
+      "refersTo": "ticket-held",
+      "description": "A post out of the queue, tilted out of its dashed slot.",
+      "html": "<div class=\"ds-slot\"><span class=\"ds-held\">12:30</span></div>",
+      "css": ".ds-slot { position: relative; width: 72px; height: 72px; border-radius: 6px; outline: 2px dashed #667c80; outline-offset: -2px; } .ds-held { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 6px; background: #3c6e71; color: #fff; font: 700 1.625rem/1 'Sofia Sans Condensed', 'Arial Narrow', sans-serif; transform: translate(0.5rem, -0.375rem) rotate(9deg); box-shadow: 0 4px 10px rgb(20 38 46 / 0.3); }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The shelf rail",
+    "overview": "A queue is a shelf rail. Each post is a ticket, with its publishing time where the price would be. The stack is the logo at page scale.",
+    "keyCharacteristics": [
+      "Filled, hollow, yellow and tilted tickets say the state before the words do",
+      "Rows gain detail only when something is wrong",
+      "One moving part: the ticket"
+    ],
+    "rules": [
+      {
+        "name": "The One Job Rule",
+        "body": "Yellow means this needs you, and nothing else.",
+        "section": "colors"
+      },
+      {
+        "name": "The Data Numerals Rule",
+        "body": "Tabular numerals are for data, not prose.",
+        "section": "typography"
+      },
+      {
+        "name": "The Lifted Rule",
+        "body": "Only a held ticket has a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do say the queue's state in one sentence",
+      "Do put the action on the row that needs it"
+    ],
+    "donts": [
+      "Don't use a big green all-good banner",
+      "Don't use mint green, pills or a stack-of-layers icon",
+      "Don't reload a live page"
+    ]
+  }
+}

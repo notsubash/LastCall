@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
-import { badgeFor, groupByDay, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
+import { badgeFor, groupByDay, queueHeadline, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -60,6 +60,152 @@ describe('badgeFor', () => {
     { name: 'failed hold', over: { linkVerdicts: ['stale'], hold: hold('failed') }, badge: 'Stale' },
   ])('$name → $badge', ({ over, badge }) => {
     expect(badgeFor(row(over))).toBe(badge);
+  });
+});
+
+describe('queueHeadline', () => {
+  const none: Record<Badge, number> = { Stale: 0, Held: 0, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 0, 'No link': 0 };
+
+  it.each<{ counts: Partial<Record<Badge, number>>; headline: string | undefined }>([
+    { counts: { Stale: 1, Fresh: 5 }, headline: '1 post needs you' },
+    { counts: { Stale: 2, Held: 1 }, headline: '2 posts need you' },
+    { counts: { Held: 1, Fresh: 3 }, headline: '1 post held, and nothing needs you' },
+    { counts: { Held: 2, "Can't check": 1 }, headline: '2 posts held, and nothing needs you' },
+    { counts: { Fresh: 1 }, headline: 'Your 1 checked post is still true' },
+    { counts: { Fresh: 4, 'No link': 2 }, headline: 'All 4 checked posts are still true' },
+    { counts: { Fresh: 3, "Can't check": 2 }, headline: "3 posts still true, 2 posts Lastcall can't check" },
+    { counts: { Fresh: 3, Checking: 1, 'Not checked yet': 1 }, headline: '3 posts still true, 2 posts still being checked' },
+    { counts: { "Can't check": 1 }, headline: "1 post Lastcall can't check" },
+    { counts: { 'Not checked yet': 3 }, headline: '3 posts still being checked' },
+    { counts: { 'No link': 3 }, headline: 'No links to check in your queue' },
+    { counts: {}, headline: undefined },
+  ])('$counts → $headline', ({ counts, headline }) => {
+    expect(queueHeadline({ ...none, ...counts }, 0)).toBe(headline);
+  });
+
+  it.each<{ fresh: number; pageOnly: number; headline: string }>([
+    { fresh: 4, pageOnly: 4, headline: '4 posts whose pages load' },
+    { fresh: 1, pageOnly: 1, headline: '1 post whose page loads' },
+    { fresh: 4, pageOnly: 1, headline: '3 posts still true, 1 post whose page loads' },
+  ])('$fresh Fresh, $pageOnly only by a page loading → $headline', ({ fresh, pageOnly, headline }) => {
+    expect(queueHeadline({ ...none, Fresh: fresh }, pageOnly)).toBe(headline);
+  });
+
+  it("never calls a queue true while a post can't be read", () => {
+    expect(queueHeadline({ ...none, Fresh: 9, "Can't check": 1 }, 0)).not.toContain('All');
+  });
+});
+
+describe('the ticket stack', () => {
+  const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 0, Stale: 0, "Can't check": 0, Checking: 0, Held: 0 } as Record<Badge, number>;
+  const now = new Date('2026-10-30T12:00:00Z');
+  const hold = (state: string, secondsAgo: number) => ({
+    id: 7,
+    state,
+    reason: 'sold out',
+    originalDueAt: '2026-11-02T03:30:00.000Z',
+    tagless: false,
+    updatedAt: new Date(now.getTime() - secondsAgo * 1000).toISOString(),
+  });
+  const page = async (rows: TimelineRow[]) =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} />).toString());
+
+  it.each<{ name: string; over: Partial<TimelineRow>; state: string }>([
+    { name: 'fresh', over: {}, state: 'post-fresh' },
+    { name: 'stale', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, state: 'post-stale' },
+    { name: 'held', over: { hold: hold('held', 600) }, state: 'post-held' },
+    { name: "can't check", over: { linkVerdicts: ['cant_check'] }, state: 'post-hollow' },
+    { name: 'checking', over: { linkVerdicts: ['checking'] }, state: 'post-hollow' },
+    { name: 'not checked', over: { linkVerdicts: [undefined] }, state: 'post-hollow' },
+    { name: 'no link', over: { hosts: [], linkVerdicts: [] }, state: 'post-pale' },
+  ])('a $name post is a $state ticket', async ({ over, state }) => {
+    expect(await page([row(over)])).toContain(`class="post ${state}"`);
+  });
+
+  it('a live page swaps in changes by script, with the refresh as its no-script fallback; a calm page has neither', async () => {
+    const live = await page([row({ sample: true })]);
+    expect(live).toContain('<noscript><meta http-equiv="refresh" content="3;url=/?live=1"/></noscript>');
+    expect(live).toContain('<script id="live" data-url="/?live=1" data-seconds="3">');
+    expect(live).toContain('id="live-post-p1"');
+
+    const calm = await page([row()]);
+    expect(calm).not.toContain('<script');
+    expect(calm).not.toContain('http-equiv="refresh"');
+  });
+
+  it('says it is reading while the first sync runs, and never counts 0 posts before it knows', async () => {
+    const html = String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, syncing: true }} csrf="t" now={now} />).toString());
+
+    expect(html).toContain('Reading your queue');
+    expect(html).not.toContain('0 upcoming posts');
+  });
+
+  it('never says "still true" of a post Lastcall only saw load (§8.2 rule 7)', async () => {
+    const link = (tierUsed: 1 | 2 | 3): LinkEvidence => ({
+      displayUrl: 'https://shop.example.com/a',
+      evidence: [],
+      ignored: false,
+      verdict: { verdict: 'fresh', reason: '', tierUsed, conflicts: [], decidedAt: now },
+    });
+    const html = String(
+      await (
+        <TimelinePage
+          email="u@example.com"
+          groups={groupByDay([row({ postId: 'a', links: [link(3)] }), row({ postId: 'b', links: [link(1)] })])}
+          summary={{ counts: { ...counts, Fresh: 2 }, lastSyncFailed: false }}
+          csrf="t"
+          now={now}
+        />
+      ).toString(),
+    );
+
+    expect(html).toContain('1 post still true, 1 post whose page loads');
+    expect(html).not.toContain('All 2 checked posts');
+  });
+
+  it('fails closed: a Fresh post with no links loaded is never called true', async () => {
+    const html = String(
+      await (<TimelinePage email="u@example.com" groups={groupByDay([row()])} summary={{ counts: { ...counts, Fresh: 1 }, lastSyncFailed: false }} csrf="t" now={now} />).toString(),
+    );
+
+    expect(html).toContain('1 post whose page loads');
+  });
+
+  it('says automatic restores are paused while a freeze is on, and stops once Unfreeze has been tried', async () => {
+    const frozen = (lastError?: string) => row({ hold: { ...hold('held', 600), reason: 'frozen', ...(lastError && { lastError }) } });
+    const PAUSED = 'restore on their own until you unfreeze';
+
+    expect(await page([frozen()])).toContain(PAUSED);
+    expect(await page([frozen('No free slot in the next 14 days')])).not.toContain(PAUSED);
+  });
+
+  it('a hostile excerpt on a live page stays text: the only script is ours', async () => {
+    const html = await page([row({ sample: true, excerpt: '<img src=x onerror=alert(1)><script>alert(1)</script>' })]);
+
+    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(html).not.toContain('<img');
+  });
+
+  it('draws one square per post on the queue map, in publishing order', async () => {
+    const html = await page([
+      row({ postId: 'b', dueAt: '2026-11-03T09:00:00.000Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),
+      row({ postId: 'a', dueAt: '2026-11-02T09:00:00.000Z' }),
+    ]);
+
+    const map = html.slice(html.indexOf('class="queue-map"'), html.indexOf('</ol>'));
+    expect(map.match(/class="sq [^"]*"/g)).toEqual(['class="sq sq-fresh"', 'class="sq sq-stale"']);
+    expect(html).toContain('aria-hidden="true"');
+  });
+
+  it('lifts a ticket out only on the render right after the hold', async () => {
+    expect(await page([row({ hold: hold('held', 1) })])).toContain('class="post post-held post-out"');
+    expect(await page([row({ hold: hold('held', 30) })])).not.toContain('post-held post-out"');
+  });
+
+  it('drops a ticket back only on the render right after the restore', async () => {
+    expect(await page([row({ hold: hold('restored', 1) })])).toContain('class="post post-fresh post-back"');
+    expect(await page([row({ hold: hold('restored', 30) })])).not.toContain('post-fresh post-back"');
+    expect(await page([row({ hold: hold('failed', 1) })])).not.toContain('post-fresh post-back"');
   });
 });
 
@@ -163,7 +309,7 @@ describe('TimelinePage markup', () => {
     const html = await page([]);
 
     expect(html).toContain('Your queue has no upcoming posts in the next 30 days.');
-    expect(html).toMatch(/<a href="\/try"[^>]*>Try it with a sample post<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Try it with a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
@@ -225,26 +371,67 @@ describe('evidence drawer (P2-10)', () => {
     expect(html).toContain('https://shop.example.com/products/tee');
     expect(html).toContain('https://gig.example.com/e/1');
     for (const cell of ['shopify-feed', 'unavailable', 'available=false variants=1', 'jsonld', 'availability: InStock', '2026-10-30 11:58 UTC']) {
-      expect(html).toContain(`<td>${cell}</td>`);
+      expect(html).toMatch(new RegExp(`<dd[^>]*>${cell}</dd>`));
     }
-    expect(html).toContain('<td>1</td>');
-    expect(html).toContain('<td>2</td>');
+    expect(html).toContain('<dd>1</dd>');
+    expect(html).toContain('<dd>2</dd>');
     expect(html).toContain('Last checked 2026-10-30 11:59 UTC');
     expect(html).toContain('Conflicts');
     expect(html).toContain('<li>jsonld: in stock</li>');
     expect(html).toContain('Notice: event postponed');
   });
 
-  it('labels table columns for screen readers and shows no drawer for a post without links', async () => {
+  it('labels every evidence field and shows no drawer for a post without links', async () => {
     const html = await render();
     for (const heading of ['Tier', 'Source', 'Says', 'Detail', 'Excerpt', 'Fetched']) {
-      expect(html).toContain(`<th scope="col">${heading}</th>`);
+      expect(html).toContain(`<dt>${heading}</dt>`);
     }
     expect(html.match(/<details>/g)).toHaveLength(1);
   });
 
   it('shows the next check time in the summary', async () => {
     expect(await render()).toContain('Next check 2026-10-30 12:15 UTC');
+  });
+});
+
+describe('a held post with nothing left to check', () => {
+  const page = (rowOver: Partial<TimelineRow>) =>
+    String(
+      <TimelinePage
+        email="a@example.com"
+        groups={groupByDay([row(rowOver)])}
+        summary={{ counts: { Stale: 0, Held: 1, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 0, 'No link': 0 }, lastSyncFailed: false }}
+        csrf="c"
+      />,
+    );
+  const hold = { id: 1, state: 'held', reason: 'sold out', originalDueAt: '2026-11-02T03:30:00.000Z', tagless: false };
+  const link = (ignored: boolean): LinkEvidence => ({ displayUrl: 'https://shop.test/products/a', evidence: [], ignored });
+
+  it('says it needs Restore now when every link is ignored', () => {
+    expect(page({ hold, links: [link(true)] })).toContain('tell when to restore it');
+  });
+
+  it('says nothing while a link still counts', () => {
+    expect(page({ hold, links: [link(true), link(false)] })).not.toContain('tell when to restore');
+  });
+
+  it('prints no stray 0 for a post without links', () => {
+    expect(page({ hold, links: [] })).not.toMatch(/>0</);
+  });
+});
+
+describe('media problems (FR-C4)', () => {
+  it('shows each problem on the post, in text, and offers no action for it', () => {
+    const html = String(
+      <TimelinePage
+        email="a@example.com"
+        groups={groupByDay([row({ linkVerdicts: ['fresh'], mediaProblems: ['it answers HTTP 403'] })])}
+        summary={{ counts: { Stale: 0, Held: 0, "Can't check": 0, Checking: 0, 'Not checked yet': 0, Fresh: 1, 'No link': 0 }, lastSyncFailed: false }}
+        csrf="c"
+      />,
+    );
+    expect(html).toContain('Media problem: it answers HTTP 403.');
+    expect(html).not.toContain('/hold');
   });
 });
 
@@ -257,6 +444,16 @@ describe('first-scan summary (P4-04)', () => {
   const YOUTUBE = 'https://www.youtube.com/watch?v=abc123';
   const ETSY = 'https://www.etsy.com/listing/1';
   const PAGE = 'https://blog.test/event';
+
+  it('a job board link is readable before any check, like every platform feed', () => {
+    const job = 'https://job-boards.greenhouse.io/acme/jobs/1';
+    expect(scanSummary([post(link(job))])).toMatchObject({ readable: 1, pending: 0 });
+  });
+
+  it("doesn't call a link readable once its check found no feed", () => {
+    expect(scanSummary([post(link(SHOPIFY, [ev(3, 'available')]))])).toMatchObject({ readable: 0 });
+    expect(scanSummary([post(link(SHOPIFY))])).toMatchObject({ readable: 1 });
+  });
 
   it('counts posts the way the spec example reads', () => {
     const rows = [

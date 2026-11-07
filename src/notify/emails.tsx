@@ -1,9 +1,10 @@
 import { raw } from 'hono/html';
+import type { Child } from 'hono/jsx';
 
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
 
-export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up';
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media';
 
 /** One post as an email shows it. Times are already in the channel's zone. */
 export type PostLine = {
@@ -31,7 +32,7 @@ export type EmailData = {
 };
 
 type Action = { label: string; url: string };
-type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[] };
+type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[]; postOnly?: boolean };
 
 const confirm = (appBaseUrl: string, query: Record<string, string>) => `${appBaseUrl}/confirm?${new URLSearchParams(query).toString()}`;
 
@@ -74,6 +75,13 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
         lead: ["Lastcall couldn't check a link in this post twice in a row, and it's due within 2 hours. Lastcall won't act on it."],
         actions: [],
       };
+    case 'media':
+      return {
+        subject: `Media problem · ${channel}`,
+        lead: [`An image or video in this post may not publish: ${data.why ?? 'it could not be read'}. Lastcall changed nothing in Buffer.`],
+        actions: [],
+        postOnly: true,
+      };
     case 'reconnect':
       return {
         subject: 'Reconnect Lastcall to Buffer',
@@ -88,22 +96,45 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
   }
 }
 
-const postFields = (p: PostLine): [string, string][] => [
+/** `postOnly` is for a change that isn't about the post's link: the link's reason and evidence would contradict it. */
+const postFields = (p: PostLine, postOnly = false): [string, string][] => [
   ['Post', `${p.network} · ${p.channelName}, scheduled ${p.dueAtLocal}`],
   ['Text', p.excerpt],
-  ['Link', p.link],
-  ['Why', p.reason],
-  ['Evidence', p.evidenceLine],
+  ...(postOnly
+    ? []
+    : ([
+        ['Link', p.link],
+        ['Why', p.reason],
+        ['Evidence', p.evidenceLine],
+      ] as [string, string][])),
 ];
 
-const LINK = 'color:#1e40af';
+const LINK = 'color:#284b63';
+const BUTTON = 'display:inline-block;padding:12px 20px;background:#284b63;color:#ffffff;border-radius:6px;font-weight:600;text-decoration:none';
+const PANEL = 'margin:1rem 0;padding:0.75rem 1rem;background:#fbfcfa;border-radius:6px;';
+const FOOTER = 'Lastcall · Built on the Buffer API';
 
-function PostBlock({ post }: { post: PostLine }) {
+/** The app's ticket colours: yellow needs the user, teal is out of the queue, slate is back in it. */
+const TONE: Record<EmailEvent, string> = {
+  stale: '#ffd23f',
+  cant_restore: '#ffd23f',
+  reconnect: '#ffd23f',
+  media: '#ffd23f',
+  heads_up: '#ffd23f',
+  held: '#3c6e71',
+  restored: '#284b63',
+};
+
+function Ticket({ event }: { event: EmailEvent }) {
+  return <span style={`display:inline-block;width:14px;height:14px;margin-right:8px;border-radius:3px;background:${TONE[event]}`} />;
+}
+
+function PostBlock({ post, postOnly }: { post: PostLine; postOnly?: boolean | undefined }) {
   return (
-    <dl>
-      {postFields(post).map(([label, value]) => (
+    <dl style={PANEL}>
+      {postFields(post, postOnly).map(([label, value]) => (
         <>
-          <dt style="font-weight:600">{label}</dt>
+          <dt style="font-weight:600;font-size:0.875rem;color:#44585f">{label}</dt>
           <dd style="margin:0 0 0.5rem 0">{label === 'Link' ? <a href={value} style={LINK}>{value}</a> : value}</dd>
         </>
       ))}
@@ -111,44 +142,61 @@ function PostBlock({ post }: { post: PostLine }) {
   );
 }
 
-function Html({ c, post }: { c: Content; post?: PostLine | undefined }) {
+/** One change: its lead, post and actions. */
+function Body({ c, post }: { c: Content; post?: PostLine | undefined }) {
+  return (
+    <>
+      {c.lead.map((line) => (
+        <p>{line}</p>
+      ))}
+      {post && <PostBlock post={post} postOnly={c.postOnly} />}
+      {c.list?.map((p) => <PostBlock post={p} />)}
+      {c.actions.map((a) => (
+        <p>
+          <a href={a.url} style={BUTTON}>
+            {a.label}
+          </a>
+        </p>
+      ))}
+    </>
+  );
+}
+
+function Page({ title, event, children }: { title: string; event?: EmailEvent; children: Child }) {
   return (
     <>
       {raw('<!doctype html>')}
       <html lang="en">
-        <body style="font:16px/1.5 system-ui,sans-serif;color:#222;background:#fff;max-width:36rem;margin:0 auto;padding:1rem">
-          <h1 style="font-size:1.25rem">{c.subject}</h1>
-          {c.lead.map((line) => (
-            <p>{line}</p>
-          ))}
-          {post && <PostBlock post={post} />}
-          {c.list?.map((p) => <PostBlock post={p} />)}
-          {c.actions.map((a) => (
-            <p>
-              <a href={a.url} style={LINK}>
-                {a.label}
-              </a>
-            </p>
-          ))}
-          <p style="color:#555;font-size:0.875rem">Lastcall · Built on the Buffer API</p>
+        <head>
+          <meta charset="utf-8" />
+          <title>{title}</title>
+        </head>
+        <body style="margin:0;font:16px/1.5 system-ui,sans-serif;color:#14262e;background:#e4ecea">
+          <div role="banner" style="padding:10px 16px;background:#284b63;color:#ffffff;font-weight:800;font-size:1.125rem">
+            Lastcall
+          </div>
+          <div role="main" style="max-width:36rem;margin:0 auto;padding:1rem">
+            <h1 style="font-size:1.375rem;line-height:1.25;margin:0.5rem 0 1rem">
+              {event && <Ticket event={event} />}
+              {title}
+            </h1>
+            {children}
+            <p style="color:#44585f;font-size:0.875rem">{FOOTER}</p>
+          </div>
         </body>
       </html>
     </>
   );
 }
 
-function text(c: Content, post: PostLine | undefined): string {
-  const block = (p: PostLine) => postFields(p).map(([label, value]) => `${label}: ${value}`).join('\n');
+function textBody(c: Content, post: PostLine | undefined): string[] {
+  const block = (p: PostLine) => postFields(p, c.postOnly).map(([label, value]) => `${label}: ${value}`).join('\n');
   return [
-    c.subject,
-    '',
     ...c.lead,
     ...(post ? ['', block(post)] : []),
     ...(c.list ?? []).flatMap((p) => ['', block(p)]),
     ...c.actions.flatMap((a) => ['', `${a.label}: ${a.url}`]),
-    '',
-    'Lastcall · Built on the Buffer API',
-  ].join('\n');
+  ];
 }
 
 /** Subject, accessible HTML and a plain-text alternative for one event. */
@@ -157,5 +205,31 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
   // No header injection: a channel name or reason never carries a line break into the subject.
   c.subject = c.subject.replace(/[\r\n]+/g, ' ');
   const post = event === 'reconnect' ? undefined : data.post;
-  return { subject: c.subject, html: String(<Html c={c} post={post} />), text: text(c, post) };
+  const html = (
+    <Page title={c.subject} event={event}>
+      <Body c={c} post={post} />
+    </Page>
+  );
+  return { subject: c.subject, html: String(html), text: [c.subject, '', ...textBody(c, post), '', FOOTER].join('\n') };
+}
+
+/** FR-G3: every queued change in one email, each as its own email would read. */
+export function renderDigest(items: { event: EmailEvent; data: EmailData }[], appBaseUrl: string): { subject: string; html: string; text: string } {
+  const subject = `Lastcall digest: ${items.length} ${items.length === 1 ? 'change' : 'changes'}`;
+  const sections = items.map(({ event, data }) => ({ event, c: content(event, data, appBaseUrl), post: data.post }));
+  const html = (
+    <Page title={subject}>
+      {sections.map(({ event, c, post }) => (
+        <>
+          <h2 style="font-size:1.125rem;margin-top:1.75rem">
+            <Ticket event={event} />
+            {c.subject}
+          </h2>
+          <Body c={c} post={post} />
+        </>
+      ))}
+    </Page>
+  );
+  const lines = sections.flatMap(({ c, post }) => ['', c.subject, '', ...textBody(c, post)]);
+  return { subject, html: String(html), text: [subject, ...lines, '', FOOTER].join('\n') };
 }

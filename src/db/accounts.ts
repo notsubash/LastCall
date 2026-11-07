@@ -48,6 +48,8 @@ export function attachGrant(db: Database, grantId: number, account: { id: string
  */
 export function deleteUserData(db: Database, userId: number): void {
   db.transaction(() => {
+    // Shared link rows outlive the user: the URL they wrote goes, tracking parameters and all, leaving the match key.
+    db.prepare('UPDATE links SET display_url = match_key WHERE match_key IN (SELECT match_key FROM post_links WHERE user_id = ?)').run(userId);
     db.prepare('UPDATE buffer_requests SET user_id = NULL, grant_id = NULL WHERE user_id = ?').run(userId);
     db.prepare('INSERT OR IGNORE INTO retired_user_ids (id) VALUES (?)').run(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);

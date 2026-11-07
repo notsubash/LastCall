@@ -12,6 +12,7 @@ import {
   finishWrite,
   getHold,
   getPostForHold,
+  heldOriginalTimes,
   heldTagFor,
   liveHold,
   logWrite,
@@ -35,15 +36,16 @@ export type Trigger = 'manual' | 'auto';
 export type HoldOutcome = { postId: string } & (
   | { kind: 'held'; holdId: number; tagless: boolean }
   | { kind: 'skipped'; why: 'not stale' | 'already held' | 'changed' | 'not found' }
-  | { kind: 'failed'; holdId: number; message: string }
+  /** `final`: Buffer refused the whole request (429, lost grant), so another batch now would only be refused too. */
+  | { kind: 'failed'; holdId: number; message: string; final?: true }
   | { kind: 'uncertain'; holdId: number }
 );
 export type RestoreOutcome = { holdId: number } & (
   | { kind: 'restored'; at: string; slot: boolean }
   | { kind: 'released' }
-  | { kind: 'cant_restore'; why: string }
+  | { kind: 'cant_restore'; why: string; final?: true }
   | { kind: 'not_found' }
-  | { kind: 'failed'; message: string }
+  | { kind: 'failed'; message: string; final?: true }
   | { kind: 'uncertain' }
 );
 
@@ -54,6 +56,8 @@ const REREAD_FAILED = "Buffer didn't answer the re-read";
 /** The message restore gives for a hold that exists but isn't `held`. */
 export const NOT_HELD = 'This post is not held';
 const NO_SLOT = 'No free slot in the next 14 days';
+/** Planned this far past the 10-minute rule: a post crossing it during the re-read would fail its whole document at the guard. */
+const PLAN_MARGIN_MS = 2 * 60_000;
 /** A Buffer failure message is stored (activity, last_error) at most this long. */
 const MAX_BUFFER_MESSAGE = 200;
 
@@ -102,6 +106,9 @@ function chunksByOrg<T extends { orgId: string }>(items: T[]): T[][] {
 const changedSince = (read: ReadPost, post: PostForHold) =>
   read.status !== 'scheduled' || !sameTime(read.dueAt, post.dueAt) || sha256(read.text) !== post.textHash;
 
+/** Whether a hold must leave this post alone. FR-F6: a freeze keeps every scheduled post from publishing, edited or not. */
+const leaveAlone = (read: ReadPost, post: Started['post']) => (post.stale.reason === 'frozen' ? read.status !== 'scheduled' : changedSince(read, post));
+
 /**
  * FR-F2: holds the posts that are Stale on their latest check (non-negotiable 2) and not already held. Per
  * organization and per 30 posts: one re-read, the held tag ensured, the holds and WAL rows written, then one edit
@@ -129,6 +136,31 @@ export function hold(deps: HoldDeps, userId: number, postIds: string[], trigger:
   });
 }
 
+/**
+ * FR-F6: holds these posts because the user asked for a freeze, whatever their verdict. It is the one hold no verdict
+ * causes, so it takes the same chunk path as `hold`: re-read, tag, WAL, edit, retry. At most one batch per call.
+ */
+export function freezeBatch(deps: HoldDeps, userId: number, postIds: string[]): Promise<HoldOutcome[]> {
+  return withUserLock(userId, async () => {
+    const { db } = deps;
+    const outcomes = new Map<string, HoldOutcome>();
+    const candidates: Started['post'][] = [];
+    for (const postId of new Set(postIds)) {
+      const post = getPostForHold(db, userId, postId);
+      if (!post) outcomes.set(postId, { postId, kind: 'skipped', why: 'not found' });
+      else if (liveHold(db, userId, postId)) outcomes.set(postId, { postId, kind: 'skipped', why: 'already held' });
+      else candidates.push({ ...post, stale: { reason: 'frozen', tier: null, evidenceId: null } });
+    }
+    if (candidates.length > 0) {
+      const grantId = grantFor(db, userId);
+      for (const chunk of chunksByOrg(candidates)) {
+        for (const outcome of await holdChunk(deps, grantId, userId, chunk, 'manual')) outcomes.set(outcome.postId, outcome);
+      }
+    }
+    return postIds.map((id) => outcomes.get(id)!);
+  });
+}
+
 type Started = { post: PostForHold & { stale: NonNullable<PostForHold['stale']> }; tagId: string | null; holdId: number; writeId: number };
 
 async function holdChunk(
@@ -145,7 +177,7 @@ async function holdChunk(
   chunk.forEach((post, i) => {
     const read = reads[i];
     if (!read) outcomes.push({ postId: post.id, kind: 'skipped', why: 'not found' });
-    else if (changedSince(read, post)) {
+    else if (leaveAlone(read, post)) {
       logActivity(db, userId, 'hold_skipped', 'Not held: changed in Buffer since the last sync', { postId: post.id }, deps.now());
       outcomes.push({ postId: post.id, kind: 'skipped', why: 'changed' });
     } else ready.push({ post, read });
@@ -197,10 +229,10 @@ async function holdChunk(
   retry.forEach(({ started, message }, i) => {
     const read = rereads?.[i];
     finishWrite(db, userId, started.writeId, `failed: ${message}`, 'failed', message, deps.now());
-    if (read && !changedSince(read, started.post)) {
+    if (read && !leaveAlone(read, started.post)) {
       const next = start(started.post, read, started.holdId);
       again.push(next);
-    } else outcomes.push(settle(deps, userId, started, { ok: false, message }, trigger, true));
+    } else outcomes.push(settle(deps, userId, started, { ok: false, message, ...(!rereads && { final: true as const }) }, trigger, true));
   });
   if (again.length === 0) return outcomes;
   const resent = await sendAll(deps, grantId, again.map((a) => a.input), 'hold retry');
@@ -220,7 +252,7 @@ function settle(deps: HoldDeps, userId: number, started: Started, result: Sent, 
   if (!result.ok) {
     if (!finished) finishWrite(db, userId, writeId, `failed: ${result.message}`, 'failed', result.message, deps.now());
     logActivity(db, userId, 'hold_failed', `Hold failed: ${result.message}`, refs, deps.now());
-    return { postId: post.id, kind: 'failed', holdId, message: result.message };
+    return { postId: post.id, kind: 'failed', holdId, message: result.message, ...(result.final && { final: true as const }) };
   }
   finishWrite(db, userId, writeId, 'ok', 'held', null, deps.now());
   logActivity(db, userId, 'hold', `Held: ${post.stale.reason}`, refs, deps.now());
@@ -279,15 +311,17 @@ function stillHeld(db: Database, userId: number, hold: Hold, read: ReadPost | nu
 
 /**
  * FR-F3: restores held posts. The time is the original one when it's at least 10 minutes away, else the channel's
- * next free slot (no slot → can't restore, 0 requests). Per organization and per 30: one re-read (FR-F7: a post the
- * user changed is released, not edited), then one edit document. A refused alias is re-read and retried once.
- * Outcomes come back in `holdIds` order.
+ * next free slot. Per organization and per 30: one re-read (FR-F7: a post the user changed is released, not edited),
+ * then one edit document. A refused alias is re-read and retried once. Outcomes come back in `holdIds` order.
+ * No slot → can't restore. A manual restore still re-reads, so a post the user scheduled by hand can't stay stuck; an
+ * automatic one doesn't, because it retries and would spend the shared budget each time.
  */
 export function restore(deps: HoldDeps, userId: number, holdIds: number[], trigger: Trigger): Promise<RestoreOutcome[]> {
   return withUserLock(userId, async () => {
     const { db } = deps;
     const outcomes = new Map<number, RestoreOutcome>();
     const ready: Planned[] = [];
+    const noSlot: { hold: Hold; why: string; orgId: string }[] = [];
     // Slots given out in this call, per channel, so two restores never share one.
     const taken = new Map<string, Date[]>();
     for (const holdId of new Set(holdIds)) {
@@ -296,7 +330,8 @@ export function restore(deps: HoldDeps, userId: number, holdIds: number[], trigg
       else if (found.state !== 'held') outcomes.set(holdId, { holdId, kind: 'failed', message: NOT_HELD });
       else {
         const plan = planTime(db, userId, found, taken.get(found.channelId) ?? [], deps.now());
-        if ('why' in plan) outcomes.set(holdId, cantRestore(deps, userId, found, plan.why, trigger));
+        if ('why' in plan && trigger === 'manual') noSlot.push({ hold: found, why: plan.why, orgId: found.orgId });
+        else if ('why' in plan) outcomes.set(holdId, cantRestore(deps, userId, found, plan.why, trigger));
         else {
           taken.set(found.channelId, [...(taken.get(found.channelId) ?? []), plan.at]);
           ready.push({ hold: found, ...plan });
@@ -307,6 +342,12 @@ export function restore(deps: HoldDeps, userId: number, holdIds: number[], trigg
       const grantId = grantFor(db, userId);
       for (const chunk of chunksByOrg(ready.map((r) => ({ ...r, orgId: r.hold.orgId })))) {
         for (const outcome of await restoreChunk(deps, grantId, userId, chunk, trigger)) outcomes.set(outcome.holdId, outcome);
+      }
+    }
+    if (noSlot.length > 0) {
+      const grantId = grantFor(db, userId);
+      for (const chunk of chunksByOrg(noSlot)) {
+        for (const outcome of await settleNoSlot(deps, grantId, userId, chunk, trigger)) outcomes.set(outcome.holdId, outcome);
       }
     }
     return holdIds.map((id) => outcomes.get(id)!);
@@ -323,14 +364,32 @@ function planTime(db: Database, userId: number, hold: Hold, taken: Date[], now: 
     originalDueAt: new Date(hold.originalDueAt),
     schedule: channel?.schedule ?? [],
     timeZone,
-    occupied: [...occupiedTimes(db, userId, hold.channelId, hold.postId), ...taken],
-    now,
+    occupied: [...occupiedTimes(db, userId, hold.channelId, hold.postId), ...heldOriginalTimes(db, userId, hold.channelId, hold.id), ...taken],
+    now: new Date(now.getTime() + PLAN_MARGIN_MS),
   });
   if (time) return { at: time.at, slot: time.kind === 'slot' };
   return { why: isKnownTimeZone(timeZone) ? NO_SLOT : 'Unknown channel time zone' };
 }
 
-function cantRestore(deps: HoldDeps, userId: number, hold: Hold, why: string, trigger: Trigger): RestoreOutcome {
+/** FR-F7 for a post with nowhere to go: released if the user changed it, else can't restore. A failed read releases nothing. */
+async function settleNoSlot(deps: HoldDeps, grantId: number, userId: number, chunk: { hold: Hold; why: string }[], trigger: Trigger): Promise<RestoreOutcome[]> {
+  const { db } = deps;
+  let reads: (ReadPost | null)[] | undefined;
+  try {
+    reads = await readPosts(deps.gateway, grantId, chunk.map((c) => c.hold.postId), 'restore read');
+  } catch (err) {
+    if (!(err instanceof BufferError || err instanceof RateLimitedError)) throw err;
+  }
+  return chunk.map(({ hold, why }, i) => {
+    if (!reads) return { ...cantRestore(deps, userId, hold, why, trigger), final: true as const };
+    if (stillHeld(db, userId, hold, reads[i] ?? null)) return cantRestore(deps, userId, hold, why, trigger);
+    releaseHold(db, userId, hold.id, deps.now());
+    logActivity(db, userId, 'release', CHANGED_BY_YOU, { postId: hold.postId, holdId: hold.id, trigger }, deps.now());
+    return { holdId: hold.id, kind: 'released' };
+  });
+}
+
+function cantRestore(deps: HoldDeps, userId: number, hold: Hold, why: string, trigger: Trigger): Extract<RestoreOutcome, { kind: 'cant_restore' }> {
   const message = why.slice(0, MAX_BUFFER_MESSAGE);
   setHoldError(deps.db, userId, hold.id, message, deps.now());
   logActivity(deps.db, userId, 'cant_restore', `Can't restore: ${message}`, { postId: hold.postId, holdId: hold.id, trigger }, deps.now());
@@ -372,7 +431,7 @@ async function restoreChunk(deps: HoldDeps, grantId: number, userId: number, chu
     for (const p of chunk) {
       setHoldError(db, userId, p.hold.id, REREAD_FAILED, deps.now());
       logActivity(db, userId, 'restore_failed', `Restore failed: ${REREAD_FAILED}`, { postId: p.hold.postId, holdId: p.hold.id }, deps.now());
-      outcomes.push({ holdId: p.hold.id, kind: 'failed', message: REREAD_FAILED });
+      outcomes.push({ holdId: p.hold.id, kind: 'failed', message: REREAD_FAILED, final: true });
     }
     return outcomes;
   }
@@ -387,7 +446,8 @@ async function restoreChunk(deps: HoldDeps, grantId: number, userId: number, chu
     if (!result.ok) {
       finishWrite(db, userId, writeId, `failed: ${result.message}`, 'held', result.message, deps.now());
       if (!final && !result.final) return 'retry';
-      outcomes.push(cantRestore(deps, userId, planned.hold, result.message, trigger));
+      const refused = cantRestore(deps, userId, planned.hold, result.message, trigger);
+      outcomes.push(result.final ? { ...refused, final: true } : refused);
       return undefined;
     }
     const at = planned.at.toISOString();
@@ -407,7 +467,7 @@ async function restoreChunk(deps: HoldDeps, grantId: number, userId: number, chu
   // Partial batch failure (§11): one re-read and one more try. A second refusal is reported (Q12).
   const rereads = await reread(failed.map((f) => f.planned), 'restore retry read');
   if (!rereads) {
-    for (const f of failed) outcomes.push(cantRestore(deps, userId, f.planned.hold, REREAD_FAILED, trigger));
+    for (const f of failed) outcomes.push({ ...cantRestore(deps, userId, f.planned.hold, REREAD_FAILED, trigger), final: true });
     return outcomes;
   }
   const again = prepare(failed.map((f) => f.planned), rereads);
@@ -474,12 +534,14 @@ async function reconcileUser(deps: HoldDeps, userId: number, before: Date): Prom
       const dueAt = state === 'restored' ? write.intendedDueAt : undefined;
       finishWrite(db, userId, write.id, `reconciled: ${state}`, state, state === 'failed' ? 'not confirmed by Buffer' : null, deps.now(), dueAt);
       // The answer was lost, so no email went out with the write (FR-G1): the settled change gets its email now.
+      // A freeze sends no email, so neither does its reconcile: the user is watching the run.
+      const frozen = found?.reason === 'frozen';
       const refs = { holdId: write.holdId };
-      if (write.kind === 'hold' && state === 'held') enqueue(db, userId, 'held', `held:${write.holdId}`, write.postId, refs, deps.now());
+      if (write.kind === 'hold' && state === 'held' && !frozen) enqueue(db, userId, 'held', `held:${write.holdId}`, write.postId, refs, deps.now());
       if (write.kind === 'restore' && state === 'restored') {
         enqueue(db, userId, 'restored', `restored:${write.holdId}`, write.postId, { ...refs, at: dueAt }, deps.now());
       }
-      if (write.kind === 'hold' && state === 'failed') {
+      if (write.kind === 'hold' && state === 'failed' && !frozen) {
         enqueue(db, userId, 'stale', `stale-unconfirmed:${write.holdId}`, write.postId, { couldNotHold: "Buffer didn't confirm the hold" }, deps.now());
       }
       const message = state === 'released' ? CHANGED_BY_YOU : `Checked with Buffer after an unconfirmed change: ${state}`;

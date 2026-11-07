@@ -29,9 +29,13 @@ What's set up in this repo, what to enable later, and when to use each piece.
 | `playwright` | Enable in phase 4 | Driving the judge path end to end, screenshots at 360px, accessibility checks. Runs through `npx` |
 | `pr-review-toolkit`, `commit-commands` | Optional | Useful once the repo is on GitHub with PRs |
 
+## Design tools (phase 5)
+
+- `impeccable`: the design pass (critique, audit, polish, states, accessibility). Installed in the project at `.agents/skills/impeccable/`, so it doesn't appear in the skill list: read its `SKILL.md`. `PRODUCT.md` holds its product context.
+- `mobbin` plugin: real-app references through `search_screens`, `search_flows` and `search_sections`. The MCP needs a paid Mobbin plan, so the phase 5 design pass ran without it.
+
 ## Skills already available at user level, and when they matter
 
-- `impeccable`: the phase 5 design pass (critique, audit, polish, states, accessibility). Also the demo shop's fictional brand.
 - `dataviz`: charts on the operator page (phase 5).
 - `writing-agent-tests`: when writing tests for the verdict engine, token owner and hold engine. These must catch real bugs, not mirror the implementation.
 - `code-review` / `security-review`: before G4 and G5 on the whole branch.

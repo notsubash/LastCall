@@ -1,0 +1,34 @@
+Design audit, 2026-11-07. Fictional data, real components, desktop Chrome.
+
+axe and overflow, 2 widths:
+clean: 44 pages at 2 widths
+
+keyboard walk:
+signed-out: 5 stops; first: Skip to content > Lastcall > Sign in with Buffer; problems: none
+timeline: 32 stops; first: Skip to content > Lastcall > Timeline; problems: none
+settings: 44 stops; first: Skip to content > Lastcall > Timeline; problems: none
+freeze: 28 stops; first: Skip to content > Lastcall > Timeline; problems: none
+try: 40 stops; first: Skip to content > Lastcall > Timeline; problems: none
+coverage: 22 stops; first: Skip to content > Lastcall > Timeline; problems: none
+confirm: 12 stops; first: Skip to content > Lastcall > Hold this post; problems: none
+delete: 28 stops; first: Skip to content > Lastcall > Timeline; problems: none
+shop-collection: 4 stops; first: Harbour Tee > Two-Tone Hoodie > Harbour Tee; problems: none
+{ skipVisible: true, afterSkip: 'See what Lastcall can read' }
+
+live update check (real browser):
+{
+  navigations: 1,
+  keep: 'Why: Stale: sold out',
+  animating: [ 'lift' ],
+  marker: 'same document',
+  freshDrawerOpen: true,
+  rowClass: 'post post-held post-out',
+  headline: '1 post held, and nothing needs you',
+  said: '1 post held, and nothing needs you',
+  active: 'SUMMARY',
+  focusAfter: 'Why: Fresh',
+  axeViolations: []
+}
+
+impeccable detect --json src/web src/notify/emails.tsx (the demo shop is a separate site):
+[]

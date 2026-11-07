@@ -8,6 +8,8 @@ export type SchedulerDeps = SyncDeps & {
   autoActions?: () => Promise<void>;
   reconcile?: () => Promise<void>;
   sendEmails?: () => Promise<void>;
+  /** Last in a tick: a slow media host must not delay a pre-flight hold. */
+  checkMedia?: () => Promise<void>;
   /** Hourly: the demo shop back to its default state (L18). */
   resetDemo?: () => void;
 };
@@ -23,11 +25,8 @@ const ORPHAN_GRANT_MS = 10 * MINUTE_MS;
 /** When housekeeping last ran, per database. */
 const housekept = new WeakMap<Database, number>();
 
-/**
- * The shared budget now: our ledger per window over every user, the latest Buffer headers whose reset hasn't passed,
- * and one user per active, attached grant.
- */
-export function currentBudget(db: Database, now: Date): ReturnType<typeof budgetState> {
+/** The budget's inputs: our ledger per window, the latest Buffer headers whose reset hasn't passed, and the connected users. */
+export function budgetInputs(db: Database, now: Date): Parameters<typeof budgetState>[0] {
   const count = db.prepare('SELECT count(*) AS n FROM buffer_requests WHERE at > ?');
   const ledger = {} as Record<Window, number>;
   for (const w of Object.keys(WINDOW_SECONDS) as Window[]) {
@@ -46,7 +45,12 @@ export function currentBudget(db: Database, now: Date): ReturnType<typeof budget
   const { n: users } = db
     .prepare("SELECT count(*) AS n FROM grants WHERE status = 'active' AND user_id IS NOT NULL")
     .get() as { n: number };
-  return budgetState({ ledger, header, users });
+  return { ledger, header, users };
+}
+
+/** The shared budget now, one user per active, attached grant. */
+export function currentBudget(db: Database, now: Date): ReturnType<typeof budgetState> {
+  return budgetState(budgetInputs(db, now));
 }
 
 /** One scheduler pass: due scheduled syncs, link checks, automatic actions, reconcile, emails, then hourly housekeeping (with the demo reset). */
@@ -79,6 +83,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   await deps.autoActions?.();
   await deps.reconcile?.();
   await deps.sendEmails?.();
+  await deps.checkMedia?.();
 
   const now = deps.now();
   const last = housekept.get(db);
@@ -93,7 +98,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
 }
 
 /** Syncs on an app open, unless the last sync was under 5 minutes ago or the budget has paused syncs. */
-export async function maybeAppOpenSync(deps: SyncDeps, userId: number): Promise<void> {
+export async function maybeAppOpenSync(deps: SyncDeps, userId: number, options: { force?: boolean } = {}): Promise<void> {
   const now = deps.now();
   // The last attempt, as in tick(): reloads during an outage must not start a new sync every time.
   const { last } = deps.db
@@ -103,7 +108,7 @@ export async function maybeAppOpenSync(deps: SyncDeps, userId: number): Promise<
        FROM users u WHERE u.id = ?`,
     )
     .get(userId) as { last: string };
-  if (last !== '' && now.getTime() - Date.parse(last) < APP_OPEN_DEBOUNCE_MS) return;
+  if (!options.force && last !== '' && now.getTime() - Date.parse(last) < APP_OPEN_DEBOUNCE_MS) return;
   if (!syncIntervalFor(currentBudget(deps.db, now)).appOpenAllowed) return;
   await syncUser(deps, userId, 'app-open');
 }

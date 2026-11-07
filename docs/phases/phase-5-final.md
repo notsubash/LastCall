@@ -13,15 +13,15 @@ FR-C4, FR-F6, FR-G3, FR-H4, FR-F5 (settings UI), §7 Greenhouse, Lever, Ashby an
 ## Work, in cut-list order (last = cut first)
 
 ### W5.1 Freeze and unfreeze (FR-F6). Cut last
-- "Freeze organization" holds every upcoming post in the organization with the tag `held: frozen`, in batches of 30 (each batch with its re-read). It shows progress, and lets the user cancel between batches.
+- "Freeze organization" syncs, then holds every post the organization has scheduled in the 30-day sync window, edited or not, with the tag `held: frozen`, in batches of 30 (each batch with its re-read). See ADR-0008. It shows progress, and lets the user cancel between batches.
 - "Unfreeze" restores in `dueAt` order. It skips posts changed by hand (FR-F7). Past times go to the next free slots, assigned so that no two restored posts share a slot (each assignment adds to `occupied`).
-- A post already held for another reason keeps that hold. Unfreeze doesn't restore it.
+- A post already held for another reason keeps that hold. Unfreeze doesn't restore it, and it doesn't restore on its own while the organization is frozen.
 
 ### W5.2 Per-rule settings (FR-F5 UI)
 Toggles for `sold out`, `job closed`, `event cancelled`, `page gone`, `video removed` → Notify or Hold automatically. All off by default. Each toggle explains what it does in one sentence. The auto-hold toggles are disabled, with an explanation, while the harness gate is failing (P3-13).
 
 ### W5.3 Greenhouse checker (tier 1)
-`boards.greenhouse.io/<token>/jobs/<id>`, `job-boards.greenhouse.io/…` and `?gh_jid=` → fetch `boards-api.greenhouse.io/v1/boards/<token>/jobs` (cached per board, ≥ 5 minutes). ID present → available. Absent → unavailable (`job closed`). API error → `none`.
+`boards.greenhouse.io/<token>/jobs/<id>`, `job-boards.greenhouse.io/…` and `?gh_jid=` → fetch `boards-api.greenhouse.io/v1/boards/<token>/jobs` (cached per board, ≥ 5 minutes). ID present → available. Absent → fetch the job's own page: gone or moved → a tier-3 sighting with the reason `job closed`, which rule 6 confirms, otherwise `none`, because an unlisted job stays reachable by link. API error → `none`.
 
 ### W5.4 Lever and Ashby checkers (tier 1)
 Same pattern. Lever: `api.lever.co/v0/postings/<company>?mode=json`. Ashby: `api.ashbyhq.com/posting-api/job-board/<org>`.

@@ -3,7 +3,7 @@ import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
 import { createMemoryMailer } from '../../test/support/memoryMailer';
-import { enqueue, sendPending } from './outbox';
+import { digestDay, enqueue, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -109,5 +109,170 @@ describe('email outbox (P3-08)', () => {
   it('rows queued before emails existed are never sent (migration 009)', () => {
     const rows = db.prepare("SELECT count(*) AS n FROM notifications WHERE sent_at IS NULL").get();
     expect(rows).toEqual({ n: 0 });
+  });
+
+  describe('daily digest (FR-G3, P5-07)', () => {
+    // 08:00 in New York on 2 November 2026 (EST, UTC−5).
+    const EIGHT = new Date('2026-11-02T13:00:00.000Z');
+    const at = (time: Date) => ({ db, mailer, appBaseUrl: APP, now: () => time });
+    const digestMode = () => db.prepare("UPDATE users SET digest_timezone = 'America/New_York' WHERE id = 1").run();
+    const queued = () => (db.prepare('SELECT count(*) AS n FROM notifications WHERE sent_at IS NULL').get() as { n: number }).n;
+
+    describe('digestDay', () => {
+      it.each([
+        ['07:59 local is too early', '2026-11-02T12:59:00.000Z', undefined, undefined],
+        ['08:00 local is due', '2026-11-02T13:00:00.000Z', undefined, '2026-11-02'],
+        ['08:59 local is still due: a slow tick', '2026-11-02T13:59:00.000Z', undefined, '2026-11-02'],
+        ['09:00 local is over until tomorrow', '2026-11-02T14:00:00.000Z', undefined, undefined],
+        ['already sent today', '2026-11-02T13:30:00.000Z', '2026-11-02', undefined],
+        ['sent yesterday', '2026-11-02T13:30:00.000Z', '2026-11-01', '2026-11-02'],
+        ['the zone follows daylight saving: 08:00 EDT is 12:00 UTC', '2026-10-30T12:00:00.000Z', undefined, '2026-10-30'],
+      ])('%s', (_, now, sent, expected) => {
+        expect(digestDay('America/New_York', new Date(now), sent)).toBe(expected);
+      });
+
+      it('an unknown zone counts as UTC', () => {
+        expect(digestDay('Mars/Olympus', new Date('2026-11-02T08:00:00.000Z'), undefined)).toBe('2026-11-02');
+      });
+    });
+
+    it('P5-07 changes wait, then one email at 08:00 lists all of them, holds and restores included', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      enqueue(db, 1, 'held', 'held:1', 'p1', { holdId: 1, matchKey: KEY }, NOW);
+      enqueue(db, 1, 'restored', 'restored:1', 'p1', { holdId: 1, at: '2026-11-03T15:00:00.000Z' }, NOW);
+
+      expect(await sendPending(at(EIGHT))).toBe(0);
+      expect(mailer.sent).toHaveLength(0);
+
+      expect(await sendDigests(at(EIGHT))).toBe(1);
+
+      expect(mailer.sent).toHaveLength(1);
+      const email = mailer.sent[0]!;
+      expect(email.to).toBe('a@example.com');
+      expect(email.subject).toBe('Lastcall digest: 3 changes');
+      for (const part of [email.text, email.html]) {
+        for (const line of ['Stale: sold out · fake.bsky.social', 'Held: sold out · fake.bsky.social', 'Restored · fake.bsky.social', 'Last few tees left']) {
+          expect(part).toContain(line);
+        }
+      }
+      expect(queued()).toBe(0);
+    });
+
+    it('drops a Stale row whose post has left the queue, and sends nothing if that was all', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      db.prepare("UPDATE posts SET left_queue_at = ? WHERE id = 'p1'").run(NOW.toISOString());
+
+      expect(await sendDigests(at(EIGHT))).toBe(0);
+
+      expect(mailer.sent).toHaveLength(0);
+      expect(queued()).toBe(0);
+    });
+
+    it('drops a Stale row whose link is Fresh again, and keeps the rest of the digest', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      enqueue(db, 1, 'restored', 'restored:1', 'p1', { holdId: 1, at: '2026-11-03T15:00:00.000Z' }, NOW);
+      db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'fresh', NULL, 1, '[]', ?)").run(KEY, new Date(NOW.getTime() + 60_000).toISOString());
+
+      await sendDigests(at(EIGHT));
+
+      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 change');
+      expect(mailer.sent[0]!.text).not.toContain('Hold this post');
+    });
+
+    it('a held row for a hold since restored offers no Restore', async () => {
+      digestMode();
+      db.prepare(
+        `INSERT INTO holds (id, user_id, post_id, org_id, channel_id, original_due_at, original_share_mode, tag_ids_before, reason, tagless, state, held_at, updated_at)
+         VALUES (1, 1, 'p1', 'o1', 'c1', ?, 'customScheduled', '[]', 'sold out', 0, 'restored', ?, ?)`,
+      ).run(NOW.toISOString(), NOW.toISOString(), NOW.toISOString());
+      enqueue(db, 1, 'held', 'held:1', 'p1', { holdId: 1, matchKey: KEY }, NOW);
+
+      await sendDigests(at(EIGHT));
+
+      expect(mailer.sent[0]!.text).toContain('Held: sold out');
+      expect(mailer.sent[0]!.text).not.toContain('Restore this post');
+    });
+
+    it('P5-07 one digest a day: a second tick and a later change wait for tomorrow', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      await sendDigests(at(EIGHT));
+      enqueue(db, 1, 'stale', 'stale:2', 'p1', { matchKey: KEY }, EIGHT);
+
+      expect(await sendDigests(at(new Date(EIGHT.getTime() + 60_000)))).toBe(0);
+      expect(mailer.sent).toHaveLength(1);
+
+      expect(await sendDigests(at(new Date(EIGHT.getTime() + 86_400_000)))).toBe(1);
+      expect(mailer.sent).toHaveLength(2);
+    });
+
+    it('P5-07 a quiet day sends nothing', async () => {
+      digestMode();
+      expect(await sendDigests(at(EIGHT))).toBe(0);
+      expect(mailer.sent).toHaveLength(0);
+    });
+
+    it('P5-07 reconnect is still immediate, and never waits for the digest', async () => {
+      digestMode();
+      enqueue(db, 1, 'reconnect', 'reconnect:1', null, {}, NOW);
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+
+      expect(await sendPending(at(new Date('2026-11-02T20:00:00.000Z')))).toBe(1);
+
+      expect(mailer.sent.map((e) => e.subject)).toEqual(['Reconnect Lastcall to Buffer']);
+      expect(queued()).toBe(1);
+    });
+
+    it('per-change users get no digest', async () => {
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      expect(await sendDigests(at(EIGHT))).toBe(0);
+      expect(await sendPending(at(EIGHT))).toBe(1);
+    });
+
+    it('a failed send is retried on the next tick, and the rows stay queued', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      mailer.failNext();
+
+      expect(await sendDigests(at(EIGHT))).toBe(0);
+      expect(queued()).toBe(1);
+
+      expect(await sendDigests(at(EIGHT))).toBe(1);
+      expect(mailer.sent).toHaveLength(1);
+    });
+
+    it('a mailer outage uses up no attempts: the rows survive it and go out once it recovers', async () => {
+      digestMode();
+      enqueue(db, 1, 'cant_restore', 'cant:1', 'p1', { holdId: 1, why: 'no slot' }, NOW);
+      for (let i = 0; i < 8; i++) {
+        mailer.failNext();
+        await sendDigests(at(EIGHT));
+      }
+
+      expect(row('cant:1')).toEqual({ sent_at: null, attempts: 0 });
+      expect(await sendDigests(at(new Date(EIGHT.getTime() + 86_400_000)))).toBe(1);
+    });
+
+    it('one row that can not be built never blocks the rest of the digest', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      enqueue(db, 1, 'stale', 'stale:bad', 'p1', { matchKey: KEY }, NOW);
+      db.prepare("UPDATE notifications SET refs = 'not json' WHERE dedupe_key = 'stale:bad'").run();
+
+      expect(await sendDigests(at(EIGHT))).toBe(1);
+
+      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 change');
+      expect(row('stale:bad')).toEqual({ sent_at: null, attempts: 1 });
+    });
+
+    it('logs the digest in the activity log', async () => {
+      digestMode();
+      enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
+      await sendDigests(at(EIGHT));
+      expect(listActivity(db, 1, 5).map((r) => r.message)).toContain('Emailed you: Lastcall digest: 1 change');
+    });
   });
 });

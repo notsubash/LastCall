@@ -1,7 +1,12 @@
 import { SHORTENER_HOSTS, TRACKING_PARAMS, WALLED_HOSTS } from '../../config';
+import { jobLink, type JobSource } from '../parse/jobs';
+import { wooProduct } from '../parse/woo';
 
 export type ExtractedLink = { url: string; source: 'text' | 'metadata' };
-export type CheckerId = 'shopify-feed' | 'youtube-oembed' | 'page' | 'shortener' | 'walled' | 'unrouted';
+export type CheckerId = 'shopify-feed' | 'youtube-oembed' | JobSource | 'woocommerce' | 'page' | 'shortener' | 'walled' | 'unrouted';
+
+/** Checkers that read a platform's own feed, so they answer for stock or status before any check has run. */
+export const FEED_CHECKERS: CheckerId[] = ['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby'];
 
 /** A URL is not glued to a preceding word character, `.` or `/` (so `Visithttps://` and `x.www.` do not match). */
 const TEXT_URL = /(?<![\w./])(?:https?:\/\/|www\.)\S+/gi;
@@ -53,8 +58,7 @@ export function matchKey(url: string): string {
 
 /**
  * Checker chain for a link (FR-C5). Accepts a URL or a match key; a bare host such as `www.etsy.com/x` is read as
- * https. Walled hosts come first, so a walled shortener (`amzn.to`) is never resolved. ATS job URLs use the page
- * chain until their API checkers arrive (phase 5).
+ * https. Walled hosts come first, so a walled shortener (`amzn.to`) is never resolved.
  */
 export function route(url: string): CheckerId {
   const parsed = parseRoutable(url);
@@ -63,7 +67,10 @@ export function route(url: string): CheckerId {
   if (WALLED_HOSTS.some(onHost)) return 'walled';
   if (SHORTENER_HOSTS.some(onHost)) return 'shortener';
   if (isYouTubeVideo(parsed)) return 'youtube-oembed';
+  const job = jobLink(parsed);
+  if (job) return job.source;
   if (SHOPIFY_PATH.test(parsed.pathname)) return 'shopify-feed';
+  if (wooProduct(parsed)) return 'woocommerce';
   return 'page';
 }
 

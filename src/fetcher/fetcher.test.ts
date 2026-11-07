@@ -307,6 +307,50 @@ describe('createFetcher', () => {
     });
   });
 
+  describe('peek: headers only, for media', () => {
+    it('an image far over the cap still answers, and its body is never read', async () => {
+      const big = new ReadableStream({ pull: (c) => c.enqueue(new Uint8Array(CAP)) });
+      const { fetchPage } = setup(async () => new Response(big, { headers: { 'content-type': 'image/png' } }));
+      expect(await fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: true, status: 200, contentType: 'image/png', body: '' });
+    });
+
+    it('keeps the redirects it followed', async () => {
+      const { fetchPage } = setup(async (url) => (url.endsWith('/a.png') ? redirect('https://cdn.test/b.png') : new Response('', { headers: { 'content-type': 'image/png' } })));
+      expect(await fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: true, redirects: ['https://cdn.test/b.png'] });
+    });
+
+    it('a 200 HTML challenge page is a block, so a bot wall is never reported as a broken image', async () => {
+      const wall = setup(async () => new Response('<title>Just a moment...</title>', { status: 200, headers: { 'content-type': 'text/html' } }));
+      expect(await wall.fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: false, error: 'blocked' });
+      const page = setup(async () => new Response('<p>a page</p>', { status: 200, headers: { 'content-type': 'text/html' } }));
+      expect(await page.fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: true, status: 200 });
+    });
+
+    it('a 403 HTML page is a block, as on a full fetch; a storage 403 stays an answer', async () => {
+      const html = setup(async () => new Response('no', { status: 403, headers: { 'content-type': 'text/html' } }));
+      expect(await html.fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: false, error: 'blocked' });
+      const xml = setup(async () => new Response('<Error/>', { status: 403, headers: { 'content-type': 'application/xml' } }));
+      expect(await xml.fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: true, status: 403 });
+    });
+
+    it('obeys Retry-After', async () => {
+      const { fetchPage } = setup(async () => new Response('', { status: 429, headers: { 'retry-after': '60' } }));
+      expect(await fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: false, error: 'rate_limited' });
+    });
+
+    it('refuses a redirect to a private address', async () => {
+      const { fetchPage } = setup(async () => redirect('https://internal.test/a.png'), { 'internal.test': ['10.0.0.1'] });
+      expect(await fetchPage('https://cdn.test/a.png', { peek: true })).toMatchObject({ ok: false, error: 'private_address' });
+    });
+
+    it('a peek and a full fetch never share a cache entry', async () => {
+      const { fetchPage, calls } = setup();
+      await fetchPage('https://cdn.test/a.png', { peek: true });
+      expect(await fetchPage('https://cdn.test/a.png')).toMatchObject({ body: 'ok' });
+      expect(calls).toHaveLength(2);
+    });
+  });
+
   describe('follow: stop at a hop the caller does not want fetched', () => {
     it('returns the redirect target without fetching it, and caches that separately', async () => {
       const { fetchPage, calls } = setup(async (url) =>

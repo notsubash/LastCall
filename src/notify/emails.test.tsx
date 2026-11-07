@@ -28,6 +28,23 @@ const IGNORE = `${APP}/confirm?action=ignore&post=post_1&link=${encodeURICompone
 const htmlHref = (url: string) => `href="${url.replaceAll('&', '&amp;')}"`;
 
 describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
+  it("FR-G2 a media email leaves out the link's reason and evidence: they're about something else", () => {
+    const email = renderEmail('media', { ...data, why: 'it answers HTTP 403' }, APP);
+
+    for (const part of [email.text, email.html]) {
+      expect(part).toContain(post.excerpt);
+      expect(part).not.toContain(post.evidenceLine);
+      expect(part).not.toContain(post.link);
+    }
+  });
+
+  it('FR-C4 a media problem names the post and says nothing changed', () => {
+    const email = renderEmail('media', { ...data, why: 'it answers HTTP 403' }, APP);
+    expect(email.subject).toContain('Media problem');
+    expect(email.text).toContain('it answers HTTP 403');
+    expect(email.text).toContain('Lastcall changed nothing in Buffer.');
+  });
+
   it.each<[EmailEvent, string, string[], string[]]>([
     ['stale', 'Stale: sold out · fake.bsky.social', [HOLD, IGNORE], [RESTORE]],
     ['held', 'Held: sold out · fake.bsky.social', [RESTORE], [HOLD, IGNORE]],

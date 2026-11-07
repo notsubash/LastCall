@@ -124,6 +124,18 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
   });
   afterEach(() => db.close());
 
+  it('deleteUserData drops the tracking parameters a user wrote from the shared link row', async () => {
+    const tracked = 'https://shop.test/products/tee?utm_source=newsletter';
+    const key = 'https://shop.test/products/tee';
+    await syncBoth();
+    db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify-feed', ?)").run(key, tracked, clock.toISOString());
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', ?, 'text')").run(aId, key);
+
+    deleteUserData(db, aId);
+
+    expect(db.prepare('SELECT display_url FROM links WHERE match_key = ?').get(key)).toEqual({ display_url: key });
+  });
+
   it('P3-10 deleteUserData removes every user-scoped row of one user, in every table, and keeps the other user', async () => {
     await syncBoth();
     setRule(db, aId, 'sold out', 'hold');
@@ -132,6 +144,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
       enqueue(db, userId, 'stale', `stale:${userId}:p1:1`, 'p1', {}, clock);
       db.prepare('INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, ?, ?)').run(userId, `sample-${userId}`, clock.toISOString());
       db.prepare("INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, 'held: job closed', ?)").run(userId, ORG, `tag-${userId}`);
+      db.prepare("INSERT INTO post_assets (user_id, post_id, url) VALUES (?, 'p1', 'https://cdn.test/a.png')").run(userId);
       db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, 'createTag', '{}', ?)").run(userId, clock.toISOString());
     }
     // Every table with a user_id column, found from the schema so a new table can't slip past this test.

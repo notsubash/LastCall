@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import { logActivity } from '../db/activity';
-import { renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
+import { getPostForHold, liveHold } from '../db/holds';
+import { renderDigest, renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
 import type { Mailer } from './mailer';
 
 // The email outbox (W3.6): a notifications row per change, keyed so a change is emailed once, sent by the tick.
@@ -8,6 +9,7 @@ import type { Mailer } from './mailer';
 
 const BATCH = 20;
 const MAX_ATTEMPTS = 5;
+const DIGEST_HOUR = 8;
 
 const SOURCE_LABEL: Record<string, string> = {
   'shopify-feed': 'Shopify feed',
@@ -15,6 +17,10 @@ const SOURCE_LABEL: Record<string, string> = {
   http: 'Page status',
   'page-hints': 'Page hints',
   'youtube-oembed': 'YouTube',
+  woocommerce: 'WooCommerce store',
+  greenhouse: 'Greenhouse job list',
+  lever: 'Lever job list',
+  ashby: 'Ashby job list',
   shortener: 'Short link',
   'walled-host': 'Site',
 };
@@ -38,13 +44,16 @@ export function enqueue(
 
 type Row = { id: number; user_id: number; event: EmailEvent; post_id: string | null; refs: string | null; email: string };
 
-/** Sends up to 20 queued emails, oldest first. A failure is counted and retried next time, up to 5 attempts. */
+/**
+ * Sends up to 20 queued emails, oldest first. A failure is counted and retried next time, up to 5 attempts. A digest
+ * user's changes wait for `sendDigests`, except reconnect: without it, Lastcall has stopped working for them.
+ */
 export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseUrl: string; now: () => Date }): Promise<number> {
   const { db } = deps;
   const rows = db
     .prepare(
       `SELECT n.id, n.user_id, n.event, n.post_id, n.refs, u.email FROM notifications n JOIN users u ON u.id = n.user_id
-       WHERE n.sent_at IS NULL AND n.attempts < ? ORDER BY n.id LIMIT ?`,
+       WHERE n.sent_at IS NULL AND n.attempts < ? AND (u.digest_timezone IS NULL OR n.event = 'reconnect') ORDER BY n.id LIMIT ?`,
     )
     .all(MAX_ATTEMPTS, BATCH) as Row[];
   let sent = 0;
@@ -65,6 +74,93 @@ export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseU
     sent += 1;
   }
   return sent;
+}
+
+/** The local day to send a digest for, if it's 8 o'clock in `timeZone` and today's hasn't gone out. An unknown zone is UTC. */
+export function digestDay(timeZone: string, now: Date, sentDay: string | undefined): string | undefined {
+  let parts: Intl.DateTimeFormatPart[];
+  const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' };
+  try {
+    parts = new Intl.DateTimeFormat('en-CA', { ...options, timeZone }).formatToParts(now);
+  } catch {
+    parts = new Intl.DateTimeFormat('en-CA', { ...options, timeZone: 'UTC' }).formatToParts(now);
+  }
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  const day = `${part('year')}-${part('month')}-${part('day')}`;
+  return Number(part('hour')) === DIGEST_HOUR && day !== sentDay ? day : undefined;
+}
+
+/** FR-G3: one email per digest user with queued changes, in the hour after 08:00 in their zone. A failed send is retried. */
+export async function sendDigests(deps: { db: Database; mailer: Mailer; appBaseUrl: string; now: () => Date }): Promise<number> {
+  const { db } = deps;
+  const users = db
+    .prepare(
+      `SELECT DISTINCT u.id, u.email, u.digest_timezone, u.digest_sent_day FROM users u JOIN notifications n ON n.user_id = u.id
+       WHERE u.digest_timezone IS NOT NULL AND n.sent_at IS NULL AND n.attempts < ? AND n.event != 'reconnect'`,
+    )
+    .all(MAX_ATTEMPTS) as { id: number; email: string; digest_timezone: string; digest_sent_day: string | null }[];
+  let sent = 0;
+  for (const user of users) {
+    const day = digestDay(user.digest_timezone, deps.now(), user.digest_sent_day ?? undefined);
+    if (!day) continue;
+    const rows = db
+      .prepare(
+        `SELECT n.id, n.user_id, n.event, n.post_id, n.refs, ? AS email FROM notifications n
+         WHERE n.user_id = ? AND n.sent_at IS NULL AND n.attempts < ? AND n.event != 'reconnect' ORDER BY n.id`,
+      )
+      .all(user.email, user.id, MAX_ATTEMPTS) as Row[];
+    const ready: Row[] = [];
+    const items: Parameters<typeof renderDigest>[0] = [];
+    for (const row of rows) {
+      try {
+        if (outdated(db, row)) {
+          db.prepare('UPDATE notifications SET sent_at = ? WHERE id = ?').run(deps.now().toISOString(), row.id);
+          continue;
+        }
+        const data = emailData(db, row, (row.refs ? JSON.parse(row.refs) : {}) as Record<string, unknown>);
+        if (data.post) dropDeadRestore(db, row.user_id, data.post);
+        items.push({ event: row.event, data });
+        ready.push(row);
+      } catch (err) {
+        db.prepare('UPDATE notifications SET attempts = attempts + 1 WHERE id = ?').run(row.id);
+        console.error(`Digest row failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      }
+    }
+    if (ready.length === 0) continue;
+    const email = renderDigest(items, deps.appBaseUrl);
+    try {
+      await deps.mailer.send({ to: user.email, ...email });
+    } catch (err) {
+      // The mailer failing says nothing about the rows: they wait, for the next tick or for tomorrow's digest.
+      console.error(`Digest failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      continue;
+    }
+    const at = deps.now().toISOString();
+    db.transaction(() => {
+      const done = db.prepare('UPDATE notifications SET sent_at = ? WHERE id = ?');
+      for (const row of ready) done.run(at, row.id);
+      db.prepare('UPDATE users SET digest_sent_day = ? WHERE id = ?').run(day, user.id);
+    })();
+    logActivity(db, user.id, 'email_sent', `Emailed you: ${email.subject}`, {}, deps.now());
+    sent += 1;
+  }
+  return sent;
+}
+
+/** A digest goes out up to a day late: a warning about a post that left the queue, or a link since fixed or held, is no longer true. */
+function outdated(db: Database, row: Row): boolean {
+  if (!row.post_id || !['stale', 'heads_up', 'media'].includes(row.event)) return false;
+  const queued = db.prepare('SELECT 1 FROM posts WHERE user_id = ? AND id = ? AND left_queue_at IS NULL').get(row.user_id, row.post_id);
+  if (!queued) return true;
+  if (row.event !== 'stale') return false;
+  return getPostForHold(db, row.user_id, row.post_id)?.verdict !== 'stale' || liveHold(db, row.user_id, row.post_id) !== undefined;
+}
+
+/** A hold that's over has nothing to restore, so its digest row offers no Restore. */
+function dropDeadRestore(db: Database, userId: number, post: PostLine): void {
+  if (post.holdId === undefined) return;
+  const hold = db.prepare('SELECT state FROM holds WHERE user_id = ? AND id = ?').get(userId, post.holdId) as { state: string } | undefined;
+  if (hold && hold.state !== 'held') delete post.holdId;
 }
 
 function emailData(db: Database, row: Row, refs: Record<string, unknown>): EmailData {

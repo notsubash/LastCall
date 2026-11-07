@@ -1,0 +1,1363 @@
+{
+  "date": "2026-11-05",
+  "summary": {
+    "n": 147,
+    "stalePrecision": 1,
+    "staleRecall": 0.9491525423728814,
+    "falseStale": [],
+    "cantCheckShareByHost": {
+      "allbirds.com": 0,
+      "gymshark.com": 0,
+      "colourpop.com": 0,
+      "deathwishcoffee.com": 0,
+      "tentree.com": 0,
+      "kyliecosmetics.com": 0,
+      "fashionnova.com": 0,
+      "manitobah.ca": 0,
+      "kith.com": 0,
+      "ugmonk.com": 0,
+      "taylorstitch.com": 0,
+      "beardbrand.com": 0,
+      "jococups.com": 0,
+      "porterandyork.com": 0,
+      "burrowpress.com": 0,
+      "www.mandarinstone.com": 0,
+      "careers.airbnb.com": 0,
+      "job-boards.greenhouse.io": 0,
+      "boards.greenhouse.io": 0,
+      "careers.duolingo.com": 0,
+      "jobs.lever.co": 0,
+      "jobs.ashbyhq.com": 0,
+      "www.etsy.com": 1,
+      "www.amazon.com": 1,
+      "www.kickstarter.com": 1
+    },
+    "p50Ms": 5085,
+    "p95Ms": 21892
+  },
+  "results": [
+    {
+      "row": {
+        "url": "https://allbirds.com/products/womens-wool-cruiser-port-port-sole",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5402
+    },
+    {
+      "row": {
+        "url": "https://allbirds.com/products/womens-wool-runner-nz-shadow-blue-natural-white-sole",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10037
+    },
+    {
+      "row": {
+        "url": "https://allbirds.com/products/mens-wool-runner-nz-shadow-blue-natural-white-sole",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9998
+    },
+    {
+      "row": {
+        "url": "https://allbirds.com/products/womens-cruiser-canvas-natural-white-washed-camel-natural-white-sole",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10010
+    },
+    {
+      "row": {
+        "url": "https://allbirds.com/products/womens-wool-runner-mizzles-dark-grey-light-grey",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9998
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-power-washed-track-pants-short-pants-grey-aw26",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 3935
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-power-washed-track-pants-tall-pants-grey-aw26",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4668
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-power-washed-cropped-full-zip-hoodie-pullovers-pink-aw26-b6c8x-kdp1",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4937
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-power-washed-ribbed-henley-tank-sleeveless-tops-brown-aw26",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4954
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-vengeance-long-sleeve-t-shirt-ls-tops-teal-aw26",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5002
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-vengeance-long-sleeve-t-shirt-ls-tops-black-aw26",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 4987
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-vengeance-t-shirt-ss-tops-teal-aw26",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5005
+    },
+    {
+      "row": {
+        "url": "https://gymshark.com/products/gymshark-vengeance-full-zip-jacket-jackets-outerwear-black-aw26",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5030
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/me-again-lippie-pencil",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 2939
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/holiday-2026-mystery-box",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "checking",
+      "ms": 13294
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/mickey-and-minnie-gift-tag-sticker-sheet",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4115
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/blush-pop-collection",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5131
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/colourpop-and-disney-a-very-mickey-christmas-full-collection",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 4961
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/glitter-face-freckle-tattoos-mickey-and-minnie",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5016
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/merry-mickey-face-stamp",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5004
+    },
+    {
+      "row": {
+        "url": "https://colourpop.com/products/out-of-the-blue-creme-gel-liner-set",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 4981
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/peppermint-mocha-chocolate-bark",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5870
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/holiday-flavor-bundle",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10024
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/peppermint-mocha-holiday-socks-pair-of-2",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10000
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/peppermint-mocha-coffee",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9983
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/espresso-roast-cold-brew-coffee-48oz",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10047
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/stolen-heart-hoodie",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9988
+    },
+    {
+      "row": {
+        "url": "https://deathwishcoffee.com/products/organic-cold-brew-coffee-unsweetened",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9965
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/banff-pom-beanie-ashwood-heather",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5779
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/w-tencel-pacific-jogger",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10027
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/woodford-jacket-graphite-cabin-plaid-1",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9906
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/slogan-peak-hat-deep-olive-i-like-your-dog",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10133
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/sombrio-clip-bag-mineral-clay-tile",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9949
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/bluffs-cropped-crew-ashwood",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9922
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/juniper-cork-patch-hoodie-meteorite-black-heather-cork-patch",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10064
+    },
+    {
+      "row": {
+        "url": "https://tentree.com/products/wool-kurt-beanie-dark-elkwood-heather",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9931
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/cosmic-kylie-jenner-intense-pen-spray-gift-set",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 3030
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/rose-bloom-supple-kiss-lip-glaze-deluxe-sample",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 2697
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/wisp-lash-kylie-jenner-mascara-mini-sample-1ml",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5155
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/winter-kissed-matte-lip-kit-hybrid-blush-duo",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4987
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/winter-kissed-matte-lip-kit-skin-tint-duo",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4973
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/winter-kissed-matte-lip-kit-pressed-blush-powder-duo",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4961
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/winter-kissed-supple-kiss-lip-glaze",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5009
+    },
+    {
+      "row": {
+        "url": "https://kyliecosmetics.com/products/winter-kissed-eyeshadow-palette",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5034
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/classic-brushed-ribbed-knit-crewneck-sweater-fncolorname-beige",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 21892
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/lily-fleece-lounge-pant-fncolorname-chocolate",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 24851
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/thalia-high-rise-foldover-corset-waist-belted-trouser-fncolorname-black",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 24760
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/cabin-escape-fleece-jumpsuit-fncolorname-grey",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 25397
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/foggy-days-fair-isle-button-up-cardigan-fncolorname-cream-combo",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 24878
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/harper-tie-waist-pinstripe-blouse-fncolorname-burgundy-combo",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 25310
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/mini-no-lie-sherpa-lined-jogger-pant-set-fncolorname-hunter-green",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 25203
+    },
+    {
+      "row": {
+        "url": "https://fashionnova.com/products/mini-no-lie-sherpa-lined-jogger-pant-set-fncolorname-heather-grey",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 25987
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/jennifer-chartrand-white-earrings-sbjch082601arg",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 6296
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/jennifer-chartrand-floral-teal-earrings-sbjch082606arg",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10022
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/jennifer-chartrand-floral-turquoise-earrings-sbjch082605arg",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9960
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/jennifer-chartrand-floral-brown-earrings-sbjch082604arg",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10033
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/cynthia-boehm-mitts-sbcb092602alg",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9982
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/gustafson-tipi-slipper",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10060
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/kokoms-tipi",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9942
+    },
+    {
+      "row": {
+        "url": "https://manitobah.ca/products/waterproof-faux-fur-snowy-owl-grain-mukluk-1",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9999
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/khwa370078-2023-ph",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 3053
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/khwa030143-001-ph",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 2912
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/khwa030142-3009-ph",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5116
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/khwa030142-512-ph",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5028
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/khwa030143-003-ph",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 4965
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/vis0126205013014-nvy",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5079
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/vw1g01001j-n401",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4936
+    },
+    {
+      "row": {
+        "url": "https://kith.com/products/vis0126205010026-wht",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5085
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/the-ultimate-analog-black-friday-bundle",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 2970
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/ugmonk-utility-tote-field-tan",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 3042
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/ugmonk-utility-tote-olive",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5140
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/ugmonk-utility-tote-black",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 4990
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/ugmonk-utility-tote-bundle-set-of-3",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 5027
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/analog-today-cards-1-pack",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5040
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/discbound-journal-bundle-standard-6x-8-5-journal",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 4966
+    },
+    {
+      "row": {
+        "url": "https://ugmonk.com/products/analog-next-cards-3-pack",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 5050
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/jack-in-coal-herringbone-wool-2611",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 6631
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/jack-in-walnut-herringbone-wool-2611",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10054
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/jack-in-wheat-glenn-check-twill-2611",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9953
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/jack-in-charcoal-glenn-check-twill-2611",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9995
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/ojai-jacket-in-rust-check-harris-tweed-wool-2611",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10001
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/down-sweater-jacket-in-brick-red-waxed-ripstop-2610",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9997
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/organic-cotton-tee-in-lemon-stamp-2606",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10012
+    },
+    {
+      "row": {
+        "url": "https://taylorstitch.com/products/davis-shirt-in-navy-floral-embroidery-2606",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10086
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/worn-denim-mens-cologne",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 6467
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/beard-oil-set",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10086
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/fox-hunt-mens-cologne",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9887
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/keep-on-growing-oversized-t-shirt",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 9975
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/norse-winter-sea-salt-spray",
+        "truth": "fresh",
+        "source": "shopify products.json"
+      },
+      "verdict": "fresh",
+      "ms": 10049
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/temple-smoke-utility-beard-softener",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9986
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/tree-ranger-utility-beard-softener",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 9973
+    },
+    {
+      "row": {
+        "url": "https://beardbrand.com/products/old-money-utility-beard-softener",
+        "truth": "stale",
+        "source": "shopify products.json"
+      },
+      "verdict": "stale",
+      "ms": 10063
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/16oz-insulated-flask/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4101
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/12oz-insulated-flask/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 3134
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/active-flask-17oz/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5882
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/16oz-utility-joco-cup/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4114
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/12oz-utility-joco-cup/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5901
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/6oz-utility-joco-cup/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4476
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/12oz-artist-series-sandstone/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4596
+    },
+    {
+      "row": {
+        "url": "https://jococups.com/product/velvet-grip-straw-10/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 5905
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/washington-trust-bank-employee-gift/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4725
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/whole-turkey-12-14lb/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 3037
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/31-40-shrimp-2lb/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4950
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/beef-fajita-meat-2lb/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5052
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/natural-angus-ground-chuck-2lb/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5034
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/valentines-day-gift-box/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4922
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/wagyu-long-bone-prime-rib/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4896
+    },
+    {
+      "row": {
+        "url": "https://porterandyork.com/product/wagyu-boneless-prime-rib-roast/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 5038
+    },
+    {
+      "row": {
+        "url": "https://burrowpress.com/product/15-tote/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5899
+    },
+    {
+      "row": {
+        "url": "https://burrowpress.com/product/36-dwellings-tax/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 3753
+    },
+    {
+      "row": {
+        "url": "https://burrowpress.com/product/awp-two-paperbacks/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5388
+    },
+    {
+      "row": {
+        "url": "https://burrowpress.com/product/test-gift-subscription/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 7186
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/nomade-porcelain/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 5279
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/nomade-base-porcelain/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 2622
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/violetta-honed-marble-pencil/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4539
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/calacatta-amber-honed-marble-octagon-mosaic-with-fitz-verde/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5293
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/calacatta-amber-honed-marble-octagon-mosaic-with-fitz-black/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 4821
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/fitz-claret-honed-marble-octagon-mosaic-with-fitz-black/",
+        "truth": "fresh",
+        "source": "woo store api"
+      },
+      "verdict": "fresh",
+      "ms": 5333
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/calacatta-verde-honed-marble-herringbone-mosaic/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4935
+    },
+    {
+      "row": {
+        "url": "https://www.mandarinstone.com/product/calacatta-verde-honed-marble-stripe-mosaic/",
+        "truth": "stale",
+        "source": "woo store api"
+      },
+      "verdict": "stale",
+      "ms": 4840
+    },
+    {
+      "row": {
+        "url": "https://careers.airbnb.com/positions/8345532?gh_jid=8345532",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 8048
+    },
+    {
+      "row": {
+        "url": "https://careers.airbnb.com/positions/8306554?gh_jid=8306554",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 10461
+    },
+    {
+      "row": {
+        "url": "https://careers.airbnb.com/positions/7789554?gh_jid=7789554",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 9686
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/discord/jobs/8917177002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 7419
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/discord/jobs/8722538002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 0
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/discord/jobs/8649856002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/gitlab/jobs/8638232002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 5080
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/gitlab/jobs/8923757002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/gitlab/jobs/8857185002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://job-boards.greenhouse.io/discord/jobs/1234567890",
+        "truth": "stale",
+        "source": "known closed job"
+      },
+      "verdict": "checking",
+      "ms": 5607
+    },
+    {
+      "row": {
+        "url": "https://boards.greenhouse.io/figma/jobs/5426468004?gh_jid=5426468004",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 3172
+    },
+    {
+      "row": {
+        "url": "https://boards.greenhouse.io/figma/jobs/5579204004?gh_jid=5579204004",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://boards.greenhouse.io/figma/jobs/5783812004?gh_jid=5783812004",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://careers.duolingo.com/jobs/8851677002?gh_jid=8851677002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 3628
+    },
+    {
+      "row": {
+        "url": "https://careers.duolingo.com/jobs/8705196002?gh_jid=8705196002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 4492
+    },
+    {
+      "row": {
+        "url": "https://careers.duolingo.com/jobs/8881612002?gh_jid=8881612002",
+        "truth": "fresh",
+        "source": "greenhouse open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 4996
+    },
+    {
+      "row": {
+        "url": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b",
+        "truth": "fresh",
+        "source": "lever open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 6533
+    },
+    {
+      "row": {
+        "url": "https://jobs.lever.co/spotify/2d67c471-9015-41c0-a041-b982ec4a14fd",
+        "truth": "fresh",
+        "source": "lever open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 5
+    },
+    {
+      "row": {
+        "url": "https://jobs.lever.co/spotify/f263a2af-0a4e-4540-a0f6-adb3655e027b",
+        "truth": "fresh",
+        "source": "lever open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 2
+    },
+    {
+      "row": {
+        "url": "https://jobs.lever.co/spotify/00000000-0000-0000-0000-000000000000",
+        "truth": "stale",
+        "source": "known closed job"
+      },
+      "verdict": "checking",
+      "ms": 578
+    },
+    {
+      "row": {
+        "url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+        "truth": "fresh",
+        "source": "ashby open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 2668
+    },
+    {
+      "row": {
+        "url": "https://jobs.ashbyhq.com/linear/cd5ae036-0223-427a-b038-ba16ef9dcb32",
+        "truth": "fresh",
+        "source": "ashby open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://jobs.ashbyhq.com/linear/069c4628-88d7-4e4d-b393-c996fc7f3076",
+        "truth": "fresh",
+        "source": "ashby open jobs"
+      },
+      "verdict": "fresh",
+      "ms": 1
+    },
+    {
+      "row": {
+        "url": "https://jobs.ashbyhq.com/notion/00000000-0000-0000-0000-000000000000",
+        "truth": "stale",
+        "source": "known closed job"
+      },
+      "verdict": "checking",
+      "ms": 5560
+    },
+    {
+      "row": {
+        "url": "https://www.etsy.com/listing/1234567890/test",
+        "truth": "cant_check",
+        "source": "walled or blocked"
+      },
+      "verdict": "cant_check",
+      "ms": 0
+    },
+    {
+      "row": {
+        "url": "https://www.amazon.com/dp/B0BSHF7WHW",
+        "truth": "cant_check",
+        "source": "walled or blocked"
+      },
+      "verdict": "cant_check",
+      "ms": 0
+    },
+    {
+      "row": {
+        "url": "https://www.kickstarter.com/projects/elanlee/exploding-kittens",
+        "truth": "cant_check",
+        "source": "walled or blocked"
+      },
+      "verdict": "cant_check",
+      "ms": 2990
+    }
+  ]
+}

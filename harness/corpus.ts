@@ -27,6 +27,8 @@ const STORES = [
   'taylorstitch.com',
   'beardbrand.com',
 ];
+/** Public WooCommerce stores whose Store API answers an honest UA (docs/research/link-coverage/commerce.md). */
+const WOO_STORES = ['jococups.com', 'porterandyork.com', 'burrowpress.com', 'www.mandarinstone.com'];
 const GREENHOUSE = ['airbnb', 'discord', 'figma', 'gitlab', 'duolingo'];
 const LEVER = ['spotify', 'palantir'];
 const ASHBY = ['notion', 'ramp', 'linear'];
@@ -87,6 +89,7 @@ async function build(): Promise<void> {
 
   const groups = await Promise.all([
     ...STORES.map(async (store) => truthFromProductsJson(`https://${store}`, await json(fetchPage, `https://${store}/products.json?limit=250`), PER_STATE)),
+    ...WOO_STORES.map(async (host) => truthFromWooProducts(await json(fetchPage, `https://${host}/wp-json/wc/store/v1/products?per_page=50`), PER_STATE)),
     ...GREENHOUSE.map(async (board) => {
       const data = (await json(fetchPage, `https://boards-api.greenhouse.io/v1/boards/${board}/jobs`)) as { jobs?: { absolute_url?: string }[] } | undefined;
       return open(data?.jobs?.map((j) => j.absolute_url), 'greenhouse open jobs');
@@ -110,6 +113,22 @@ async function build(): Promise<void> {
   writeFileSync(new URL('corpus.json', HERE), `${JSON.stringify(corpus, null, 2)}\n`);
   const count = (truth: CorpusRow['truth']) => corpus.filter((r) => r.truth === truth).length;
   console.log(`corpus.json: ${corpus.length} rows (stale ${count('stale')}, fresh ${count('fresh')}, cant_check ${count('cant_check')}); ${requests} fetches, 0 Buffer requests`);
+}
+
+/** In stock is fresh, out of stock stale. A custom permalink or a catalogue-only item is skipped: its truth isn't plain. */
+export function truthFromWooProducts(json: unknown, perState: number): CorpusRow[] {
+  if (!Array.isArray(json)) return [];
+  const rows: CorpusRow[] = [];
+  const taken = { fresh: 0, stale: 0 };
+  for (const product of json as { permalink?: unknown; type?: unknown; is_in_stock?: unknown; is_purchasable?: unknown }[]) {
+    if (typeof product.permalink !== 'string' || !product.permalink.includes('/product/') || product.type === 'variation') continue;
+    if (typeof product.is_in_stock !== 'boolean' || product.is_purchasable !== true) continue;
+    const truth = product.is_in_stock ? 'fresh' : 'stale';
+    if (taken[truth] >= perState) continue;
+    taken[truth] += 1;
+    rows.push({ url: product.permalink, truth, source: 'woo store api' });
+  }
+  return rows;
 }
 
 function open(urls: (string | undefined)[] | undefined, source: string): CorpusRow[] {

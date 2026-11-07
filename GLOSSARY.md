@@ -119,6 +119,18 @@ _Avoid_: drop, cancel, abandon
 Hold every upcoming post in an organization at once, with the reason "frozen". **Unfreeze** restores them.
 _Avoid_: pause all. Don't use "freeze" for the release-engineering step: that is the **code freeze**.
 
+**Digest**:
+One email a day at 08:00 in the user's chosen time zone, listing every change, instead of one email per change. The reconnect email is never held back for it.
+_Avoid_: summary, newsletter
+
+**Coverage report**:
+Per host, how many links Lastcall has, what reads them, and the Can't check share with its reason.
+_Avoid_: health check, audit
+
+**Media problem**:
+A post's image or video may not publish: it redirects, doesn't answer 200, isn't an image or video, or its signed URL expires before the post is due. Notify-only: it never causes a Hold.
+_Avoid_: broken media, stale media
+
 **Pre-flight**:
 The extra checks for posts due within 20 minutes, made every 5 minutes.
 _Avoid_: last-minute check, final check

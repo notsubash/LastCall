@@ -1,0 +1,6 @@
+{
+  "source": "https://api.lever.co/v0/postings/spotify?mode=json",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 200,
+  "body": "[{\"id\": \"2a55d6c9-c564-443a-be3e-a3851db5a93b\", \"text\": \"Account Executive - Commercial, Spotify Technology\", \"hostedUrl\": \"https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b\"}, {\"id\": \"2d67c471-9015-41c0-a041-b982ec4a14fd\", \"text\": \"Account Executive - Commercial, Spotify Technology\", \"hostedUrl\": \"https://jobs.lever.co/spotify/2d67c471-9015-41c0-a041-b982ec4a14fd\"}, {\"id\": \"f263a2af-0a4e-4540-a0f6-adb3655e027b\", \"text\": \"Account Executive - Commercial, Spotify Technology\", \"hostedUrl\": \"https://jobs.lever.co/spotify/f263a2af-0a4e-4540-a0f6-adb3655e027b\"}, {\"id\": \"cf13d272-92ac-407d-89bf-7f20d20f7961\", \"text\": \"Account Executive - Enterprise, Spotify Technology\", \"hostedUrl\": \"https://jobs.lever.co/spotify/cf13d272-92ac-407d-89bf-7f20d20f7961\"}, {\"id\": \"d87833d0-fb78-4794-b45d-3fe5c8274bc8\", \"text\": \"Artist & Label Partnerships Contractor, Vietnam\", \"hostedUrl\": \"https://jobs.lever.co/spotify/d87833d0-fb78-4794-b45d-3fe5c8274bc8\"}]"
+}

@@ -1,14 +1,23 @@
 import { Hono, type Context } from 'hono';
+import { REFRESH_ALERT_OVER } from '../auth/tokenOwner';
+import { budgetState, type Window } from '../core/budget/budget';
+import { checkerRates, recentErrors, userRequests } from '../db/operator';
 import { checkDueLinks } from '../scheduler/checkJob';
+import { budgetInputs } from '../scheduler/tick';
 import type { AppDeps } from './app';
-import { Layout } from './pages';
+import { Layout, utcTime } from './pages';
 import { csrfToken, readSession, verifyCsrf } from './session';
 
-// Hidden operator controls (W1.7): "Check now" and refresh counts (TS-9). The demo toggles are public (FR-I1).
-// Anyone but the operator gets a 404.
+// The operator page (spec §11 Operability, W5.9): the request budget, refresh counts (TS-9), checker success, errors,
+// per-user use, and "Check now". The demo toggles are public (FR-I1). Anyone but the operator gets a 404.
 
-/** TS-9: more than this many refreshes in a UTC day is flagged (expected about 24). */
-const REFRESH_ALERT_OVER = 30;
+/** Non-negotiable 8: the target per user per day. */
+const USER_DAILY_TARGET = 12;
+const WINDOW_LABEL: [Window, string][] = [
+  ['m15', '15 minutes'],
+  ['h24', '24 hours'],
+  ['d30', '30 days'],
+];
 
 export function createOperatorApp(deps: AppDeps): Hono {
   const operator = new Hono();
@@ -39,8 +48,93 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const refreshes = deps.db
       .prepare("SELECT id, CASE WHEN refreshes_day = ? THEN refreshes_today ELSE 0 END AS today FROM grants WHERE user_id IS NOT NULL ORDER BY id")
       .all(deps.now().toISOString().slice(0, 10)) as { id: number; today: number }[];
+    const inputs = budgetInputs(deps.db, deps.now());
+    const ledger = budgetState({ ...inputs, header: {} });
+    const rates = checkerRates(deps.db, deps.now());
+    const errors = recentErrors(deps.db);
+    const users = userRequests(deps.db, deps.now());
     return c.html(
-      <Layout title="Operator · Lastcall">
+      <Layout title="Operator · Lastcall" nav="operator">
+        <h2>Requests</h2>
+        <table>
+          <thead>
+            <tr>
+              {['Window', 'Ledger', 'Buffer says used', 'Limit'].map((column) => (
+                <th scope="col">{column}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {WINDOW_LABEL.map(([w, label]) => {
+              const header = inputs.header[w];
+              return (
+                <tr>
+                  <td>{label}</td>
+                  <td>{ledger[w].used}</td>
+                  <td>{header ? header.quota - header.remaining : 'not reported'}</td>
+                  <td>{header?.quota ?? ledger[w].limit}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <h2>Requests per user, 24 hours</h2>
+        {users.length === 0 ? (
+          <p>No requests in the last 24 hours.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">User</th>
+                <th scope="col">Requests</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((u) => (
+                <tr>
+                  <td>{u.userId === null ? 'No user' : `User ${u.userId}`}</td>
+                  <td>{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <h2>Checker success by host, 24 hours</h2>
+        {rates.length === 0 ? (
+          <p>No checks in the last 24 hours.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                {['Host', 'Checks', 'Read'].map((column) => (
+                  <th scope="col">{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rates.map((r) => (
+                <tr>
+                  <td>{r.host}</td>
+                  <td>{r.checks}</td>
+                  <td>{Math.round(r.success * 100)}%</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <h2>Errors</h2>
+        {errors.length === 0 ? (
+          <p>No errors.</p>
+        ) : (
+          <ul class="log">
+            {errors.map((e) => (
+              <li>
+                <span>{utcTime(new Date(e.at))}</span> {e.userId === null ? '' : `user ${e.userId}, `}
+                {e.message}
+              </li>
+            ))}
+          </ul>
+        )}
         <h2>Refreshes today</h2>
         <ul>
           {refreshes.map((g) => (
@@ -52,7 +146,9 @@ export function createOperatorApp(deps: AppDeps): Hono {
         <h2>Links</h2>
         <form method="post" action="/operator/check-now">
           <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Check now</button>
+          <button type="submit" class="primary">
+            Check now
+          </button>
         </form>
       </Layout>,
     );

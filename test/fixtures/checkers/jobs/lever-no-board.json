@@ -1,0 +1,6 @@
+{
+  "source": "https://api.lever.co/v0/postings/no-such-board-lastcall?mode=json",
+  "capturedAt": "2026-11-05T08:30:00.000Z",
+  "status": 404,
+  "body": "{\"ok\":false,\"error\":\"Document not found\"}"
+}

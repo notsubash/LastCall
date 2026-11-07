@@ -127,7 +127,7 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | # | Decision | Why | Revisit if | Source |
 |---|---|---|---|---|
 | 4.1 | Sample posts stay cached because each per-org sync document aliases `post(input:{id})` for the user's tracked samples (user) | They're dated +6 months, outside the 30-day sync window; this costs 0 extra requests and sees edits and deletes in Buffer | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
-| 4.2 | Live updates are a meta refresh to `/?live=1`, which renders from the cache and never syncs (user). No htmx or SSE yet | P4-02's 10 seconds without JS or a new dependency; reloads cost 0 requests | Design pass wants smoother updates | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
+| 4.2 | Live updates read `/?live=1`, which renders from the cache and never syncs (user). No htmx or SSE yet. **Changed 2026-11-07 (5.32):** the meta refresh is now only the no-script fallback | P4-02's 10 seconds without JS or a new dependency; reloads cost 0 requests | Design pass wants smoother updates | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
 | 4.3 | Four demo items get public toggles: tee, gig, job, and a new deletable cap (user) | W4.1's states; the cap's 404 stays tier 3, so it takes 10 minutes to confirm | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md), migration 013 |
 | 4.4 | The first-scan summary counts routes plus the checks so far, and shows pages not checked yet as "still being checked" (user) | 40 links on one domain take over 3 minutes at 1 request per 5 s; P4-04 asks for 60 s | — | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
 | 4.5 | At most 3 live sample posts per user, dated now + 183 days | Abuse and budget | Judges ask for more | [phase 4 plan](implementation/2026-10-31-phase-4-judge-ready.md) |
@@ -166,6 +166,72 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 4.28 | The judge path is 8 requests with a frozen clock; app-open syncs after 5 minutes, or a `held:` tag left in Buffer by an earlier account (`findTag`), can take it to 9–11 | Read the ledger in rehearsal 1 |
 
 ---
+
+## Phase 5: final (Nov 5)
+
+### At phase start
+
+| # | Decision | Why | Revisit when | Source |
+|---|---|---|---|---|
+| 5.1 | Start phase 5 development before G4 passes; nothing from this branch deploys until it does | The user's call. G4 has no code left, only live checks, and those must run on the phase 4 build | G4 passes | [Plan](implementation/2026-11-05-phase-5-final.md) |
+| 5.2 | Design favours the real user over the judge; the logo mark stays, colours and type are open | The user, 2026-11-05 | Never | `PRODUCT.md` |
+| 5.3 | Design decisions wait for Mobbin, which needs a paid plan. **Changed 2026-11-07 (5.31):** the user asked for the design work without it | The user ruled out generic design, so nothing stands in for the research | The plan is bought, or the user chooses another source | Plan |
+| 5.4 | A job missing from an ATS list reads as closed only if its own page is gone or moved, and that is a tier-3 sighting rule 6 must confirm (changed 2026-11-05 after the safety review: it was tier 1) | Unlisted jobs stay reachable by link, so absence proves nothing, and one transient 404 must not hold a post. Closed jobs now take 10 minutes to go Stale | Never | W5.3 |
+| 5.5 | `?gh_jid=` on a company's own domain stays on the page chain | The URL doesn't name the board token | If a board can be found without guessing | Plan |
+| 5.6 | Boards over the 2 MB cap fall through to the page chain | Non-negotiable 9. Notion's Ashby board is 2.7 MB | Never | Plan |
+| 5.7 | Woo: `is_in_stock: false` is sold out; in stock but not purchasable is `none` | The first was checked against a real page; the second can mean a catalogue-only item | If the harness shows missed sold-outs | Plan |
+| 5.8 | Freeze progress lives in memory; a freeze sends no email | One container. Manual holds send no email either | A second container | Plan |
+
+### While implementing (rulings and review fixes)
+
+| # | Ruling | Why | Revisit when | Source |
+|---|---|---|---|---|
+| 5.9 | A refusal of a whole request (429, lost grant) stops a freeze or unfreeze run | A 429 on an edit doesn't throw, so the run carried on and ignored Retry-After. A test caught it. Outcomes now carry `final` | Never | `freeze.ts` |
+| 5.10 | A restore treats held posts' original times as occupied | `occupiedTimes` only counts scheduled posts, so a past-time post could take a slot another held post comes back to, and both would publish together | Never | `holdEngine.ts` |
+| 5.11 | The fetcher gained `peek` (headers only) for media | A real image can pass the 2 MB cap, which would read as `oversized` and say nothing | Never | `fetcher.ts` |
+| 5.12 | A media finding names no URL in emails, logs or the activity log | The URL can be a signed one | Never | `mediaJob.ts` |
+| 5.13 | A digest goes out only between 08:00 and 08:59 local | A later send would make a change at 10:00 the day's digest and hold back everything after it. If the app is down for that hour, the digest waits a day | If a digest is missed in practice | `outbox.ts` |
+| 5.14 | The digest choice has its own route | The rules form answers 409 while the accuracy gate is closed, and an email preference doesn't depend on it | Never | `app.tsx` |
+| 5.15 | In digest mode only reconnect is immediate; heads-up emails wait too | The spec names reconnect alone. A heads-up is about a post due within 2 hours, so a digest can deliver it late | Before judging, if the user prefers heads-ups immediate | W5.8 |
+| 5.16 | Settings keep all 7 reasons, not the 5 W5.2 lists | `event sold out` and `page moved` are real reasons with their own rules since phase 3 | Never | `settings.tsx` |
+| 5.17 | Deleting a user rewrites their current shared links' `display_url` to the match key | Mostly closes 3.2. The match key stays fetchable and has no tracking parameters. A URL they had already edited out of a post keeps its row as it was | If that gap matters | `accounts.ts` |
+| 5.23 | Review fix: a freeze run can never reject, and deleting an account cancels and waits for the run | Nothing awaits a run, so a rejection (a user deleted mid-run) would end the process for every user | Never | Safety review |
+| 5.24 | Review fix: a failed re-read stops the run too | A 429 on Unfreeze's re-read was swallowed, so each batch read into the 429 | Never | Safety review |
+| 5.25 | Review fix: restores plan 2 minutes past the 10-minute rule | One post crossing the line between planning and sending failed its whole document at the guard. A post 10–12 minutes out now takes a slot | Never | Safety review |
+| 5.26 | Review fix: `peek` keeps the block rules, and 429 or 5xx is no media finding | Blocks were emailed as media problems | Never | Safety review |
+| 5.27 | Review fix: a mailer outage uses up no digest attempts, and one unbuildable row can't block the rest | 5 failures, about 2.5 minutes, lost every row for good | Never | Safety review |
+| 5.28 | Review fix: the operator page shows fixed labels, never text Buffer wrote | That text could quote a post | Never | Safety review |
+| 5.29 | Review fix: asset URLs leave the database when their post leaves the queue, and media checks run last in a tick | A signed URL shouldn't outlive its post, and a slow media host mustn't delay a pre-flight hold | Never | Safety review |
+| 5.30 | Review fix: POST /freeze syncs first. **Changed 2026-11-07:** past the debounce, not debounced like an app open (5.30a) | A post added since the last sync would slip through a freeze. 1 request per organization | Never | Safety review |
+| 5.30a | **Changes 5.30 (2026-11-07).** POST /freeze skips the debounce, because a debounced sync missed a post added in the last 5 minutes | Code review | Never | [ADR-0008](decisions/0008-freeze-covers-the-sync-window.md) |
+| 5.31 | The design pass ran without Mobbin: every search still answers "requires a paid plan" (2026-11-07). Direction came from impeccable's seeded process, plus real looks at buffer.com and githubstatus.com. No Mobbin reference is claimed | The user asked for the design work anyway, and the G5 criteria need it | If a Mobbin plan appears, compare the timeline against real references | [design notes](design/README.md) |
+| 5.32 | **Changes 4.2 (2026-11-07).** Live pages swap in changed rows with a small inline script. The meta refresh stays as the `<noscript>` fallback. Pages that aren't live still carry no script | axe rates a timed meta refresh critical, and P5-10 is mandatory. The harm is real too: a reload every 3 s dropped keyboard focus and shut the evidence drawer on the judge path. Moving the refresh to an HTTP header would pass the tool and keep the harm, so that was rejected | If the user prefers no script at all: drop the script and accept the P5-10 finding, or make watching opt-in | [design notes](design/README.md) |
+| 5.33 | Review fix: Freeze holds posts edited since the last sync, and covers the 30-day sync window by name | FR-F6 only skips changed posts on Unfreeze. Skipping them on Freeze let an edited post publish during a freeze | Never | [ADR-0008](decisions/0008-freeze-covers-the-sync-window.md) |
+| 5.34 | Review fix: a digest drops a Stale, heads-up or media row that no longer applies, and a held row for a finished hold offers no Restore | A digest goes out up to a day late, so it told users a fixed link was "no longer true" | Never | `outbox.ts` |
+| 5.35 | Review fix: a freeze that stops partway logs its count | The run lives in memory, so after a restart nothing said it had stopped with posts still scheduled | Never | `freeze.ts` |
+| 5.36 | Review fix: a peek reads an HTML answer, a media expiry needs a real signature, and a media email leaves out the link's reason and evidence | A 200 bot wall read as a broken image, against non-negotiable 9. `?expires=3600` read as an expired link. The link's evidence contradicted the media finding | Never | `fetcher.ts`, `media.ts`, `emails.tsx` |
+| 5.37 | Review fix: the operator page lists writes the reconciler found failed | `reconciled: failed` matched neither filter, so the case the panel exists for never showed | Never | `operator.ts` |
+| 5.38 | Not changed: Lever and Ashby boards over the 2 MB cap stay on the page chain | Already accepted at phase start. Those links still go Stale, as "page gone" rather than "job closed" | If a real user's board hits it | Plan, phase start |
+| 5.39 | Review fix: the headline says "still true" only of posts read at tier 1 or 2. A Fresh post that only loaded reads "whose page loads" | A page can load while sold out, so "All 4 checked posts are still true" claimed what Lastcall never read | Never | `timeline.tsx`, safety review |
+| 5.40 | Review fix: automatic restores wait until Unfreeze has been pressed, and the timeline says so. A frozen post Unfreeze couldn't restore stops counting, and a manual restore with no slot re-reads, so a post the user rescheduled is released | A post held for "sold out" could restock and publish during a freeze. Chosen without asking the user: it's the safe direction | If the user wants held posts to restore during a freeze | [ADR-0008](decisions/0008-freeze-covers-the-sync-window.md) |
+| 5.41 | Review fix: the first-scan sentence counts a feed link as readable only until its check says otherwise, a 429 or 5xx keeps an earlier media finding, and the 500 page no longer says nothing changed | A non-Woo `/product/` URL has no feed. A busy server proves nothing. An edit can succeed before the error | Never | Safety review |
+| 5.42 | §8.4 and ADR-0006 now say a job closed on a tier-3 sighting restores on page loads | The code followed the causing tier and the spec text hadn't caught up with decision 5.4 | Never | Safety review |
+| 5.46 | Audit fix: the demo shop's stacked links are 44 px tall, and `/flaky`'s 503 is a real page | G5 found a serious target-size violation on a page the design audit hadn't covered. The audit now covers 44 states | Never | [G5](gates/G5.md) |
+
+### Deferred (known, accepted for now)
+
+| # | Item | Revisit when |
+|---|---|---|
+| 5.18 | The email's link line shows the normalised URL (3.4): it hides tracking parameters, and shared rows no longer keep the original | If a user asks |
+| 5.19 | `/try` loads the whole timeline to decide whether the demo shop is down (3.7) | Design pass |
+| 5.20 | `hostOf` is private in three files with small differences (3.5). The refresh constant is shared now | If a fourth appears |
+| 5.21 | Woo product pages with custom permalinks stay on the page chain, and tier 2 doesn't read microdata yet | If the harness shows missed sold-outs on Woo |
+| 5.22 | P5-02 has 4 public Woo stores, not 5, and no local WooCommerce run | Before G5, if a fifth store turns up |
+
+---
+| 5.43 | A post whose text contains `shareNow` or `shareNext` trips the publish guard, which refuses that whole document, so a freeze stops at that batch and says "Buffer is busy". The guard stays as it is | If a real user's post hits it | Safety review |
+| 5.44 | After a 429, `hold()` and `restore()` still try their next chunk, one read each. Bounded by the chunk count. Freeze and Unfreeze runs stop, including on a no-slot read | If it shows up in the ledger | Safety review |
+| 5.45 | If a freeze's edit fails and the user moves that post in the seconds before the retry, the hold keeps the earlier time, so Unfreeze restores to that. It needs a failed alias and a move in the same few seconds | If it's ever seen | Safety review |
 
 ## Still open (waiting on Buffer or an experiment)
 

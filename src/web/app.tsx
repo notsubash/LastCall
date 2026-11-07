@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
@@ -8,24 +9,28 @@ import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions } from '../actions/autoActions';
+import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
 import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
+import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { listActivity } from '../db/activity';
-import { listRules, setRule } from '../db/rules';
+import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rules';
 import { makeShopLinksDue, nextCheckAt } from '../db/checks';
-import { getHold } from '../db/holds';
-import { ignoreLink, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
+import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
+import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
+import { CoveragePage, coverageReport } from './coverage';
+import { FreezePage } from './freeze';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -35,7 +40,9 @@ import {
   ConfirmPage,
   DeleteAccountPage,
   DeletedPage,
+  NotFoundPage,
   PrivacyPage,
+  ServerErrorPage,
   SignedOutPage,
   SignInAgainPage,
   waitMinutes,
@@ -58,7 +65,12 @@ export type AppDeps = {
   autoHoldAllowed?: () => boolean;
   /** Tests only: receives each demo toggle's check, to await it. */
   onDemoChecked?: (job: Promise<void>) => void;
+  /** Tests only: receives each freeze or unfreeze run, to await it. */
+  onFreezeRun?: (job: Promise<void>) => void;
 };
+
+const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
+const FONTS = new Map(['sofia-sans.woff2', 'sofia-sans-condensed.woff2'].map((name) => [name, fontFile(name)]));
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
@@ -121,7 +133,17 @@ export function createApp(deps: AppDeps): Hono {
     if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
     await next();
   });
+  app.notFound((c) => c.html(<NotFoundPage />, 404));
+  app.onError((err, c) => {
+    console.error(`Request failed: ${errorLabel(err)}`);
+    return c.html(<ServerErrorPage />, 500);
+  });
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/fonts/:file', (c) => {
+    const font = FONTS.get(c.req.param('file'));
+    if (!font) return c.notFound();
+    return c.body(new Uint8Array(font), 200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' });
+  });
   app.get('/privacy', (c) => c.html(<PrivacyPage />));
   app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
 
@@ -175,6 +197,12 @@ export function createApp(deps: AppDeps): Hono {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     return c.html(<ActivityPage rows={listActivity(deps.db, session.user.id, ACTIVITY_PAGE_ROWS)} />);
+  });
+
+  app.get('/coverage', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(<CoveragePage report={coverageReport(listTimeline(deps.db, session.user.id))} />);
   });
 
   /** The session behind a form with a valid CSRF token, or the 403 to send. */
@@ -276,14 +304,62 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/?notice=samples_deleted', 303);
   });
 
+  app.get('/freeze', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const { user } = session;
+    const { db, now } = deps;
+    const orgs = listOrganizations(db, user.id).map((org) => ({
+      ...org,
+      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
+      frozen: frozenHoldIds(db, user.id, org.id).length,
+    }));
+    const run = currentRun(db, user.id);
+    return c.html(<FreezePage orgs={orgs} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} {...(run && { run })} />);
+  });
+
+  /** Starts a freeze or an unfreeze of one of the user's organizations; a second run while one is active does nothing. */
+  const startRun = async (c: Context, begin: typeof startFreeze) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { org } = await c.req.parseBody();
+    if (!listOrganizations(deps.db, session.user.id).some((o) => o.id === org)) return c.notFound();
+    const started = begin(holdDeps, session.user.id, org as string);
+    if (started) deps.onFreezeRun?.(started.job);
+    return c.redirect('/freeze', 303);
+  };
+
+  app.post('/freeze', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    // A run holds the user's lock, so a sync would wait behind it: a second press just shows the run.
+    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect('/freeze', 303);
+    // A post added since the last sync must not slip through, so this skips the debounce: 1 request per organization.
+    const synced = await bufferAction(c, () => maybeAppOpenSync({ db: deps.db, gateway, now: deps.now }, session.user.id, { force: true }));
+    if (synced instanceof Response) return synced;
+    return startRun(c, startFreeze);
+  });
+  app.post('/unfreeze', (c) => startRun(c, startUnfreeze));
+
+  app.post('/freeze/cancel', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    cancelRun(deps.db, session.user.id);
+    return c.redirect('/freeze', 303);
+  });
+
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     const { user } = session;
+    const digest = digestTimeZone(deps.db, user.id);
+    const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return c.html(
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
+        defaultTimeZone={channel?.timezone ?? 'UTC'}
+        {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         saved={c.req.query('saved') === '1'}
       />,
@@ -299,6 +375,17 @@ export function createApp(deps: AppDeps): Hono {
     deps.db.transaction(() => {
       for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
+    return c.redirect('/settings?saved=1', 303);
+  });
+
+  // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.
+  app.post('/settings/email', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const form = await c.req.parseBody();
+    const zone = typeof form.timezone === 'string' ? form.timezone : '';
+    if (form.digest === '1' && !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
+    setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
     return c.redirect('/settings?saved=1', 303);
   });
 
@@ -345,7 +432,7 @@ export function createApp(deps: AppDeps): Hono {
   const heldPosts = (userId: number) =>
     listTimeline(deps.db, userId)
       .filter((row) => row.hold?.state === 'held')
-      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName }));
+      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName, sample: row.sample === true }));
 
   app.get('/account/delete', async (c) => {
     const session = await readSession(c, deps);
@@ -359,12 +446,16 @@ export function createApp(deps: AppDeps): Hono {
     if (session instanceof Response) return session;
     const userId = session.user.id;
     const form = await c.req.parseBody();
+    // A run still going would hold more posts behind this page, then write to a deleted user.
+    await endRun(deps.db, userId);
     const held = heldPosts(userId);
     let restored = new Set<number>();
-    if (form.restoreFirst === '1' && held.length > 0) {
+    // A sample is deleted below, so restoring it first would spend 2 requests on nothing.
+    const toRestore = held.filter((h) => !h.sample);
+    if (form.restoreFirst === '1' && toRestore.length > 0) {
       // A restore that fails doesn't block the deletion: the page lists what's left in Drafts.
       try {
-        const outcomes = await restore(holdDeps, userId, held.map((h) => h.holdId), 'manual');
+        const outcomes = await restore(holdDeps, userId, toRestore.map((h) => h.holdId), 'manual');
         restored = new Set(outcomes.filter((o) => o.kind === 'restored' || o.kind === 'released').map((o) => o.holdId));
       } catch (err) {
         console.error(`Restore before delete failed: ${errorLabel(err)}`);
