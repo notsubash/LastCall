@@ -67,7 +67,7 @@ describe('CoveragePage', () => {
   it('states the headline, shows the share in text and uses a table with headers', () => {
     const html = String(<CoveragePage report={coverageReport([row(link('https://www.etsy.com/listing/1'), link('https://shop.test/products/a'))])} />);
     expect(html).toContain('We can read 1 of 2 links.');
-    expect(html).toContain('<th scope="col">Host</th>');
+    expect(html).toContain('<th scope="col" role="columnheader">Host</th>');
     expect(html).toContain('100%');
   });
 

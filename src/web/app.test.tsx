@@ -956,7 +956,7 @@ describe('timeline, hold and restore', () => {
       expect(new Set(ids).size).toBe(7);
       for (const id of ids) {
         expect(id).not.toContain(' ');
-        expect(html).toMatch(new RegExp(`<span id="${id}">Holds a post when [^<]+\\.</span>`));
+        expect(html).toMatch(new RegExp(`<small id="${id}">Holds a post when [^<]+\\.</small>`));
       }
     });
 

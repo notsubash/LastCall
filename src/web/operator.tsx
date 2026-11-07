@@ -53,7 +53,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const rates = checkerRates(deps.db, deps.now());
     const errors = recentErrors(deps.db);
     return c.html(
-      <Layout title="Operator · Lastcall">
+      <Layout title="Operator · Lastcall" nav="operator">
         <h2>Requests</h2>
         <table>
           <thead>
@@ -117,10 +117,10 @@ export function createOperatorApp(deps: AppDeps): Hono {
         {errors.length === 0 ? (
           <p>No errors.</p>
         ) : (
-          <ul>
+          <ul class="log">
             {errors.map((e) => (
               <li>
-                {utcTime(new Date(e.at))}: {e.userId === null ? '' : `user ${e.userId}, `}
+                <span>{utcTime(new Date(e.at))}</span> {e.userId === null ? '' : `user ${e.userId}, `}
                 {e.message}
               </li>
             ))}
@@ -137,7 +137,9 @@ export function createOperatorApp(deps: AppDeps): Hono {
         <h2>Links</h2>
         <form method="post" action="/operator/check-now">
           <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit">Check now</button>
+          <button type="submit" class="primary">
+            Check now
+          </button>
         </form>
       </Layout>,
     );

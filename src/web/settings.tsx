@@ -25,11 +25,7 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
   const zone = props.digestTimeZone ?? props.defaultTimeZone;
   const holds = new Set(props.rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
   return (
-    <Layout title="Settings · Lastcall">
-      <nav>
-        <a href="/">Timeline</a>
-        <a href="/activity">Activity</a>
-      </nav>
+    <Layout title="Settings · Lastcall" nav="settings">
       <h2>When a link goes stale</h2>
       {props.saved && (
         <p class="notice" role="status">
@@ -42,24 +38,25 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
         its time when the link is fresh again.
       </p>
       {!props.gateOpen && (
-        <p role="status">Automatic holds are off until Lastcall's accuracy check shows no false Stale verdicts.</p>
+        <p class="notice" role="status">
+          Automatic holds are off until Lastcall's accuracy check shows no false Stale verdicts.
+        </p>
       )}
       <form method="post" action="/settings">
         <input type="hidden" name="csrf" value={props.csrf} />
         <fieldset>
           <legend>Hold automatically when</legend>
           {REASONS.map(([reason, label, explains]) => (
-            <p>
-              <label>
-                <input type="checkbox" name={ruleField(reason)} value="1" checked={holds.has(reason)} disabled={!props.gateOpen} aria-describedby={explainId(reason)} />{' '}
-                {label}
-              </label>
-              <br />
-              <span id={explainId(reason)}>{explains}</span>
-            </p>
+            <div class="choice">
+              <input id={`box-${explainId(reason)}`} type="checkbox" name={ruleField(reason)} value="1" checked={holds.has(reason)} disabled={!props.gateOpen} aria-describedby={explainId(reason)} />
+              <div>
+                <label for={`box-${explainId(reason)}`}>{label}</label>
+                <small id={explainId(reason)}>{explains}</small>
+              </div>
+            </div>
           ))}
         </fieldset>
-        <button type="submit" disabled={!props.gateOpen}>
+        <button type="submit" class="primary" disabled={!props.gateOpen}>
           Save
         </button>
       </form>
@@ -69,16 +66,12 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
         <input type="hidden" name="csrf" value={props.csrf} />
         <fieldset>
           <legend>Tell me about changes</legend>
-          <p>
-            <label>
-              <input type="radio" name="digest" value="0" checked={!digest} /> As they happen
-            </label>
-          </p>
-          <p>
-            <label>
-              <input type="radio" name="digest" value="1" checked={digest} /> In one email a day, at 08:00
-            </label>
-          </p>
+          <label class="choice">
+            <input type="radio" name="digest" value="0" checked={!digest} /> As they happen
+          </label>
+          <label class="choice">
+            <input type="radio" name="digest" value="1" checked={digest} /> In one email a day, at 08:00
+          </label>
           <p>
             <label>
               Time zone{' '}
@@ -92,7 +85,9 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
             </label>
           </p>
         </fieldset>
-        <button type="submit">Save email settings</button>
+        <button type="submit" class="primary">
+          Save email settings
+        </button>
       </form>
     </Layout>
   );

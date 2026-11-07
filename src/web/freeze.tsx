@@ -24,26 +24,24 @@ export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: Freez
     <form method="post" action={action}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="org" value={org} />
-      <button type="submit" disabled={running}>
+      <button type="submit" class="primary" disabled={running}>
         {label}
       </button>
     </form>
   );
   return (
-    <Layout title="Freeze · Lastcall" {...(running && { refresh: LIVE_REFRESH })}>
-      <nav>
-        <a href="/">Timeline</a>
-        <a href="/activity">Activity</a>
-      </nav>
+    <Layout title="Freeze · Lastcall" nav="freeze" {...(running && { refresh: LIVE_REFRESH })}>
       <h2>Freeze</h2>
       <p>
-        Freeze moves every upcoming post in an organization to your Buffer drafts with a <code>held: frozen</code> tag, so those posts don't publish. Unfreeze
-        puts them back at their times. Posts you changed in Buffer stay as you left them, and posts held for another reason stay held.
+        Freeze moves every post an organization has scheduled in the next 30 days to your Buffer drafts with a <code>held: frozen</code> tag, so those posts don't
+        publish. Unfreeze puts them back at their times. Posts you change in Buffer while they're frozen stay as you left them, and posts held for another reason
+        stay held.
       </p>
       {run && (
-        <p class="notice" role="status">
-          {runLine(run)}
-        </p>
+        <div class="notice">
+          <p role="status">{runLine(run)}</p>
+          {running && <progress value={run.done} max={run.total} aria-label="Posts done so far" />}
+        </div>
       )}
       {running && (
         <form method="post" action="/freeze/cancel">
@@ -53,9 +51,13 @@ export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: Freez
           </button>
         </form>
       )}
-      {orgs.length === 0 && <p>No organizations yet. Reload the timeline to sync.</p>}
+      {orgs.length === 0 && (
+        <p class="panel">
+          No organizations yet. <a href="/">Reload the timeline</a> to sync.
+        </p>
+      )}
       {orgs.map((org) => (
-        <section>
+        <section class="panel">
           <h3>{org.name}</h3>
           <p>
             {posts(org.upcoming)} upcoming, {posts(org.frozen)} frozen.

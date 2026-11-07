@@ -54,6 +54,8 @@ select { min-height: 44px; max-width: 100%; padding: 0 0.5rem; font: inherit; co
 .choice { display: flex; gap: 0.625rem; padding: 0.75rem; margin: 0 0 0.375rem; background: var(--stock); border: 2px solid transparent; border-radius: var(--r); cursor: pointer; max-width: none; }
 .choice:has(input:checked) { border-color: var(--rail); }
 .choice:has(input:disabled) { color: var(--ink-2); cursor: not-allowed; }
+.choice label { display: flex; gap: 0.625rem; }
+.spread { justify-content: space-between; flex-wrap: wrap; }
 .choice small { display: block; font-size: 0.9375rem; color: var(--ink-2); }
 .notice { margin: 1rem 0; padding: 0.625rem 0.875rem; max-width: none; background: var(--stock); border: 1px solid var(--line); border-radius: var(--r); }
 .lead { font-size: 1.25rem; line-height: 1.4; }

@@ -70,36 +70,46 @@ export function coverageReport(rows: TimelineRow[]): Coverage {
   return { total: links.size, readable, hosts };
 }
 
+const COLUMNS = ['Host', 'Links', 'Read by', "Can't check", 'Why'];
+
 export function CoveragePage({ report }: { report: Coverage }) {
   return (
-    <Layout title="Coverage · Lastcall">
-      <nav>
-        <a href="/">Timeline</a>
-      </nav>
+    <Layout title="Coverage · Lastcall" nav="coverage">
       <h2>What Lastcall can read</h2>
       {report.total === 0 ? (
-        <p>No links in your queue yet. Coverage shows here once your scheduled posts carry links.</p>
+        <p class="panel">No links in your queue yet. Coverage shows here once your scheduled posts carry links.</p>
       ) : (
         <>
           <p>
             We can read {report.readable} of {report.total} {report.total === 1 ? 'link' : 'links'}.
           </p>
-          <table>
-            <thead>
-              <tr>
-                {['Host', 'Links', 'Read by', "Can't check", 'Why'].map((column) => (
-                  <th scope="col">{column}</th>
+          {/* The roles keep this a table for screen readers when the phone layout stacks its cells. */}
+          <table class="stack" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                {COLUMNS.map((column) => (
+                  <th scope="col" role="columnheader">
+                    {column}
+                  </th>
                 ))}
               </tr>
             </thead>
-            <tbody>
+            <tbody role="rowgroup">
               {report.hosts.map((h) => (
-                <tr>
-                  <td>{h.host}</td>
-                  <td>{h.links}</td>
-                  <td>{h.reads}</td>
-                  <td>{Math.round(h.cantCheckShare * 100)}%</td>
-                  <td>{h.explanation}</td>
+                <tr role="row">
+                  <td role="cell">
+                    <strong>{h.host}</strong>
+                  </td>
+                  <td role="cell" data-label="Links">
+                    {h.links}
+                  </td>
+                  <td role="cell" data-label="Read by">
+                    {h.reads}
+                  </td>
+                  <td role="cell" data-label="Can't check">
+                    {Math.round(h.cantCheckShare * 100)}%
+                  </td>
+                  <td role="cell">{h.explanation}</td>
                 </tr>
               ))}
             </tbody>
