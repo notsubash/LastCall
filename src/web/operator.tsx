@@ -55,6 +55,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const users = userRequests(deps.db, deps.now());
     return c.html(
       <Layout title="Operator · Lastcall" nav="operator">
+        <h1>Operator</h1>
         <h2>Requests</h2>
         <table>
           <thead>

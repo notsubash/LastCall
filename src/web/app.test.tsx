@@ -767,7 +767,7 @@ describe('timeline, hold and restore', () => {
       db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
 
       for (const path of ['/?live=1', '/try']) {
-        expect(await (await home(path)).text()).toContain('The demo shop isn&#39;t answering right now. Try again in a minute.');
+        expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now. Try again in a minute.');
       }
     });
 
@@ -956,7 +956,7 @@ describe('timeline, hold and restore', () => {
       expect(new Set(ids).size).toBe(7);
       for (const id of ids) {
         expect(id).not.toContain(' ');
-        expect(html).toMatch(new RegExp(`<small id="${id}">Holds a post when [^<]+\\.</small>`));
+        expect(html).toMatch(new RegExp(`<small class="aside" id="${id}">Holds a post when [^<]+\\.</small>`));
       }
     });
 
@@ -1055,7 +1055,7 @@ describe('timeline, hold and restore', () => {
     expect(held.headers.get('location')).toBe('/?notice=held');
     expect(mockPost('post_stale').status).toBe('draft');
     const after = await (await home('/?notice=held')).text();
-    expect(after).toMatch(/Held\. It(&#39;|')s in your Buffer drafts\./);
+    expect(after).toMatch(/Held\. It(&#39;|'|’)s in your Buffer drafts\./);
     expect(after).toMatch(/>Held: sold out, was 1 Nov, 22:30</);
     const holdId = /action="\/holds\/(\d+)\/restore"/.exec(after)![1]!;
 
@@ -1186,6 +1186,7 @@ describe('timeline, hold and restore', () => {
       const before = ledger();
 
       const hold = await (await home('/confirm?action=hold&post=post_stale')).text();
+      expect(hold).toContain('moves this post to your Buffer drafts');
       const ignore = await (await home(`/confirm?action=ignore&post=post_stale&link=${encodeURIComponent(matchKey(SHOP_URL))}`)).text();
 
       expect(hold).toMatch(/<form method="post" action="\/posts\/post_stale\/hold">/);
@@ -1254,7 +1255,7 @@ describe('timeline, hold and restore', () => {
 
       const page = await (await home()).text();
 
-      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|')t let Lastcall add one\./);
+      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|'|’)t let Lastcall add one\./);
     });
   });
 
@@ -1331,7 +1332,7 @@ describe('timeline, hold and restore', () => {
     const twice = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
     expect(twice.headers.get('location')).toBe('/?notice=not_held');
-    expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|')t held any more\./);
+    expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|'|’)t held any more\./);
   });
 
   it('GET /activity lists the activity log, newest first', async () => {

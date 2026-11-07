@@ -1,7 +1,7 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
 import { TOGGLES } from '../demo/toggles';
-import { Layout } from './pages';
-import { DEMO_DOWN } from './timeline';
+import { curly, Layout } from './pages';
+import { DEMO_DOWN, serviceName } from './timeline';
 
 // "Try it with a sample post" (FR-I2, D3): pick a channel and a demo item; the box below scopes automatic holds to
 // the demo shop only.
@@ -14,57 +14,72 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
   const connected = channels.some((c) => !c.disconnected);
   return (
     <Layout title="Try it · Lastcall" nav="try">
-      <h2>Try it with a sample post</h2>
+      <h1>Try it with a sample post</h1>
       <p>
         Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Mark the item sold out
         (or cancelled, closed, deleted) in the shop and watch the post go Stale, then Held. Change it back and use Restore now.
       </p>
-      {props.demoDown && <p class="notice">{DEMO_DOWN}</p>}
+      {props.demoDown && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
       {props.error && (
-        <p class="notice" role="alert">
-          {props.error}
+        <p class="notice notice-bad" role="alert">
+          {curly(props.error)}
         </p>
       )}
       {full ? (
-        <p class="panel">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
+        <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
       ) : !connected ? (
-        <p class="panel">You have no connected channel. Connect one in Buffer, then reload.</p>
+        <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
       ) : (
-        <form method="post" action="/samples">
+        <form class="wide spaced" method="post" action="/samples">
           <input type="hidden" name="csrf" value={csrf} />
           <fieldset>
             <legend>Channel</legend>
             {channels.map((c, i) => (
-              <label class="choice">
-                <input type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === channels.findIndex((x) => !x.disconnected)} />
-                <span>
-                  {c.name} · {c.service}
-                  {c.disconnected && ' (disconnected. Reconnect it in Buffer)'}
+              <div class="line">
+                <span class="slot">
+                  <input id={`channel-${c.id}`} type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === channels.findIndex((x) => !x.disconnected)} />
                 </span>
-              </label>
+                <label class="choice" for={`channel-${c.id}`}>
+                  {c.name} on {serviceName(c.service)}
+                </label>
+                {c.disconnected && <span class="aside">(disconnected. Reconnect it in Buffer)</span>}
+              </div>
             ))}
           </fieldset>
           <fieldset>
             <legend>Demo item</legend>
             {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => (
-              <div class="choice spread">
-                <label>
-                  <input type="radio" name="item" value={id} checked={i === 0} /> {item.label}
+              <div class="line">
+                <span class="slot">
+                  <input id={`item-${id}`} type="radio" name="item" value={id} checked={i === 0} />
+                </span>
+                <label class="choice" for={`item-${id}`}>
+                  {item.label}
                 </label>
-                <a href={`https://${shopHost}${TOGGLES[id]!.path}`}>Open in the demo shop</a>
+                <span class="aside">
+                  <a href={`https://${shopHost}${TOGGLES[id]!.path}`}>Open in the demo shop</a>
+                </span>
               </div>
             ))}
           </fieldset>
-          <label class="choice">
-            <input type="checkbox" name="autoHold" value="1" checked />
-            <span>
-              Hold automatically if this sample goes stale
-              <small>This turns on automatic holds for the demo shop only. Your other rules stay as they are.</small>
-            </span>
-          </label>
-          <button type="submit" class="primary">
-            Create the sample post
-          </button>
+          <fieldset>
+            <div class="line">
+              <span class="slot">
+                <input id="auto-hold" type="checkbox" name="autoHold" value="1" checked aria-describedby="auto-hold-why" />
+              </span>
+              <label class="choice" for="auto-hold">
+                Hold automatically if this sample goes stale
+              </label>
+              <small class="aside" id="auto-hold-why">
+                This turns on automatic holds for the demo shop only. Your other rules stay as they are.
+              </small>
+            </div>
+          </fieldset>
+          <div class="submit">
+            <button type="submit" class="primary">
+              Create the sample post
+            </button>
+          </div>
         </form>
       )}
       {samples > 0 && (

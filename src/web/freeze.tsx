@@ -20,25 +20,25 @@ function runLine(run: FreezeRun): string {
 
 export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf: string }) {
   const running = run?.finished === false;
-  const form = (action: string, org: string, label: string) => (
+  const form = (action: string, org: string, label: string, kind: string) => (
     <form method="post" action={action}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="org" value={org} />
-      <button type="submit" class="primary" disabled={running}>
+      <button type="submit" class={kind} disabled={running}>
         {label}
       </button>
     </form>
   );
   return (
     <Layout title="Freeze · Lastcall" nav="freeze" {...(running && { refresh: LIVE_REFRESH })}>
-      <h2>Freeze</h2>
+      <h1>Freeze</h1>
       <p>
-        Freeze moves every post an organization has scheduled in the next 30 days to your Buffer drafts with a <code>held: frozen</code> tag, so those posts don't
-        publish. Unfreeze puts them back at their times. Posts you change in Buffer while they're frozen stay as you left them, and posts held for another reason
+        Freeze moves every post an organization has scheduled in the next 30 days to your Buffer drafts with a <code>held: frozen</code> tag, so those posts don’t
+        publish. Unfreeze puts them back at their times. Posts you change in Buffer while they’re frozen stay as you left them, and posts held for another reason
         stay held.
       </p>
       {run && (
-        <div id="live-run" class="notice">
+        <div id="live-run" class="notice run">
           <p role="status" data-say>
             {runLine(run)}
           </p>
@@ -54,20 +54,27 @@ export function FreezePage({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: Freez
         </form>
       )}
       {orgs.length === 0 && (
-        <p class="panel">
+        <p class="empty">
           No organizations yet. <a href="/">Reload the timeline</a> to sync.
         </p>
       )}
-      {orgs.map((org) => (
-        <section id={`live-org-${org.id}`} class="panel">
-          <h3>{org.name}</h3>
-          <p>
-            {posts(org.upcoming)} upcoming, {posts(org.frozen)} frozen.
-          </p>
-          {org.upcoming > 0 && form('/freeze', org.id, `Freeze ${org.name}`)}
-          {org.frozen > 0 && form('/unfreeze', org.id, `Unfreeze ${org.name}`)}
-        </section>
-      ))}
+      <div class="wide orgs">
+        {orgs.map((org) => (
+          <section id={`live-org-${org.id}`} class="line">
+            <span />
+            <div class="org">
+              <h2>{org.name}</h2>
+              <p>
+                {posts(org.upcoming)} upcoming, {posts(org.frozen)} frozen.
+              </p>
+            </div>
+            <div class="aside">
+              {org.upcoming > 0 && form('/freeze', org.id, `Freeze ${org.name}`, 'danger')}
+              {org.frozen > 0 && form('/unfreeze', org.id, `Unfreeze ${org.name}`, 'primary')}
+            </div>
+          </section>
+        ))}
+      </div>
     </Layout>
   );
 }

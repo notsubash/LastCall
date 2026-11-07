@@ -16,26 +16,28 @@ const NAV: [NavKey, string, string][] = [
   ['settings', '/settings', 'Settings'],
 ];
 
-/** The logo mark (docs/brand). `reversed` is the version for the slate rail. */
-function Mark({ reversed }: { reversed?: boolean }) {
-  const stack = reversed ? '#fff' : '#284B63';
+/** The logo mark (docs/brand), in ink with the lifted square in the proof's red. */
+function Mark() {
   return (
     <svg viewBox="0 0 96 96" aria-hidden="true">
-      <rect x="20" y="22" width="24" height="24" rx="6" fill={stack} />
-      <rect x="20" y="50" width="24" height="24" rx="6" fill={stack} />
-      <rect x="48" y="50" width="24" height="24" rx="6" fill={stack} />
-      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke={reversed ? '#9fb6c4' : '#667c80'} stroke-width="3" stroke-dasharray="5 4" />
-      <rect x="56" y="10" width="24" height="24" rx="6" fill={reversed ? '#8fcfc9' : '#3C6E71'} transform="rotate(12 68 22)" />
+      <rect x="20" y="22" width="24" height="24" rx="6" fill="#15181a" />
+      <rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a" />
+      <rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a" />
+      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#6d7378" stroke-width="3" stroke-dasharray="5 4" />
+      <rect x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" transform="rotate(12 68 22)" />
     </svg>
   );
 }
 
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#284B63"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#284B63"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#284B63"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#3C6E71" transform="rotate(12 68 22)"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#15181a"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#15181a"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#b3261b" transform="rotate(12 68 22)"/></svg>',
 )}`;
 
+/** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
+export const curly = (text: string): string => text.replaceAll("'", '’');
+
 /**
- * Every page: a doctype, `lang` and one `<h1>`. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
+ * Every page: a doctype, `lang`, and the page's own `<h1>` in its children. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
  * with a script (see live.ts). `nav` marks a signed-in page, which shows the links and the way to leave; `email` names
  * the account.
  */
@@ -61,14 +63,12 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
           <a class="skip" href="#main">
             Skip to content
           </a>
-          <header class="rail">
-            <div class="rail-in">
-              <h1>
-                <a class="brand" href="/">
-                  <Mark reversed />
-                  Lastcall
-                </a>
-              </h1>
+          <header class="masthead">
+            <div class="masthead-in">
+              <a class="brand" href="/">
+                <Mark />
+                Lastcall
+              </a>
               {nav && (
                 <nav aria-label="Main">
                   {NAV.map(([key, href, label]) => (
@@ -91,13 +91,17 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
           )}
           <footer>
             {nav && (
-              <p class="leave">
+              <p>
                 {email && <>Signed in as {email}. </>}
                 <a href="/account/delete">Disconnect and delete my data</a>
               </p>
             )}
             <p>
-              <a href="/privacy">Privacy</a> · <a href="/about-checker">About the checker</a> · Built on the Buffer API
+              <span class="links">
+                <a href="/privacy">Privacy</a>
+                <a href="/about-checker">About the checker</a>
+                <span class="plain">Built on the Buffer API</span>
+              </span>
             </p>
           </footer>
         </body>
@@ -114,6 +118,8 @@ export function ConfirmPage(props: {
   question: string;
   excerpt: string;
   channelName: string;
+  /** What pressing the button does, in one plain statement. */
+  consequence: string;
   action: string;
   fields: Record<string, string>;
   csrf: string;
@@ -121,10 +127,18 @@ export function ConfirmPage(props: {
 }) {
   return (
     <Layout title="Confirm · Lastcall">
-      <h2>{props.question}</h2>
-      <p class="panel">
-        {props.channelName}: {props.excerpt}
-      </p>
+      <h1>{props.question}</h1>
+      <dl class="summary-list">
+        <div>
+          <dt>Channel</dt>
+          <dd>{props.channelName}</dd>
+        </div>
+        <div>
+          <dt>Post</dt>
+          <dd class="words">{props.excerpt}</dd>
+        </div>
+      </dl>
+      <p>{props.consequence}</p>
       <form method="post" action={props.action}>
         <input type="hidden" name="csrf" value={props.csrf} />
         {Object.entries(props.fields).map(([name, value]) => (
@@ -157,7 +171,7 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
   );
   return (
     <Layout title="Delete my data · Lastcall" nav="settings">
-      <h2>Disconnect and delete my data</h2>
+      <h1>Disconnect and delete my data</h1>
       <p>This deletes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
       {held.length > 0 && (
         <>
@@ -165,7 +179,7 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
           <ul>
             {held.map((h) => (
               <li>
-                {h.channelName}: {h.excerpt}
+                {h.channelName}: <span class="words">{h.excerpt}</span>
               </li>
             ))}
           </ul>
@@ -183,12 +197,12 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
 export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: HeldLine[]; samplesLeft?: number }) {
   return (
     <Layout title="Deleted · Lastcall">
-      <h2>Your data is deleted</h2>
-      <p>Your Lastcall data is deleted. To remove Lastcall's access in Buffer, open Buffer, then Settings, then Apps.</p>
+      <h1>Your data is deleted</h1>
+      <p>Your Lastcall data is deleted. To remove Lastcall’s access in Buffer, open Buffer, then Settings, then Apps.</p>
       {samplesLeft > 0 && (
         <p>
           {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6
-          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts "Lastcall test post".
+          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts “Lastcall test post”.
         </p>
       )}
       {leftInDrafts.length > 0 && (
@@ -197,7 +211,7 @@ export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: H
           <ul>
             {leftInDrafts.map((h) => (
               <li>
-                {h.channelName}: {h.excerpt}
+                {h.channelName}: <span class="words">{h.excerpt}</span>
               </li>
             ))}
           </ul>
@@ -207,40 +221,45 @@ export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: H
   );
 }
 
-/** The stack as it looks in use. Every line is an example, and the page says so. */
-const EXAMPLE: { time: string; state: string; status: string; text: string; host: string }[] = [
-  { time: '09:00', state: 'post-fresh', status: 'Fresh', text: 'New this week: the Harbour Tee, in every size.', host: 'lastcall-shop.subash-pandey.com' },
-  { time: '12:30', state: 'post-held', status: 'Held: sold out', text: 'Last few Tidewater Caps. Get yours before the weekend.', host: 'lastcall-shop.subash-pandey.com' },
-  { time: '17:45', state: 'post-fresh', status: 'Fresh', text: "We're hiring a barista. Come and work by the water.", host: 'lastcall-shop.subash-pandey.com' },
+/** The proof as it looks in use. Every line is an example, and the page says so. */
+const SHOP = 'lastcall-shop.subash-pandey.com';
+const EXAMPLE: { time: string; state: string; verdict: string; text: string; link: string; channel: string }[] = [
+  { time: '09:00', state: 'post-fresh', verdict: 'Fresh', text: 'New this week: the Harbour Tee, in every size. ', link: `${SHOP}/products/harbour-tee`, channel: 'tidewatertees.bsky.social on Bluesky' },
+  { time: '12:30', state: 'post-stale', verdict: 'Stale: sold out', text: 'Last few Tidewater Caps. Get yours before the weekend. ', link: `${SHOP}/products/tidewater-cap`, channel: 'tidewatertees.bsky.social on Bluesky' },
+  { time: '17:45', state: 'post-held', verdict: 'Held: job closed', text: "We're hiring a barista. Come and work by the water. ", link: `${SHOP}/jobs/barista`, channel: 'tidewater@mastodon.social on Mastodon' },
 ];
 
 export function SignedOutPage() {
   return (
     <Layout title="Lastcall">
-      <h2 class="promise">Everything in your queue is still true when it publishes.</h2>
-      <p class="lead">
-        Lastcall watches the links in your scheduled Buffer posts. When what a post points at stops being true, it tells you or holds the post, then puts it back
-        at its original time when the link is fresh again.
-      </p>
-      <p>
-        <a class="button primary" href="/auth/login">
-          Sign in with Buffer
-        </a>
-      </p>
-      <section class="example" aria-label="Example">
-        <h3>An example queue</h3>
+      <h1 class="promise">Everything in your queue is still true when it publishes.</h1>
+      <div class="pitch">
+        <p>
+          Lastcall watches the links in your scheduled Buffer posts. When what a post points at stops being true, it tells you or holds the post, then puts it back
+          at its original time when the link is fresh again.
+        </p>
+        <p>
+          <a class="button primary" href="/auth/login">
+            Sign in with Buffer
+          </a>
+        </p>
+      </div>
+      <section class="example wide ruled" aria-label="Example">
+        <h2>An example queue</h2>
         <ul class="posts">
           {EXAMPLE.map((e) => (
             <li class={`post ${e.state}`}>
-              <div class="slot">
-                <span class="ticket">{e.time}</span>
-              </div>
-              <div>
-                <p class="row-head">
-                  <span class="badge">{e.status}</span>
+              <p class="time">{e.time}</p>
+              <div class="copy">
+                <p class="excerpt">
+                  {e.text}
+                  <span class={e.state === 'post-fresh' ? '' : 'mark'}>{e.link}</span>
+                  {e.state === 'post-stale' && <span class="leader" aria-hidden="true" />}
                 </p>
-                <p class="excerpt">{e.text}</p>
-                <p class="hosts">{e.host}</p>
+                <p class="byline">{e.channel}</p>
+              </div>
+              <div class="note">
+                <p class="verdict">{e.verdict}</p>
               </div>
             </li>
           ))}
@@ -256,7 +275,7 @@ function Message({ heading, children }: { heading: string; children?: Child }) {
     <Layout title={`${heading} · Lastcall`}>
       <div class="message">
         <Mark />
-        <h2>{heading}</h2>
+        <h1>{heading}</h1>
         {children}
       </div>
     </Layout>
@@ -278,8 +297,8 @@ export function SignInAgainPage() {
 
 export function BufferUnavailablePage() {
   return (
-    <Message heading="Buffer isn't answering">
-      <p>Couldn't reach Buffer, try again in a minute.</p>
+    <Message heading="Buffer isn’t answering">
+      <p>Couldn’t reach Buffer. Try again in a minute.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -290,7 +309,7 @@ export function BufferUnavailablePage() {
 export function NotFoundPage() {
   return (
     <Message heading="Nothing here">
-      <p>This page doesn't exist, or it isn't yours to see.</p>
+      <p>This page doesn’t exist, or it isn’t yours to see.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -301,7 +320,7 @@ export function NotFoundPage() {
 export function ServerErrorPage() {
   return (
     <Message heading="Something went wrong">
-      <p>Lastcall hit an error it didn't expect. Lastcall never publishes, but check the timeline to see what happened before you try again.</p>
+      <p>Lastcall hit an error it didn’t expect. Lastcall never publishes, but check the timeline to see what happened before you try again.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -332,20 +351,49 @@ export function utcTime(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+type LogEntry = { time: string; message: string; repeats: number };
+
+/** Activity by UTC day, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
+export function activityDays(rows: ActivityRow[]): { day: string; entries: LogEntry[] }[] {
+  const days = new Map<string, LogEntry[]>();
+  for (const row of rows) {
+    const stamp = utcTime(new Date(row.at));
+    const day = stamp.slice(0, 10);
+    const entries = days.get(day) ?? [];
+    const last = entries.at(-1);
+    if (last?.message === row.message) last.repeats += 1;
+    else entries.push({ time: stamp.slice(11, 16), message: row.message, repeats: 1 });
+    days.set(day, entries);
+  }
+  return [...days].map(([day, entries]) => ({ day, entries }));
+}
+
 export function ActivityPage({ rows }: { rows: ActivityRow[] }) {
   return (
     <Layout title="Activity · Lastcall" nav="activity">
-      <h2>Activity</h2>
+      <h1>Activity</h1>
       {rows.length === 0 ? (
-        <p>Nothing yet.</p>
+        <p>Nothing yet. What Lastcall does for you shows here, and stays for 30 days.</p>
       ) : (
-        <ul class="log">
-          {rows.map((row) => (
-            <li>
-              <span>{utcTime(new Date(row.at))}</span> {row.message}
-            </li>
+        <>
+          <p class="quiet">Times are UTC.</p>
+          {activityDays(rows).map(({ day, entries }) => (
+            <section class="day wide">
+              <h2>{day}</h2>
+              <ul class="log">
+                {entries.map((entry) => (
+                  <li>
+                    <span class="time">{entry.time}</span>
+                    <span class="entry">
+                      {curly(entry.message)}
+                      {entry.repeats > 1 && <span class="repeats">×{entry.repeats}</span>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </>
       )}
     </Layout>
   );
@@ -354,8 +402,8 @@ export function ActivityPage({ rows }: { rows: ActivityRow[] }) {
 export function PrivacyPage() {
   return (
     <Layout title="Lastcall privacy">
-      <h2>Privacy</h2>
-      <h3>What Lastcall stores</h3>
+      <h1>Privacy</h1>
+      <h2>What Lastcall stores</h2>
       <ul>
         <li>Your Buffer account ID and email.</li>
         <li>Your Buffer access and refresh tokens, encrypted.</li>
@@ -368,14 +416,14 @@ export function PrivacyPage() {
         <li>The results of checking those links and addresses.</li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
       </ul>
-      <h3>Why</h3>
+      <h2>Why</h2>
       <p>To show your queue, check the links in your scheduled posts, and hold or restore posts when you ask.</p>
-      <h3>What Lastcall doesn't do</h3>
+      <h2>What Lastcall doesn’t do</h2>
       <p>Nothing is sold. No trackers, no analytics.</p>
-      <h3>Deleting your data</h3>
+      <h2>Deleting your data</h2>
       <p>
-        "Disconnect and delete my data" on the timeline deletes everything above. It offers to restore your held posts
-        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer's rate
+        “Disconnect and delete my data” on the timeline deletes everything above. It offers to restore your held posts
+        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
       </p>
     </Layout>
@@ -385,10 +433,10 @@ export function PrivacyPage() {
 export function AboutCheckerPage() {
   return (
     <Layout title="About the Lastcall checker">
-      <h2>About the checker</h2>
+      <h1>About the checker</h1>
       <p>
         Lastcall checks the public pages linked from your scheduled posts, so it can tell you when what a post points at
-        stops being true. Its requests identify themselves as "Lastcall" with a link to this page.
+        stops being true. Its requests identify themselves as “Lastcall” with a link to this page.
       </p>
       <ul>
         <li>At most one request per site every 5 seconds.</li>

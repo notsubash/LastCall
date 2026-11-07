@@ -2,7 +2,7 @@ import { FEED_CHECKERS, route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
-import { Layout, utcTime } from './pages';
+import { curly, Layout, utcTime } from './pages';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
 export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
@@ -47,6 +47,9 @@ const NOTICES = {
 } as const;
 export type NoticeCode = keyof typeof NOTICES;
 
+/** The notices that report something going wrong, as opposed to the result of an action. */
+const BAD_NOTICES: NoticeCode[] = ['cant_restore', 'changed', 'not_stale', 'already_held', 'not_held', 'failed'];
+
 /** A live hold in `held` wins; otherwise the post verdict. A failed hold shows the verdict. */
 export function badgeFor(row: TimelineRow): Badge {
   if (row.hold?.state === 'held') return 'Held';
@@ -88,6 +91,57 @@ function badgeText(row: TimelineRow, badge: Badge): string {
   }
   return badge;
 }
+
+/** Excerpts are stored as the first 80 characters, so a longer post stops mid-word or mid-link. */
+const EXCERPT_CHARS = 80;
+
+export type ExcerptPart = { text: string; link?: true; marked?: true };
+
+/**
+ * A post's text for display: each link without its scheme, finished from `hosts` if the excerpt cut it inside the host,
+ * and marked if it is one of `staleUrls`. Only the display changes: the post's text is never touched.
+ */
+export function excerptParts(excerpt: string, hosts: string[], staleUrls: string[]): ExcerptPart[] {
+  const cut = [...excerpt].length >= EXCERPT_CHARS;
+  const parts: ExcerptPart[] = [];
+  let at = 0;
+  for (const match of excerpt.matchAll(/https?:\/\/\S+/g)) {
+    if (match.index > at) parts.push({ text: excerpt.slice(at, match.index) });
+    const url = match[0];
+    at = match.index + url.length;
+    const shown = url.replace(/^https?:\/\//, '');
+    const cutHere = cut && at === excerpt.length;
+    const text = cutHere ? `${hosts.find((h) => h.startsWith(shown)) ?? shown}…` : shown;
+    const marked = staleUrls.some((stale) => url.startsWith(stale) || (cutHere && stale.startsWith(url)));
+    parts.push({ text, link: true, ...(marked && { marked: true as const }) });
+  }
+  if (at < excerpt.length) parts.push({ text: `${excerpt.slice(at)}${cut ? '…' : ''}` });
+  return parts;
+}
+
+/** The post's own words in serif. The marked link's underline runs on as the leader to the margin. */
+function Excerpt({ parts }: { parts: ExcerptPart[] }) {
+  const firstMark = parts.findIndex((p) => p.marked);
+  return (
+    <p class="excerpt">
+      {parts.map((part, i) => {
+        if (part.marked) {
+          return (
+            <>
+              <span class="mark">{part.text}</span>
+              {i === firstMark && <span class="leader" aria-hidden="true" />}
+            </>
+          );
+        }
+        return firstMark >= 0 && i > firstMark ? <span class="after">{part.text}</span> : part.text;
+      })}
+    </p>
+  );
+}
+
+/** The service as people write it. */
+const SERVICE_NAMES: Record<string, string> = { linkedin: 'LinkedIn', youtube: 'YouTube', tiktok: 'TikTok', googlebusiness: 'Google Business' };
+export const serviceName = (service: string): string => SERVICE_NAMES[service] ?? `${service.charAt(0).toUpperCase()}${service.slice(1)}`;
 
 /**
  * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
@@ -173,30 +227,34 @@ function moveClass(row: TimelineRow, now: Date): string {
 function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date }) {
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
+  const staleUrls = (row.links ?? []).filter((l) => !l.ignored && l.verdict?.verdict === 'stale').flatMap((l) => [l.displayUrl, ...(l.resolvedUrl ? [l.resolvedUrl] : [])]);
+  const parts = excerptParts(row.excerpt, row.hosts, staleUrls);
+  const shown = parts.map((p) => p.text).join('');
+  const offPage = row.hosts.filter((host) => !shown.includes(host));
   return (
     <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${moveClass(row, now)}`}>
-      <div class="slot">
-        <span class="ticket">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</span>
-      </div>
-      <div>
-        <p class="row-head">
-          <span class="badge">{badgeText(row, badge)}</span>
-          {row.sample && <span class="tag">Sample</span>}
-          <span class="channel">
-            {row.channelName} · {row.service}
+      <p class="time">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</p>
+      <div class="copy">
+        <Excerpt parts={parts} />
+        <p class="byline">
+          <span>
+            {row.channelName} on {serviceName(row.service)}
             {row.channelDisconnected ? ' (disconnected)' : ''}
           </span>
+          {row.sample && <span class="tag">Sample</span>}
+          {offPage.length > 0 && <span>Links: {offPage.join(', ')}</span>}
         </p>
-        <p class="excerpt">{row.excerpt}</p>
-        {row.hosts.length > 0 && <p class="hosts">Links: {row.hosts.join(', ')}</p>}
+      </div>
+      <div class="note">
+        <p class="verdict">{curly(badgeText(row, badge))}</p>
         {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} csrf={csrf} />}
         {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
         {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
-          <p class="problem">Every link on this post is ignored, so Lastcall can't tell when to restore it. Use Restore now.</p>
+          <p class="problem">Every link on this post is ignored, so Lastcall can’t tell when to restore it. Use Restore now.</p>
         )}
-        {badge === 'Held' && row.hold?.tagless && <p class="problem">Held without a tag: Buffer didn't let Lastcall add one. It's in your Buffer drafts.</p>}
+        {badge === 'Held' && row.hold?.tagless && <p class="problem">Held without a tag: Buffer didn’t let Lastcall add one. It’s in your Buffer drafts.</p>}
         {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
-          <p class="problem">
+          <p class="problem problem-bad">
             {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
           </p>
         )}
@@ -329,63 +387,84 @@ export function TimelinePage(props: {
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
+  const needs = groups.flatMap((g) => g.rows.filter((r) => badgeFor(r) === 'Stale').map((row) => ({ row, day: g.label })));
+  const empty = 'Your queue has no upcoming posts';
+  const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');
   return (
     <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh: LIVE_REFRESH })}>
       {notice && (
-        <p class="notice" role="status">
-          {notice}
+        <p class={`notice${BAD_NOTICES.includes(props.notice as NoticeCode) ? ' notice-bad' : ''}`} role="status">
+          {curly(notice)}
         </p>
       )}
-      <section id="live-board" class="board">
-        <h2 class="headline" data-say>
-          {loading ? 'Reading your queue' : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts')}
-        </h2>
-        <p class="summary">
-          {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
-            <span>
-              {summary.counts[b]} {b}
-            </span>
-          ))}
-        </p>
-        {rows.length > 0 && (
-          <p class="scan">
-            {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
-          </p>
-        )}
-        <p class="summary times">
-          <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
-          {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
-          {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
-        </p>
-      </section>
-      {summary.lastSyncFailed && <p class="notice">Last sync failed. This is what Lastcall saw before it.</p>}
+      {summary.lastSyncFailed && <p class="notice notice-bad">Last sync failed. This is what Lastcall saw before it.</p>}
       {summary.rateLimitedMinutes !== undefined && (
-        <p class="notice">
+        <p class="notice notice-bad">
           Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
         </p>
       )}
-      {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice">{DEMO_DOWN}</p>}
+      {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
       {frozen > 0 && (
         <p class="notice">
-          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && "Posts held for other reasons won't restore on their own until you unfreeze. "}
+          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Posts held for other reasons won’t restore on their own until you unfreeze. '}
           <a href="/freeze">Unfreeze</a>
         </p>
       )}
-      {loading ? (
-        <Skeleton />
-      ) : groups.length === 0 ? (
-        <div class="panel">
-          <p>Your queue has no upcoming posts in the next 30 days.</p>
-          <p>
-            <a class="button primary" href="/try">
-              Try it with a sample post
-            </a>
+      <section id="live-board" class="board wide ruled">
+        <div class="board-copy">
+          <h1 class="headline" data-say>
+            {curly(heading)}
+          </h1>
+          {needs.length > 0 && (
+            <ul class="needs">
+              {needs.map(({ row, day }) => (
+                <li>
+                  <a href={`#live-post-${row.postId}`}>
+                    {day}, {formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}: {row.staleReason ?? 'stale'}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+          {rows.length > 0 && (
+            <p class="scan">
+              {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
+            </p>
+          )}
+          {!loading && groups.length === 0 && (
+            <div class="empty">
+              <p>Posts you schedule for the next 30 days appear here.</p>
+              <a class="button primary" href="/try">
+                Try it with a sample post
+              </a>
+            </div>
+          )}
+        </div>
+        <div class="board-note">
+          {rows.length > 0 && (
+            <ul class="tally">
+              {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
+                <li>
+                  {summary.counts[b]} {curly(b)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p class="times">
+            <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
+            {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
+            {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
           </p>
         </div>
+      </section>
+      {loading ? (
+        <section class="day wide ruled">
+          <Skeleton />
+        </section>
       ) : (
         groups.map((group) => (
-          <section>
-            <h3 class="day">{group.label}</h3>
+          <section class="day wide ruled">
+            <h2>{group.label}</h2>
             <ul class="posts">
               {group.rows.map((row) => (
                 <PostRow row={row} csrf={csrf} now={now} />

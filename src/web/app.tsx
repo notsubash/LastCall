@@ -401,7 +401,7 @@ export function createApp(deps: AppDeps): Hono {
       const post = found && postSummary(deps.db, user.id, found.postId);
       if (!found || !post) return c.notFound();
       return c.html(
-        <ConfirmPage question="Restore this post?" {...post} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
+        <ConfirmPage question="Restore this post?" {...post} consequence={CONSEQUENCE.restore} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
       );
     }
     const postId = c.req.query('post') ?? '';
@@ -409,12 +409,12 @@ export function createApp(deps: AppDeps): Hono {
     if (!post) return c.notFound();
     const path = `/posts/${encodeURIComponent(postId)}`;
     if (action === 'hold') {
-      return c.html(<ConfirmPage question="Hold this post?" {...post} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
+      return c.html(<ConfirmPage question="Hold this post?" {...post} consequence={CONSEQUENCE.hold} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
     }
     const link = c.req.query('link') ?? '';
     if (action === 'ignore' && post.matchKeys.includes(link)) {
       return c.html(
-        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
+        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} consequence={CONSEQUENCE.ignore} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
       );
     }
     return c.notFound();
@@ -569,6 +569,13 @@ export function createApp(deps: AppDeps): Hono {
 
   return app;
 }
+
+/** What each confirm page's button does. */
+const CONSEQUENCE = {
+  hold: 'Lastcall moves this post to your Buffer drafts with a held tag, so it won’t publish, and remembers its original time.',
+  restore: 'Lastcall puts this post back in your queue at its original time, or at the next free slot if that time is too close or has passed. Restoring never publishes.',
+  ignore: 'The post’s badge stops counting this link. Nothing changes in Buffer.',
+};
 
 const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'], string> = {
   'unknown item': 'Pick one of the demo items.',

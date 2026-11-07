@@ -1,7 +1,7 @@
 import { FEED_CHECKERS, route } from '../core/url/links';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
-import { Layout } from './pages';
+import { curly, Layout } from './pages';
 
 // The coverage report (FR-H4, W5.6): per host, what Lastcall can read, and why it can't read the rest.
 
@@ -70,25 +70,26 @@ export function coverageReport(rows: TimelineRow[]): Coverage {
   return { total: links.size, readable, hosts };
 }
 
-const COLUMNS = ['Host', 'Links', 'Read by', "Can't check", 'Why'];
+const COLUMNS = ['Host', 'Links', 'Read by', 'Can’t check', 'Why'];
+const NUMERIC = ['Links', 'Can’t check'];
 
 export function CoveragePage({ report }: { report: Coverage }) {
   return (
     <Layout title="Coverage · Lastcall" nav="coverage">
-      <h2>What Lastcall can read</h2>
+      <h1>What Lastcall can read</h1>
       {report.total === 0 ? (
-        <p class="panel">No links in your queue yet. Coverage shows here once your scheduled posts carry links.</p>
+        <p>No links in your queue yet. Coverage shows here once your scheduled posts carry links.</p>
       ) : (
         <>
-          <p class="lead">
+          <p>
             We can read {report.readable} of {report.total} {report.total === 1 ? 'link' : 'links'}.
           </p>
           {/* The roles keep this a table for screen readers when the phone layout stacks its cells. */}
-          <table class="stack" role="table">
+          <table class="stack wide" role="table">
             <thead role="rowgroup">
               <tr role="row">
                 {COLUMNS.map((column) => (
-                  <th scope="col" role="columnheader">
+                  <th scope="col" role="columnheader" {...(NUMERIC.includes(column) && { class: 'num' })}>
                     {column}
                   </th>
                 ))}
@@ -100,16 +101,16 @@ export function CoveragePage({ report }: { report: Coverage }) {
                   <td role="cell">
                     <strong>{h.host}</strong>
                   </td>
-                  <td role="cell" data-label="Links">
+                  <td role="cell" class="num" data-label="Links">
                     {h.links}
                   </td>
                   <td role="cell" data-label="Read by">
-                    {h.reads}
+                    {curly(h.reads)}
                   </td>
-                  <td role="cell" data-label="Can't check">
+                  <td role="cell" class="num" data-label="Can’t check">
                     {Math.round(h.cantCheckShare * 100)}%
                   </td>
-                  <td role="cell">{h.explanation}</td>
+                  <td role="cell">{curly(h.explanation)}</td>
                 </tr>
               ))}
             </tbody>

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
-import { badgeFor, groupByDay, queueHeadline, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
+import { activityDays, curly } from './pages';
+import { badgeFor, excerptParts, groupByDay, queueHeadline, scanSentence, scanSummary, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -43,6 +44,83 @@ describe('groupByDay', () => {
     const ny = row({ postId: 'ny', timezone: 'America/New_York', dueAt: '2026-11-02T03:30:00.000Z' });
 
     expect(groupByDay([london, ny]).map((g) => g.day)).toEqual(['2026-11-01', '2026-11-02']);
+  });
+});
+
+describe('activityDays', () => {
+  const at = (iso: string, message: string) => ({ at: iso, message }) as Parameters<typeof activityDays>[0][number];
+
+  it('groups by UTC day, newest first, and counts a run of the same message without dropping any', () => {
+    expect(
+      activityDays([
+        at('2026-11-07T12:05:00.000Z', 'Held: sold out'),
+        at('2026-11-07T12:01:00.000Z', 'New post in your queue'),
+        at('2026-11-07T12:00:00.000Z', 'New post in your queue'),
+        at('2026-11-06T23:59:00.000Z', 'New post in your queue'),
+      ]),
+    ).toEqual([
+      {
+        day: '2026-11-07',
+        entries: [
+          { time: '12:05', message: 'Held: sold out', repeats: 1 },
+          { time: '12:01', message: 'New post in your queue', repeats: 2 },
+        ],
+      },
+      { day: '2026-11-06', entries: [{ time: '23:59', message: 'New post in your queue', repeats: 1 }] },
+    ]);
+  });
+});
+
+describe('curly', () => {
+  it('sets the apostrophes in what Lastcall says', () => {
+    expect(curly("Can't check")).toBe('Can’t check');
+  });
+});
+
+describe('excerptParts', () => {
+  const HOST = 'shop.example.com';
+  const pad = (tail: string) => `${'a'.repeat(80 - tail.length - 1)} ${tail}`;
+
+  it.each<{ name: string; excerpt: string; stale?: string[]; parts: ReturnType<typeof excerptParts> }>([
+    { name: 'plain text stays as it is', excerpt: 'Good morning', parts: [{ text: 'Good morning' }] },
+    { name: 'an empty excerpt has no parts', excerpt: '', parts: [] },
+    {
+      name: 'a link loses its scheme',
+      excerpt: 'New tee https://shop.example.com/tee today',
+      parts: [{ text: 'New tee ' }, { text: 'shop.example.com/tee', link: true }, { text: ' today' }],
+    },
+    {
+      name: 'the stale link is marked, and only that one',
+      excerpt: 'https://a.example.com/x or https://shop.example.com/tee',
+      stale: ['https://shop.example.com/tee'],
+      parts: [{ text: 'a.example.com/x', link: true }, { text: ' or ' }, { text: 'shop.example.com/tee', link: true, marked: true }],
+    },
+    {
+      name: 'tracking on the written link still matches its stale link',
+      excerpt: 'https://shop.example.com/tee?utm_source=x',
+      stale: ['https://shop.example.com/tee'],
+      parts: [{ text: 'shop.example.com/tee?utm_source=x', link: true, marked: true }],
+    },
+    {
+      name: 'a stale link that is not in the text marks nothing',
+      excerpt: 'https://a.example.com/x',
+      stale: ['https://shop.example.com/tee'],
+      parts: [{ text: 'a.example.com/x', link: true }],
+    },
+    {
+      name: 'a host cut at 80 characters is finished from the known hosts',
+      excerpt: pad('https://shop.exam'),
+      stale: ['https://shop.example.com/tee'],
+      parts: [{ text: `${'a'.repeat(62)} ` }, { text: 'shop.example.com…', link: true, marked: true }],
+    },
+    {
+      name: 'a path cut at 80 characters says so',
+      excerpt: pad('https://shop.example.com/pro'),
+      parts: [{ text: `${'a'.repeat(51)} ` }, { text: 'shop.example.com/pro…', link: true }],
+    },
+    { name: 'text cut at 80 characters says so', excerpt: 'a'.repeat(80), parts: [{ text: `${'a'.repeat(80)}…` }] },
+  ])('$name', ({ excerpt, stale = [], parts }) => {
+    expect(excerptParts(excerpt, [HOST], stale)).toEqual(parts);
   });
 });
 
@@ -245,7 +323,7 @@ describe('TimelinePage markup', () => {
 
     expect(html).toContain('>Stale: sold out<');
     expect(html).toMatch(/>Held: sold out, was 2 Nov, 14:30</);
-    expect(html).toContain('fake.bsky.social · bluesky (disconnected)');
+    expect(html).toContain('fake.bsky.social on Bluesky (disconnected)');
     expect(html).toContain('03:30');
     expect(html).toContain('shop.example.com');
     expect(html.match(/action="\/posts\/[^"]+\/hold"/g)).toEqual(['action="/posts/p-stale/hold"']);
@@ -306,14 +384,15 @@ describe('TimelinePage markup', () => {
   it('an empty queue leads straight to the sample-post path', async () => {
     const html = await page([]);
 
-    expect(html).toContain('Your queue has no upcoming posts in the next 30 days.');
+    expect(html).toContain('Your queue has no upcoming posts');
+    expect(html).toContain('Posts you schedule for the next 30 days appear here.');
     expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Try it with a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
     const html = await render('held');
 
-    expect(html).toMatch(/Held\. It(&#39;|')s in your Buffer drafts\./);
+    expect(html).toMatch(/Held\. It(&#39;|'|’)s in your Buffer drafts\./);
     expect(html).toContain('1 Stale');
     expect(html).toContain('1 Held');
     expect(html).toContain('2026-10-30 12:00 UTC');
