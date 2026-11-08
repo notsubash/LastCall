@@ -81,7 +81,9 @@ A departures board for your social queue. Each post is a departure, showing a bi
 - **Icons:** `<Icon name>` uses Phosphor duotone from one sprite. Its tint layer takes `--tint`.
 - **Channel logos:** `<Brand service>` uses each channel's own colour, or a letter tile when there's no logo.
 - **Overlays:** the browser's Popover API. `.dialog` asks one question over a scrim, and `.pop` holds facts. Both close on Escape and need no script.
-- **Shell:** signed-in pages have a fixed 15rem rail, which becomes a bottom tab bar on phones. Signed-out pages have a masthead.
+- **Shell:** signed-in pages have a fixed 15rem rail, which becomes a bottom tab bar on phones. The rail folds to its icons (4.5rem) and back; a cookie (`lc_rail`) remembers it, and folded, each place has a tooltip to its right. Signed-out pages have a masthead.
+- **Tooltips:** `data-tip` (one short line) and `data-tip-sub` (an optional quiet second line, often the number or the exact time). Inverted ink, 6 px radius, an arrow at the element, kept inside the viewport. They show on hover after a short delay and on keyboard focus, and never carry anything that isn't also in the words or screen-reader text. No native `title` tooltips.
+- **Loading:** every page that waits on the first sync shows skeletons in its own shape (`.sk`: rows, the calendar grid, Insights cards), never a bare spinner. Leaving for another page shows a thin pink line across the top.
 
 ## Motion
 
@@ -91,11 +93,24 @@ Motion explains something, or it isn't there:
 - the logo's square hopping while the queue is read;
 - illustrations that draw once.
 
-Nothing loops except loading, and `prefers-reduced-motion` turns all of it off.
+- the How it works drawings, which play their little story, rest on the point it makes, and play again.
+
+Nothing else loops except loading, and `prefers-reduced-motion` turns all of it off: each drawing then stands still on its point.
 
 ## Illustrations
 
-They are inline SVG with one stroke weight, in the page palette. They're built from the logo's vocabulary (stacked squares, the tilted square, the dashed gap) and the departures-board world (split-flap tiles, a boarding-pass post, a clock). Each plays once. Prefix drawing classes per file (`fig-`, `ha-`, `ill-`) so they don't clash.
+They are inline SVG with one stroke weight, in the page palette. They're built from the logo's vocabulary (stacked squares, the tilted square, the dashed gap) and the departures-board world (split-flap tiles, a boarding-pass post, a clock). Small drawings in the app play once; the landing page's How it works drawings loop with a rest. Prefix drawing classes per file (`fig-`, `ha-`, `ill-`) so they don't clash.
+
+## Charts (Insights)
+
+- **Squares, not bars, where each mark is a post:** the next 30 days are a column per day with a rounded square per post in its status colour, stacked from the floor, today's date lit pink.
+- **Dots for slots:** the Buffer posting schedule is a channel per row, a day per column, a dot per slot (solid taken, ring open, hatched paused).
+- **A route line for a funnel:** Checks → Stale caught → Held → Restored, as stops on one line, each a number.
+- Every mark has a tooltip and screen-reader text; colour never stands alone.
+
+## Emails
+
+The app's look in what mail clients keep: tables and inline styles, a black band with the logo (a PNG, `/brand/lastcall-mark-dark-64.png`), the status as the app's chip, the post as a ticket with its time big, one pink button. Leads are one line each. Light only.
 
 ## Copy
 
