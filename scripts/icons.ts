@@ -8,12 +8,13 @@ import { ICON_NAMES } from '../src/web/icons';
 const dir = new URL('../node_modules/@phosphor-icons/core/assets/duotone/', import.meta.url);
 /** Lastcall's own glyphs, drawn on Phosphor's 256 grid with its 16-unit round stroke and duotone layer. */
 const CUSTOM: Record<string, string> = {
-  // Hush: a face with closed eyes and a finger to its lips. Phosphor has no "shh".
+  // Hush: a face with its mouth zipped shut, as 🤐: the zipper across the lips, its pull tab at the end.
   hush:
     '<symbol id="hush" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">' +
-    '<path d="M150 205.5A92 92 0 1 0 106 205.5" stroke="none" style="fill: var(--tint, currentColor); opacity: var(--tint-o, 0.2)"/>' +
-    '<path d="M150 205.5A92 92 0 1 0 106 205.5"/><path d="M78 98q18 14 36 0M142 98q18 14 36 0"/>' +
-    '<path d="M78 156q12 6 22 2M156 158q10 4 22-2"/><rect x="112" y="124" width="32" height="116" rx="16"/></symbol>',
+    '<circle cx="128" cy="128" r="96" stroke="none" style="fill: var(--tint, currentColor); opacity: var(--tint-o, 0.2)"/><circle cx="128" cy="128" r="96"/>' +
+    '<circle cx="94" cy="100" r="10" fill="currentColor" stroke="none"/><circle cx="162" cy="100" r="10" fill="currentColor" stroke="none"/>' +
+    '<path d="M72 160H164"/><path d="M88 148v24M108 148v24M128 148v24M148 148v24" stroke-width="10"/>' +
+    '<rect x="164" y="146" width="30" height="40" rx="10"/></symbol>',
 };
 const symbols = ICON_NAMES.map((name) => {
   if (CUSTOM[name]) return CUSTOM[name];

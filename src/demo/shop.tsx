@@ -59,10 +59,14 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .gap { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 3px dashed #d4d4d4; border-radius: 20px; font: 600 1rem/1.4 system-ui, sans-serif; color: #a3a3a3; text-align: center; padding: 2rem; }
 
 /* The gig: a ticket with a stub, the date on split-flap tiles. */
-.ticket { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 11rem; max-width: 48rem; border-radius: 18px; background: #0a0a0a; color: #fafafa; overflow: hidden;
-  -webkit-mask: radial-gradient(circle at calc(100% - 11rem) 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at calc(100% - 11rem) 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat;
-  mask: radial-gradient(circle at calc(100% - 11rem) 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at calc(100% - 11rem) 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat; }
-.ticket-main { padding: 2rem 2rem 2.25rem; }
+/* Two pieces of card, each notched where they meet, so the stub can really tear off along the perforation. */
+.ticket { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) 11rem; max-width: 48rem; color: #fafafa; }
+.ticket-main, .stub { background: #0a0a0a; }
+.ticket-main { padding: 2rem 2rem 2.25rem; border-radius: 18px 0 0 18px;
+  -webkit-mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat;
+  mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat; }
+/* Once torn, the main ticket keeps a ragged edge. */
+.ticket:has(#tear:checked) .ticket-main { clip-path: polygon(0 0, 100% 0%, calc(100% - 7px) 6.25%, 100% 12.5%, calc(100% - 7px) 18.75%, 100% 25%, calc(100% - 7px) 31.25%, 100% 37.5%, calc(100% - 7px) 43.75%, 100% 50%, calc(100% - 7px) 56.25%, 100% 62.5%, calc(100% - 7px) 68.75%, 100% 75%, calc(100% - 7px) 81.25%, 100% 87.5%, calc(100% - 7px) 93.75%, 100% 100%, 0 100%); }
 .ticket .kicker { color: #a3a3a3; }
 .ticket h2 { color: #fafafa; }
 .ticket .lede { color: #d4d4d4; }
@@ -73,7 +77,9 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 /* Hover a tile and it flips, like the real boards do. */
 @media (hover: hover) { .flap:not(.sep):hover { animation: flip 360ms steps(6) both; } }
 @keyframes flip { 50% { transform: rotateX(90deg); } }
-.stub { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; padding: 1.5rem; border-left: 2px dashed #404040; font: 600 0.9375rem/1.3 system-ui, sans-serif; text-align: center; }
+.stub { display: flex; flex-direction: column; justify-content: center; gap: 0.5rem; padding: 1.5rem; border-left: 2px dashed #404040; border-radius: 0 18px 18px 0; font: 600 0.9375rem/1.3 system-ui, sans-serif; text-align: center;
+  -webkit-mask: radial-gradient(circle at 0 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 0 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat;
+  mask: radial-gradient(circle at 0 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 0 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat; }
 .stub b { font-size: 1.75rem; font-weight: 400; }
 
 /* The job: a careers page, plain and roomy. */
@@ -110,20 +116,22 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .product:has([value="pink"]:checked) .dye { fill: #ff5fae; }
 .product:has([value="violet"]:checked) .dye { fill: #9d7bff; }
 .product:has([value="bone"]:checked) .dye { fill: #e9e4da; }
-.stub { position: relative; align-items: center; transition: transform 600ms cubic-bezier(0.5, 0, 0.7, 0.4), opacity 500ms ease 100ms; }
+.stub { position: relative; align-items: center; transform-origin: 0 0; }
 .tear { margin-top: 0.5rem; padding: 0.25rem 0.625rem; border: 1px dashed #737373; border-radius: 6px; font-size: 0.8125rem; color: #d4d4d4; cursor: pointer; }
 .tear:hover { color: #fafafa; border-color: #fafafa; }
-.ticket:has(#tear:checked) .stub { transform: translate(30px, 140px) rotate(24deg); opacity: 0; }
+/* The rip: the stub hangs from its top corner for a beat, then drops away. */
+.ticket:has(#tear:checked) .stub { animation: rip 1300ms cubic-bezier(0.45, 0, 0.75, 0.4) forwards; }
+@keyframes rip { 0% { transform: none; } 22% { transform: rotate(9deg); } 34% { transform: rotate(6deg); } 100% { transform: translate(60px, 320px) rotate(42deg); opacity: 0; } }
 .kept { margin: 0.75rem 0 0; font: 600 1rem/1.4 system-ui, sans-serif; color: #e0267d; opacity: 0; transition: opacity 300ms ease 400ms; }
 .ticket:has(#tear:checked) ~ .kept { opacity: 1; }
 .pour { display: grid; place-items: center; width: 72%; cursor: pointer; }
 .pour svg { width: 100%; overflow: visible; }
-.pot-body { transform-origin: 60% 70%; transform-box: fill-box; transition: transform 600ms cubic-bezier(0.3, 0.7, 0.3, 1); }
-.stream { stroke-dasharray: 90; stroke-dashoffset: 90; transition: stroke-dashoffset 500ms ease; }
-.tea { transform-origin: 50% 100%; transform-box: fill-box; transform: scaleY(0); transition: transform 1200ms ease 500ms; }
+.pot-body { transform-box: view-box; transform-origin: 110px 130px; transition: transform 600ms cubic-bezier(0.3, 0.7, 0.3, 1); }
+.stream { stroke-dasharray: 44; stroke-dashoffset: 44; transition: stroke-dashoffset 300ms ease; }
+.tea { transform-box: view-box; transform-origin: 20px 181px; transform: scaleY(0); transition: transform 1400ms ease; }
 .pot:has(#pour:checked) .pot-body { transform: rotate(-24deg); }
-.pot:has(#pour:checked) .stream { stroke-dashoffset: 0; transition-delay: 300ms; }
-.pot:has(#pour:checked) .tea { transform: scaleY(1); }
+.pot:has(#pour:checked) .stream { stroke-dashoffset: 0; transition: stroke-dashoffset 400ms ease 550ms; }
+.pot:has(#pour:checked) .tea { transform: scaleY(1); transition-delay: 800ms; }
 
 /* Lastcall's demo control: Lastcall's own black, its mark, its pink. */
 .toggle { margin: auto calc(50% - 50vw) 0; padding: 1.25rem max(1.5rem, calc(50vw - 30.5rem)) 1.5rem; font: 1rem/1.5 system-ui, sans-serif; background: #000; color: #fafafa; border-top: 3px solid #ff2e93; }
@@ -138,8 +146,10 @@ button:active { transform: scale(0.97); }
 @media (hover: hover) { button:hover { background: #ff85c1; } }
 @media (max-width: 44rem) {
   .product { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
-  .ticket { grid-template-columns: minmax(0, 1fr); -webkit-mask: none; mask: none; }
-  .stub { border-left: 0; border-top: 2px dashed #404040; flex-direction: row; justify-content: space-between; }
+  .ticket { grid-template-columns: minmax(0, 1fr); }
+  .ticket-main { border-radius: 18px 18px 0 0; -webkit-mask: none; mask: none; }
+  .stub { border-left: 0; border-top: 2px dashed #404040; border-radius: 0 0 18px 18px; flex-direction: row; flex-wrap: wrap; justify-content: space-between; -webkit-mask: none; mask: none; }
+  .ticket:has(#tear:checked) .ticket-main { clip-path: none; }
   .flap { min-width: 2.25rem; height: 3rem; font-size: 1.375rem; }
   .role { padding: 1.5rem; }
 }
@@ -169,18 +179,33 @@ const Bell = () => (
 /** The teapot: pink, with a stream and a cup that fills while it pours. */
 const Teapot = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
+    <defs>
+      <clipPath id="cup-inside">
+        <path d="M6 163h28l-4 18H10Z" />
+      </clipPath>
+    </defs>
+    {/* Tilted 24° about (110, 130), the spout's tip (36, 86) lands at about (25, 120): the stream starts there. */}
     <g class="pot-body">
-      <path d="M52 92h96l-8 58a14 14 0 0 1-14 12H74a14 14 0 0 1-14-12Z" fill="#ff5fae" />
-      <path d="M148 104c18 0 22 26 4 30" fill="none" stroke="#e0267d" stroke-width="8" stroke-linecap="round" />
-      <path d="M52 108 26 86" stroke="#ff5fae" stroke-width="12" stroke-linecap="round" />
-      <path d="M68 92c0-14 14-22 32-22s32 8 32 22Z" fill="#e0267d" />
-      <circle cx="100" cy="66" r="6" fill="#0a0a0a" />
+      <path d="M62 92h96l-8 58a14 14 0 0 1-14 12H84a14 14 0 0 1-14-12Z" fill="#ff5fae" />
+      <path d="M158 104c18 0 22 26 4 30" fill="none" stroke="#e0267d" stroke-width="8" stroke-linecap="round" />
+      <path d="M64 108 38 88" stroke="#ff5fae" stroke-width="12" stroke-linecap="round" />
+      <path d="M78 92c0-14 14-22 32-22s32 8 32 22Z" fill="#e0267d" />
+      <circle cx="110" cy="66" r="6" fill="#0a0a0a" />
     </g>
-    <path class="stream" d="M24 86c-6 14-8 40-8 66" fill="none" stroke="#9d7bff" stroke-width="5" stroke-linecap="round" />
-    <path d="M2 152h32l-4 22H6Z" fill="#fafafa" stroke="#0a0a0a" stroke-width="3" stroke-linejoin="round" />
-    <rect class="tea" x="6" y="156" width="24" height="16" fill="#9d7bff" />
+    <path class="stream" d="M26 121c-2 12-4 26-6 42" fill="none" stroke="#9d7bff" stroke-width="5" stroke-linecap="round" />
+    <rect class="tea" x="0" y="160" width="40" height="24" fill="#9d7bff" clip-path="url(#cup-inside)" />
+    <path d="M2 160h36l-5 24H7Z" fill="none" stroke="#0a0a0a" stroke-width="3" stroke-linejoin="round" />
   </svg>
 );
+
+/** Each product's one-liner under Add to bag. */
+const NOTES: Record<string, string> = {
+  'lastcall-tee': 'Soft, black, always in stock. Until it isn’t, and then your post knows first.',
+  'lastcall-cap': 'Keeps the sun off while Lastcall keeps an eye on your links.',
+  'two-tone-hoodie': 'Two tones, one hood. Size S sold out first, as size S does.',
+  'night-shift-tee': 'For people who schedule posts at 2am and sleep fine.',
+  'sold-out-tee': 'So popular it never came back. Lastcall would have told you.',
+};
 
 /** The colours a tee or cap can be tried in: they only recolour the drawing. */
 const SWATCHES: [string, string][] = [
@@ -291,6 +316,22 @@ const TeeArt = () => (
   </svg>
 );
 
+/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, pink cuffs and hem. */
+const HoodieArt = () => (
+  <svg viewBox="0 0 200 200" aria-hidden="true">
+    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#ff5fae" />
+    <path class="dye" d="M64 50 38 62 22 150 22 168 46 168 54 104 58 94V180H142V94L146 104 154 168 178 168 178 150 162 62 136 50Q118 70 100 72Q82 70 64 50Z" fill="#0a0a0a" />
+    <path d="M80 58Q100 34 120 58Q110 70 100 70Q90 70 80 58Z" fill="#262626" />
+    <path d="M93 70 91 104M107 70 109 104" stroke="#fafafa" stroke-width="3" stroke-linecap="round" />
+    <circle cx="91" cy="106" r="3" fill="#fafafa" />
+    <circle cx="109" cy="106" r="3" fill="#fafafa" />
+    <path d="M70 136H130L138 166H62Z" fill="none" stroke="rgb(255 255 255 / 0.22)" stroke-width="2.5" stroke-linejoin="round" />
+    <rect x="58" y="176" width="84" height="10" rx="3" fill="#ff5fae" />
+    <rect x="22" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
+    <rect x="154" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
+  </svg>
+);
+
 /** The cap, drawn, with Lastcall's stack on its front. */
 const CapArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -392,9 +433,9 @@ export function createShopApp(deps: {
                 This product was here.
               </div>
               <div>
-                <p class="kicker">Not found</p>
+                <p class="kicker">Deleted</p>
                 <h2>This product was deleted</h2>
-                <p class="lede">The page now answers “not found”.</p>
+                <p class="lede">Gone, and Lastcall noticed. Posts linking here wait in drafts.</p>
               </div>
             </div>
             <Toggle id={handle} state={state} />
@@ -417,7 +458,7 @@ export function createShopApp(deps: {
         <>
           <div class="product">
             <div class={available ? 'art' : 'art stamped'} {...(!available && { 'data-stamp': 'Sold out' })}>
-              {handle === 'lastcall-cap' ? <CapArt /> : <TeeArt />}
+              {handle === 'lastcall-cap' ? <CapArt /> : handle === 'two-tone-hoodie' ? <HoodieArt /> : <TeeArt />}
             </div>
             <div>
               <p class="kicker">Summer collection</p>
@@ -435,7 +476,7 @@ export function createShopApp(deps: {
                 </ul>
               )}
               <fieldset class="swatches">
-                <legend>Try it in</legend>
+                <legend>Pick a mood</legend>
                 {SWATCHES.map(([name, color], i) => (
                   <label class="swatch" style={`--c: ${color}`}>
                     <input type="radio" name="dye" value={name} class="egg" checked={i === (handle === 'lastcall-cap' ? 1 : 0)} />
@@ -446,7 +487,7 @@ export function createShopApp(deps: {
               <span class="buy" {...(!available && { 'aria-disabled': 'true' })}>
                 Add to bag
               </span>
-              <p class="note">Printed in small runs, after hours. A demo item: nothing here is for sale.</p>
+              <p class="note">{NOTES[handle] ?? 'Printed after hours. Checked around the clock.'} A demo item: nothing here is for sale.</p>
             </div>
           </div>
           {state !== undefined && <Toggle id={handle} state={state} />}
@@ -484,7 +525,7 @@ export function createShopApp(deps: {
             <div class="ticket-main">
               <p class="kicker">Live in the back room</p>
               <h2>{event.name}</h2>
-              <p class="lede">Doors 21:00 · Last orders 23:45</p>
+              <p class="lede">Doors 21:00. Last orders 23:45. No encore for dead links.</p>
               <p class="flaps" aria-label={startDate.slice(0, 10)}>
                 {tiles.map((ch) => (
                   <span class={ch === ' ' ? 'flap sep' : 'flap'} aria-hidden="true">
@@ -500,7 +541,7 @@ export function createShopApp(deps: {
               <label for="tear" class="tear">Tear here</label>
             </div>
           </div>
-          <p class="kept" aria-live="polite">Stub kept. See you at the bar.</p>
+          <p class="kept" aria-live="polite">Torn clean. Keep the stub, the link’s still good.</p>
           <p class="note">
             {startDate.slice(0, 10)} · {status}
           </p>
@@ -605,7 +646,7 @@ export function createShopApp(deps: {
           <div>
             <p class="kicker">HTTP 418</p>
             <h2>I’m a teapot</h2>
-            <p class="lede">Lastcall reads stock, tickets, jobs and videos. Tea, it can’t check, so it would never hold your post over it. Press the pot.</p>
+            <p class="lede">Lastcall checks stock, tickets, jobs and videos. Tea is your call. Press the pot.</p>
           </div>
         </div>,
         'tea',
@@ -623,7 +664,7 @@ export function createShopApp(deps: {
           <div>
             <p class="kicker">404</p>
             <h2>This page left before last orders</h2>
-            <p class="lede">Lastcall would call it Page gone, check once more ten minutes later to be sure, and only then hold the post.</p>
+            <p class="lede">Lastcall would say Page gone, look again in ten minutes to be sure, then hold your post. Politely.</p>
             <a class="buy" href="/collections/summer">Back to the shop</a>
           </div>
         </div>,

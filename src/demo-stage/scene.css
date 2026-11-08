@@ -63,6 +63,12 @@
   .lc-ghost { position: absolute; left: 50%; top: 55%; z-index: 6; width: 26px; height: 26px; margin: -3px 0 0 -10px; pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.45)); animation: lc-ghost 2200ms cubic-bezier(0.3, 0.7, 0.2, 1) infinite; }
   .lc-ghost svg { display: block; }
   .lc-ghost-tap { position: absolute; left: 10px; top: 3px; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); opacity: 0; animation: lc-ghost-tap 2200ms ease-out infinite; }
+  /* The spotlight: while a step waits on the visitor, every other surface dims and the button's own window darkens
+     around it, so the eye has one place to go. Static, so it holds with motion off too. */
+  &.lc-practice :is(.ss-window, .lc-panel) { transition: filter 400ms ease; }
+  &.lc-practice:has(.lc-target[data-next]) :is(.ss-window, .lc-panel):not(:has(.lc-target[data-next])) { filter: brightness(0.32) saturate(0.4); }
+  .lc-target[data-next] { z-index: 7; }
+  .lc-target[data-next] .lc-press { box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55); animation: lc-pop 650ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
   /* Always on: a solid pink ring, so the next button stands out even with motion off. */
   .lc-target[data-next] .ss-button { outline: 2.5px solid var(--accent); outline-offset: 3px; }
   .lc-hint {
@@ -291,6 +297,7 @@
 @keyframes lc-flap-in { 0%, 45% { transform: rotateX(-90deg); opacity: 0; } 46% { opacity: 1; } 100% { transform: none; opacity: 1; } }
 @keyframes lc-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent); } }
 @keyframes lc-march { to { stroke-dashoffset: -12; } }
+@keyframes lc-pop { from { transform: scale(0.85); } 60% { transform: scale(1.12); } to { transform: none; } }
 @keyframes lc-halo { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.35, 1.8); } }
 @keyframes lc-ghost { 0% { opacity: 0; transform: translate(34px, 30px); } 18% { opacity: 1; } 40% { transform: none; } 46% { transform: scale(0.86); } 54% { transform: none; } 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(10px, 12px); } }
 @keyframes lc-ghost-tap { 0%, 44% { opacity: 0; transform: scale(0.2); } 47% { opacity: 1; } 75%, 100% { opacity: 0; transform: scale(1.3); } }

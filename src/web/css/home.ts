@@ -41,8 +41,8 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .ha-fill { fill: var(--surface); }
 .ha-tile { fill: var(--surface); }
 .ha-hinge { stroke: var(--line-2); }
-.ha-iris { fill: var(--subtle); stroke: var(--fg); stroke-width: 1.25; }
-.ha-pupil { fill: var(--fg); }
+.ha-iris { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 1.25; }
+.ha-pupil { fill: var(--accent); }
 .ha-perf { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 7; }
 .ha-stale { fill: var(--stale-bg); stroke: var(--stale); stroke-width: 1.5; }
 .ha-stale-hinge { stroke: color-mix(in srgb, var(--stale) 45%, transparent); }
