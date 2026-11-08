@@ -1,0 +1,211 @@
+import { describe, expect, it } from 'vitest';
+import type { WatchedLink } from '../db/activity';
+import { ActivityPage, dayBars, freshShare, historyDays, importance, kindIcon, queueState } from './activity';
+
+const NOW = new Date('2026-11-07T12:00:00.000Z');
+const check = (iso: string, verdict: WatchedLink['checks'][number]['verdict'], reason = '') => ({ verdict, reason, decidedAt: new Date(iso) });
+
+describe('dayBars', () => {
+  it('has one bar per UTC day, oldest first, ending today', () => {
+    const bars = dayBars([], NOW, 30);
+    expect(bars).toHaveLength(30);
+    expect(bars[0]!.day).toBe('2026-10-09');
+    expect(bars.at(-1)!.day).toBe('2026-11-07');
+    expect(bars.every((bar) => bar.verdict === undefined)).toBe(true);
+  });
+
+  it.each([
+    ['fresh only', [check('2026-11-07T01:00:00Z', 'fresh')], 'fresh', undefined],
+    ['stale beats fresh', [check('2026-11-07T01:00:00Z', 'fresh'), check('2026-11-07T02:00:00Z', 'stale', 'sold out'), check('2026-11-07T03:00:00Z', 'fresh')], 'stale', 'sold out'],
+    ["stale beats can't check", [check('2026-11-07T01:00:00Z', 'stale', 'job closed'), check('2026-11-07T02:00:00Z', 'cant_check', 'blocked')], 'stale', 'job closed'],
+    ["can't check beats fresh", [check('2026-11-07T01:00:00Z', 'cant_check', 'blocked'), check('2026-11-07T02:00:00Z', 'fresh')], 'cant_check', 'blocked'],
+    ['checking beats can’t check but not stale', [check('2026-11-07T01:00:00Z', 'cant_check', 'blocked'), check('2026-11-07T02:00:00Z', 'checking', 'page gone')], 'checking', 'page gone'],
+    ['the latest reason of the worst verdict', [check('2026-11-07T01:00:00Z', 'stale', 'sold out'), check('2026-11-07T02:00:00Z', 'stale', 'page gone')], 'stale', 'page gone'],
+  ] as const)('worst of the day: %s', (_, checks, verdict, reason) => {
+    const today = dayBars([...checks], NOW, 30).at(-1)!;
+    expect(today.verdict).toBe(verdict);
+    expect(today.reason).toBe(reason);
+  });
+
+  it('splits days at UTC midnight', () => {
+    const bars = dayBars([check('2026-11-06T23:59:59.999Z', 'stale', 'sold out'), check('2026-11-07T00:00:00.000Z', 'fresh')], NOW, 30);
+    expect(bars.at(-2)).toEqual({ day: '2026-11-06', verdict: 'stale', reason: 'sold out' });
+    expect(bars.at(-1)).toEqual({ day: '2026-11-07', verdict: 'fresh' });
+  });
+
+  it('leaves days with no check empty, and drops checks outside the window', () => {
+    const bars = dayBars([check('2026-10-08T23:00:00Z', 'stale', 'sold out'), check('2026-10-09T00:00:00Z', 'fresh'), check('2026-11-05T10:00:00Z', 'fresh')], NOW, 30);
+    expect(bars[0]).toEqual({ day: '2026-10-09', verdict: 'fresh' });
+    expect(bars.filter((bar) => bar.verdict)).toHaveLength(2);
+    expect(bars.at(-2)).toEqual({ day: '2026-11-06' });
+  });
+});
+
+describe('freshShare', () => {
+  it.each([
+    ['no checked days', [], undefined],
+    ['all fresh', ['fresh', 'fresh'], 100],
+    ['one of four stale, empty days not counted', ['fresh', undefined, 'stale', 'fresh', 'fresh'], 75],
+    ['rounds down so a stale day never reads 100 %', [...Array(199).fill('fresh'), 'stale'], 99],
+  ] as const)('%s', (_, verdicts, share) => {
+    expect(freshShare(verdicts.map((verdict, i) => ({ day: String(i), ...(verdict && { verdict }) })))).toBe(share);
+  });
+});
+
+describe('queueState', () => {
+  const link = (verdict?: WatchedLink['checks'][number]['verdict']): WatchedLink => ({
+    matchKey: 'https://s.test/x',
+    posts: 1,
+    checks: [],
+    ...(verdict && { current: check('2026-11-07T01:00:00Z', verdict) }),
+  });
+
+  it.each([
+    ['no links', [], 'quiet', 'No links in your upcoming posts to watch yet'],
+    ['all fresh', [link('fresh'), link('fresh')], 'fresh', 'All watched links are fresh'],
+    ['one stale', [link('fresh'), link('stale')], 'stale', '1 link is stale'],
+    ['stale wins over the rest', [link('stale'), link('stale'), link('cant_check'), link()], 'stale', '2 links are stale'],
+    ["can't check", [link('fresh'), link('cant_check')], 'quiet', "1 link can't be checked; the rest are fresh"],
+    ['not checked yet', [link('fresh'), link(), link('checking')], 'quiet', 'Checking 2 links; the rest are fresh'],
+  ] as const)('%s', (_, links, tone, words) => {
+    expect(queueState([...links])).toEqual({ tone, words });
+  });
+});
+
+describe('kindIcon', () => {
+  it.each([
+    ['hold', 'pause-circle'],
+    ['restore', 'arrow-counter-clockwise'],
+    ['verdict_changed', 'pulse'],
+    ['sync_finished', 'arrows-clockwise'],
+    ['email_sent', 'envelope-simple'],
+    ['restore_failed', 'warning-circle'],
+    ['something_new', 'info'],
+  ] as const)('%s → %s', (kind, icon) => {
+    expect(kindIcon(kind)).toBe(icon);
+  });
+});
+
+describe('ActivityPage', () => {
+  const links: WatchedLink[] = [
+    { matchKey: 'https://s.test/fresh', posts: 1, current: check('2026-11-07T08:00:00Z', 'fresh'), checks: [check('2026-11-07T08:00:00Z', 'fresh')] },
+    {
+      matchKey: 'https://s.test/kenya',
+      posts: 2,
+      current: check('2026-11-07T09:00:00Z', 'stale', 'sold out'),
+      checks: [check('2026-11-06T09:00:00Z', 'fresh'), check('2026-11-07T09:00:00Z', 'stale', 'sold out')],
+    },
+  ];
+  const html = String(<ActivityPage links={links} rows={[{ at: '2026-11-07T09:01:00.000Z', kind: 'hold', message: "Held: sold out, it's in drafts", refs: null }]} now={NOW} />);
+
+  it('states the queue in one line, lists stale links first, and titles each bar in words', () => {
+    expect(html).toContain('1 link is stale');
+    expect(html.indexOf('s.test/kenya')).toBeLessThan(html.indexOf('s.test/fresh'));
+    expect(html).toContain('title="7 Nov: Stale (sold out)"');
+    expect(html).toContain('title="6 Nov: Fresh"');
+    expect(html).toContain('title="5 Nov: Not checked"');
+    expect(html).toContain('50% of checked days fresh');
+    expect(html).toContain('On 2 posts');
+  });
+
+  it('keeps the history: UTC times, an icon for the kind, the message', () => {
+    expect(html).toContain('Times are UTC');
+    expect(html).toContain('09:01');
+    expect(html).toContain('#pause-circle');
+    expect(html).toContain('Held: sold out, it’s in drafts');
+  });
+
+  it('says when there is nothing yet', () => {
+    const empty = String(<ActivityPage links={[]} rows={[]} now={NOW} />);
+    expect(empty).toContain('No links in your upcoming posts to watch yet');
+    expect(empty).toContain('Nothing yet.');
+  });
+});
+
+describe('importance', () => {
+  it.each([
+    ['hold', 'Held: sold out', { important: true, tone: 'held', chip: 'Held' }],
+    ['hold_tagless', 'Couldn’t create the tag', { important: true, tone: 'held', chip: 'Held' }],
+    ['restore', 'Restored to its original time', { important: true, tone: 'fresh', chip: 'Restored' }],
+    ['verdict_changed', 'shop.test changed from Fresh to Stale (sold out)', { important: true, tone: 'stale', chip: 'Stale' }],
+    ['verdict_changed', "shop.test changed from Stale to Can't check (blocked)", { important: true, tone: 'quiet', chip: 'Can’t check' }],
+    ['verdict_changed', 'shop.test changed from Stale to Fresh (in stock)', { important: true, tone: 'fresh', chip: 'Fresh' }],
+    ['cant_restore', "Can't restore: post deleted", { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['restore_failed', 'Restore failed: x', { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['hold_failed', 'Hold failed: x', { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['sync_failed', 'Sync failed: x', { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['grant_status', 'Lost the Buffer connection. Sign in again to resume.', { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['channel_disconnected', 'Channel disconnected in Buffer', { important: true, tone: 'stale', chip: 'Needs you' }],
+    ['hold_uncertain', "Buffer didn't confirm the hold", { important: true, tone: 'quiet', chip: 'Unconfirmed' }],
+    ['release', 'Changed by you in Buffer', { important: true, tone: 'quiet', chip: 'Released' }],
+    ['email_sent', 'Emailed you: 1 post is stale', { important: true, tone: 'accent', chip: 'Emailed' }],
+    ['freeze', 'Froze 3 of 3 posts', { important: true, tone: 'held', chip: 'Frozen' }],
+    ['link_ignored', 'Ignored a link: shop.test', { important: true }],
+    ['check', 'Checked shop.test: Fresh (in stock)', { important: false }],
+    ['sync_started', 'Sync started', { important: false }],
+    ['sync_finished', 'Sync finished', { important: false }],
+    ['post_new', 'New post in your queue', { important: false }],
+    ['token_refreshed', 'Renewed the Buffer connection.', { important: false }],
+    ['some_new_kind', 'Anything', { important: false }],
+  ] as const)('%s: %s', (kind, message, expected) => {
+    expect(importance({ kind, message })).toEqual(expected);
+  });
+});
+
+describe('historyDays', () => {
+  const row = (at: string, kind: string, message: string) => ({ at, kind, message, refs: null });
+  const rows = [
+    row('2026-11-07T12:00:00.000Z', 'hold', 'Held: sold out'),
+    row('2026-11-07T11:00:00.000Z', 'check', 'Checked a.test: Fresh'),
+    row('2026-11-07T10:00:00.000Z', 'check', 'Checked b.test: Fresh'),
+    row('2026-11-07T10:00:00.000Z', 'check', 'Checked b.test: Fresh'),
+    row('2026-11-07T09:00:00.000Z', 'sync_finished', 'Sync finished'),
+    row('2026-11-07T08:00:00.000Z', 'email_sent', 'Emailed you'),
+    row('2026-11-07T07:00:00.000Z', 'sync_started', 'Sync started'),
+    row('2026-11-06T07:00:00.000Z', 'check', 'Checked a.test: Fresh'),
+  ];
+
+  it('important only: drops routine entries and counts every row it hid, repeats included', () => {
+    expect(historyDays(rows, false).map(({ day, items, hidden }) => ({ day, kinds: items.map((i) => ('run' in i ? 'run' : i.entry.kind)), hidden }))).toEqual([
+      { day: '2026-11-07', kinds: ['hold', 'email_sent'], hidden: 5 },
+      { day: '2026-11-06', kinds: [], hidden: 1 },
+    ]);
+  });
+
+  it('everything: a run of three or more routine entries folds into one item; shorter runs stay as they are', () => {
+    const [today, yesterday] = historyDays(rows, true);
+    expect(today!.hidden).toBe(0);
+    expect(today!.items.map((i) => ('run' in i ? `run of ${i.run.length}` : i.entry.kind))).toEqual(['hold', 'run of 3', 'email_sent', 'sync_started']);
+    expect(yesterday!.items.map((i) => ('run' in i ? 'run' : i.entry.kind))).toEqual(['check']);
+  });
+});
+
+describe('ActivityPage history views', () => {
+  const rows = [
+    { at: '2026-11-07T10:00:00.000Z', kind: 'restore', message: 'Restored to its original time', refs: null },
+    { at: '2026-11-07T09:00:00.000Z', kind: 'sync_finished', message: 'Sync finished', refs: null },
+  ];
+
+  it('shows important entries by default, says how many routine ones it left out, and links to everything', () => {
+    const html = String(<ActivityPage links={[]} rows={rows} now={NOW} />);
+    expect(html).toContain('Restored to its original time');
+    expect(html).toContain('>Restored<');
+    expect(html).not.toContain('Sync finished');
+    expect(html).toContain('1 routine entry');
+    expect(html).toContain('href="/activity?show=all"');
+    expect(html).toContain('Show everything');
+  });
+
+  it('?show=all shows routine entries too, and links back', () => {
+    const html = String(<ActivityPage links={[]} rows={rows} now={NOW} showAll />);
+    expect(html).toContain('Sync finished');
+    expect(html).toContain('Show important only');
+    expect(html).toContain('href="/activity"');
+  });
+
+  it('draws the empty board once when nothing is watched yet', () => {
+    const html = String(<ActivityPage links={[]} rows={[]} now={NOW} />);
+    expect(html.match(/class="empty-board"/g)).toHaveLength(1);
+    expect(html).toContain('Create a sample post');
+  });
+});
