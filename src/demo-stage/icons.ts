@@ -8,6 +8,9 @@ import gearSix from '@phosphor-icons/core/assets/duotone/gear-six-duotone.svg?ra
 import pauseCircle from '@phosphor-icons/core/assets/duotone/pause-circle-duotone.svg?raw';
 import pulse from '@phosphor-icons/core/assets/duotone/pulse-duotone.svg?raw';
 import warningCircle from '@phosphor-icons/core/assets/duotone/warning-circle-duotone.svg?raw';
+import hourglassMedium from '@phosphor-icons/core/assets/duotone/hourglass-medium-duotone.svg?raw';
+import robot from '@phosphor-icons/core/assets/duotone/robot-duotone.svg?raw';
+import ticket from '@phosphor-icons/core/assets/duotone/ticket-duotone.svg?raw';
 
 export const ICONS = {
   'arrow-counter-clockwise': arrowCounterClockwise,
@@ -19,5 +22,8 @@ export const ICONS = {
   'pause-circle': pauseCircle,
   pulse,
   'warning-circle': warningCircle,
+  'hourglass-medium': hourglassMedium,
+  robot,
+  ticket,
 };
 export type IconName = keyof typeof ICONS;

@@ -2,7 +2,7 @@
 // MIT) and the channel logos named in src/web/brands.tsx (simple-icons, CC0), both devDependencies.
 // Run: npx tsx scripts/icons.ts
 import { readFileSync, writeFileSync } from 'node:fs';
-import { BRANDS } from '../src/web/brands';
+import { BRANDS, SOURCE_BRANDS } from '../src/web/brands';
 import { ICON_NAMES } from '../src/web/icons';
 
 const dir = new URL('../node_modules/@phosphor-icons/core/assets/duotone/', import.meta.url);
@@ -16,7 +16,7 @@ const symbols = ICON_NAMES.map((name) => {
   return `<symbol id="${name}" viewBox="0 0 256 256" fill="currentColor">${body}</symbol>`;
 });
 const brandDir = new URL('../node_modules/simple-icons/icons/', import.meta.url);
-const brands = [...new Set(Object.values(BRANDS).map((b) => b.slug))].map((slug) => {
+const brands = [...new Set([...Object.values(BRANDS).map((b) => b.slug), ...Object.keys(SOURCE_BRANDS)])].map((slug) => {
   const svg = readFileSync(new URL(`${slug}.svg`, brandDir), 'utf8');
   const path = /<path d="([^"]+)"/.exec(svg)![1];
   return `<symbol id="brand-${slug}" viewBox="0 0 24 24" fill="currentColor"><path d="${path}"/></symbol>`;

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { siGreenhouse, siMastodon, siThreads, siYoutube } from 'simple-icons';
 import { Button } from './kit/controls/Button';
 import type { Layout } from './kit/looks';
 import { Roll } from './kit/motion/Roll';
@@ -14,20 +15,77 @@ import './scene.css';
 
 /** fresh → (the tee sells out) stale → (Hold) held → (back in stock) restored → fresh. */
 export type Status = 'fresh' | 'stale' | 'held' | 'restored';
-export type SceneState = { soldOut: boolean; status: Status };
+/**
+ * The tee's story, plus the other posts on the board: `scanned` of them have their first check (0 to 3), and the
+ * Greenhouse job can close (`jobClosed`) and be held by the user's rule without a click (`jobHeld`).
+ */
+export type SceneState = { soldOut: boolean; status: Status; scanned: number; jobClosed: boolean; jobHeld: boolean };
 
-export const FRESH: SceneState = { soldOut: false, status: 'fresh' };
-/** The payoff, which reduced motion, thumbnails and screenshots show: sold out, held, the post in Drafts. */
-export const HELD: SceneState = { soldOut: true, status: 'held' };
+/** Every post checked and Fresh: the practice run's start, and where the demo returns. */
+export const FRESH: SceneState = { soldOut: false, status: 'fresh', scanned: 3, jobClosed: false, jobHeld: false };
+/** The demo's first frame: the other posts not yet read. */
+export const START: SceneState = { ...FRESH, scanned: 0 };
+/** The payoff, which reduced motion, thumbnails and screenshots show: the tee held by hand, the job held by a rule. */
+export const HELD: SceneState = { soldOut: true, status: 'held', scanned: 3, jobClosed: true, jobHeld: true };
 
 const WORDS = 'Lastcall Tees are back, one size only.';
 const URL = 'lastcall-shop.subash-pandey.com/products/lastcall-tee';
-const HEADLINE: Record<Status, string> = {
-  fresh: 'All 4 checked posts are still true',
-  stale: '1 post needs you',
-  held: '1 post held, and nothing needs you',
-  restored: 'All 4 checked posts are still true',
-};
+/** The Timeline's headline for this moment, as the app words it. */
+function headline(s: SceneState): string {
+  if (s.scanned < 3) return 'Reading 4 links';
+  if (s.status === 'stale' || (s.jobClosed && !s.jobHeld)) return '1 post needs you';
+  const held = Number(s.status === 'held') + Number(s.jobHeld);
+  if (held > 0) return `${held} ${held === 1 ? 'post' : 'posts'} held, and nothing needs you`;
+  return 'All 4 checked posts are still true';
+}
+
+/** A brand mark from Simple Icons (CC0), in its own colour; black marks take the text colour. */
+function Mark({ icon, color }: { icon: { path: string }; color?: string }) {
+  return (
+    <svg className="lc-service-logo" viewBox="0 0 24 24" aria-hidden="true" style={color ? { color } : undefined}>
+      <path fill="currentColor" d={icon.path} />
+    </svg>
+  );
+}
+
+/** The other posts on the board: other channels, other platforms, each read from its own source. */
+type Other = { key: string; time: string; until: string; words: string; host: string; source: ReactNode; channel: ReactNode; name: string; reads: string };
+const OTHERS: Other[] = [
+  {
+    key: 'job',
+    time: '16:00',
+    until: 'in 4 hours',
+    words: 'We’re hiring a barista. Come and work by the water.',
+    host: 'boards.greenhouse.io/tidewater',
+    source: <Mark icon={siGreenhouse} color="#24A47F" />,
+    channel: <Mark icon={siMastodon} color="#6364FF" />,
+    name: 'tidewater.social',
+    reads: 'Greenhouse: job open',
+  },
+  {
+    key: 'video',
+    time: '17:30',
+    until: 'in 5 hours',
+    words: 'New video: how we print every tee by hand.',
+    host: 'youtube.com/watch?v=tidewater',
+    source: <Mark icon={siYoutube} color="#FF0000" />,
+    channel: <Mark icon={siThreads} />,
+    name: 'tidewatertees',
+    reads: 'YouTube: video is up',
+  },
+  {
+    key: 'event',
+    time: '19:00',
+    until: 'in 7 hours',
+    words: 'Harbour Gig on Friday. Tickets on the door too.',
+    host: 'eventbrite.com/e/harbour-gig',
+    source: <Glyph name="ticket" className="lc-source-glyph" />,
+    channel: <Mark icon={siThreads} />,
+    name: 'tidewatertees',
+    reads: 'Eventbrite: on sale',
+  },
+];
+const CHECKING: [string, IconName, string] = ['Checking', 'hourglass-medium', 'quiet'];
 const CHIP: Record<Status, [string, IconName, string]> = {
   fresh: ['Fresh', 'check-circle', 'fresh'],
   stale: ['Stale: sold out', 'warning-circle', 'stale'],
@@ -69,8 +127,8 @@ export function Logo() {
 }
 
 /** The timeline's status chip. A change turns over like a flap on a departures board. */
-function Chip({ status }: { status: Status }) {
-  const [label, icon, tone] = CHIP[status];
+function Chip({ status, face }: { status?: Status; face?: [string, IconName, string] }) {
+  const [label, icon, tone] = face ?? CHIP[status ?? 'fresh'];
   return (
     <span className="lc-chip" data-tone={tone}>
       <Swap id={label} duration={560} className="lc-flap">
@@ -173,21 +231,66 @@ function Rows({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
           </span>
         </div>
       </div>
-      {layout === 'wide' && (
-        <div className="lc-post">
-          <span className="lc-time">
-            <span className="lc-hhmm">17:00</span>
-            <span className="lc-until">in 5 hours</span>
+      {layout === 'wide' ? OTHERS.map((o, i) => <OtherRow key={o.key} o={o} s={s} i={i} />) : <Also s={s} />}
+    </div>
+  );
+}
+
+/** What a post on the board reads as now: Checking until its first check, then Fresh; the job can close and be held. */
+function otherFace(o: Other, s: SceneState, i: number): { face: [string, IconName, string]; reads: string; held: boolean } {
+  if (s.scanned <= i) return { face: CHECKING, reads: 'Reading…', held: false };
+  if (o.key === 'job' && s.jobHeld) return { face: ['Held automatically: job closed', 'robot', 'held'], reads: 'Greenhouse: job closed', held: true };
+  if (o.key === 'job' && s.jobClosed) return { face: ['Stale: job closed', 'warning-circle', 'stale'], reads: 'Greenhouse: job closed', held: false };
+  return { face: CHIP.fresh, reads: o.reads, held: false };
+}
+
+/** Another post on the board: its time, words and link (with the platform's mark), its chip and what was read. */
+function OtherRow({ o, s, i }: { o: Other; s: SceneState; i: number }) {
+  const { face, reads, held } = otherFace(o, s, i);
+  return (
+    <div className="lc-slot" data-held={held || undefined}>
+      <div className="lc-post lc-other" data-tone={face[2]}>
+        <span className="lc-time">
+          <span className="lc-hhmm">{o.time}</span>
+          <span className="lc-until">{o.until}</span>
+        </span>
+        <span className="lc-copy">
+          <span className="lc-excerpt lc-line">{o.words}</span>
+          <span className="lc-byline">
+            {o.source}
+            <span className="lc-host">{o.host}</span>
+            <span className="lc-on" aria-label={`on ${o.name}`}>
+              {o.channel}
+            </span>
           </span>
-          <span className="lc-copy lc-filler">
-            <Bar w={190} h={8} tone={3} />
-            <Bar w={130} h={8} tone={3} />
+        </span>
+        <span className="lc-note">
+          <Chip face={face} />
+          <span className="lc-reads">
+            <Swap id={reads} duration={360}>
+              {reads}
+            </Swap>
           </span>
-          <span className="lc-note">
-            <Chip status="fresh" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/** On a phone there's no room for the rows: one line of the other posts' platforms and how each reads. */
+function Also({ s }: { s: SceneState }) {
+  return (
+    <div className="lc-also">
+      <span className="lc-also-name">Also on the board</span>
+      {OTHERS.map((o, i) => {
+        const { face } = otherFace(o, s, i);
+        return (
+          <span key={o.key} className="lc-mini" data-tone={face[2]}>
+            {o.source}
+            <Glyph name={face[1]} />
           </span>
-        </div>
-      )}
+        );
+      })}
     </div>
   );
 }
@@ -197,7 +300,7 @@ function Board({ s, layout, press }: { s: SceneState; layout: Layout; press: Pre
   const page = (
     <div className="lc-main">
       <div className="lc-headline">
-        <Roll>{HEADLINE[s.status]}</Roll>
+        <Roll>{headline(s)}</Roll>
       </div>
       <div className="lc-day">
         <span>
@@ -284,11 +387,8 @@ function Shop({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
   );
 }
 
-/** The user's Buffer queue, simplified: a hold carries the post to Drafts with a held: tag, leaving a dashed gap in
- * the queue; a restore carries it back into its slot at 14:30. */
-function Buffer({ s }: { s: SceneState }) {
-  const held = s.status === 'held';
-  // The card travels only when it changes list, never on the first frame, and for one trip's length
+/** True for one trip's length after `held` changes, never on the first frame: the card travels between the lists. */
+function useMoved(held: boolean): boolean {
   const [moved, setMoved] = useState(false);
   const first = useRef(true);
   useLayoutEffect(() => {
@@ -300,26 +400,46 @@ function Buffer({ s }: { s: SceneState }) {
     const t = setTimeout(() => setMoved(false), 800);
     return () => clearTimeout(t);
   }, [held]);
-  const card = (
-    <span className="lc-card lc-card-post" data-moved={moved || undefined}>
-      <span className="lc-card-time">{held ? 'Draft' : '14:30'}</span>
-      <span className="lc-card-words">{WORDS}</span>
-      {held && <span className="lc-tag">held: sold out</span>}
+  return moved;
+}
+
+/** One post's card in the Buffer panel. */
+function Card({ time, words, held, tag, moved }: { time: string; words: string; held: boolean; tag: string; moved: boolean }) {
+  return (
+    <span className="lc-card lc-card-post" data-moved={moved || undefined} data-held={held || undefined}>
+      <span className="lc-card-time">{held ? 'Draft' : time}</span>
+      <span className="lc-card-words">{words}</span>
+      {held && <span className="lc-tag">{tag}</span>}
     </span>
   );
+}
+
+/** The user's Buffer queue, simplified: a hold carries a post to Drafts with a held: tag, leaving a dashed gap in the
+ * queue; a restore carries it back into its slot. The tee is held by hand, the job by the user's rule. */
+function Buffer({ s }: { s: SceneState }) {
+  const teeMoved = useMoved(s.status === 'held');
+  const jobMoved = useMoved(s.jobHeld);
+  const posts = [
+    { key: 'tee', time: '14:30', words: WORDS, held: s.status === 'held', tag: 'held: sold out', moved: teeMoved },
+    { key: 'job', time: '16:00', words: OTHERS[0]!.words, held: s.jobHeld, tag: 'held: job closed', moved: jobMoved },
+  ];
   return (
-    <div className="lc-panel lc-buffer" data-held={held || undefined}>
+    <div className="lc-panel lc-buffer" data-held={posts.some((p) => p.held) || undefined}>
       <span className="lc-panel-head">
         Your Buffer queue <span className="lc-panel-note">(simplified)</span>
       </span>
       <div className="lc-lists">
         <div className="lc-list">
           <span className="lc-list-name">Queue</span>
-          <span className="lc-card-slot">{held ? <span className="lc-card-gap" /> : card}</span>
+          {posts.map((p) => (
+            <span key={p.key} className="lc-card-slot">
+              {p.held ? <span className="lc-card-gap" /> : <Card {...p} />}
+            </span>
+          ))}
         </div>
         <div className="lc-list">
           <span className="lc-list-name">Drafts</span>
-          <span className="lc-card-slot">{held && card}</span>
+          {posts.map((p) => (p.held ? <span key={p.key} className="lc-card-slot">{<Card {...p} />}</span> : null))}
         </div>
       </div>
     </div>

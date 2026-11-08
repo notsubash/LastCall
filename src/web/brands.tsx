@@ -1,4 +1,4 @@
-import { ICON_URL } from './icons';
+import { Icon, ICON_URL, type IconName } from './icons';
 import { serviceName } from './service';
 
 // Channel logos (Simple Icons, CC0; the marks belong to their owners and name the channel, nothing more). They keep
@@ -26,6 +26,25 @@ export function Brand({ service }: { service: string }) {
   return (
     <svg class="brand-mark" style={`color: ${brand.color}`} aria-hidden="true" focusable="false">
       <use href={`${ICON_URL}#brand-${brand.slug}`} />
+    </svg>
+  );
+}
+
+/** The platforms whose own feed Lastcall reads, by Simple Icons slug, in their own colours (Insights' "Read by"). */
+export const SOURCE_BRANDS: Record<string, string> = {
+  shopify: '#7AB55C',
+  woocommerce: '#96588A',
+  greenhouse: '#24A47F',
+  youtube: '#FF0000',
+};
+
+/** A source's logo when it has one, else its icon. Decorative: the source's name is always written beside it. */
+export function SourceMark({ brand, icon }: { brand?: string; icon: IconName }) {
+  const color = brand && SOURCE_BRANDS[brand];
+  if (!color) return <Icon name={icon} />;
+  return (
+    <svg class="brand-mark" style={`color: ${color}`} aria-hidden="true" focusable="false">
+      <use href={`${ICON_URL}#brand-${brand}`} />
     </svg>
   );
 }

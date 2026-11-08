@@ -101,9 +101,9 @@ describe('ActivityPage', () => {
   it('states the queue in one line, lists stale links first, and titles each bar in words', () => {
     expect(html).toContain('1 link is stale');
     expect(html.indexOf('s.test/kenya')).toBeLessThan(html.indexOf('s.test/fresh'));
-    expect(html).toContain('title="7 Nov: Stale (sold out)"');
-    expect(html).toContain('title="6 Nov: Fresh"');
-    expect(html).toContain('title="5 Nov: Not checked"');
+    expect(html).toContain('data-tip="7 Nov: Stale" data-tip-sub="Sold out"');
+    expect(html).toContain('data-tip="6 Nov: Fresh"');
+    expect(html).toContain('data-tip="5 Nov: Not checked"');
     expect(html).toContain('50% of checked days fresh');
     expect(html).toContain('On 2 posts');
   });

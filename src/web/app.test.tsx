@@ -15,6 +15,10 @@ import { matchKey } from '../core/url/links';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createApp, type AppDeps } from './app';
 import { csrfToken } from './session';
+import { UI_SCRIPT } from './pages';
+
+/** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
+const withoutUi = (html: string) => html.replace(`<script>${UI_SCRIPT}</script>`, '');
 
 describe('GET /health', () => {
   it('returns 200 and { ok: true }', async () => {
@@ -465,7 +469,8 @@ describe('OAuth sign-in and pages', () => {
       const html = await (await home()).text();
       expect(html).toMatch(/role="img" aria-label="A demo of Lastcall\./);
       expect(html).toContain('class="demo-poster demo-poster-wide"');
-      expect(html).toContain('1 post held, and nothing needs you');
+      expect(html).toContain('2 posts held, and nothing needs you');
+      expect(html).toContain('Held automatically: job closed');
       const assets = [...html.matchAll(/(?:src|href)="(\/(?:demo\.js|demo\.css|kit\/stageshow\.css)\?v=[0-9a-f]{10})"/g)].map((m) => m[1]!);
       expect(assets).toHaveLength(3);
       for (const url of assets) {
@@ -876,7 +881,7 @@ describe('timeline, hold and restore', () => {
       expect(words(html)).toContain('2 posts upcoming · 0 posts frozen');
       expect(words(html)).toContain('Freeze Fake Org One');
       expect(words(html)).not.toContain('Unfreeze Fake Org One');
-      expect(html).not.toContain('<script');
+      expect(withoutUi(html)).not.toContain('<script');
     });
 
     it('Freeze asks first: the button opens a popover whose form posts to /freeze with CSRF', async () => {
@@ -1113,7 +1118,7 @@ describe('timeline, hold and restore', () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html.startsWith('<!doctype html>')).toBe(true);
-    expect(html).not.toContain('<script');
+    expect(withoutUi(html)).not.toContain('<script');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('Sunday 1 November');
     expect(html).toContain('22:30');

@@ -80,6 +80,28 @@ function isYouTubeVideo(url: URL): boolean {
   return (url.pathname === '/watch' && url.searchParams.has('v')) || /^\/shorts\/[\w-]+$/.test(url.pathname);
 }
 
+/**
+ * The text with every link whose match key is `oldKey` replaced by `newUrl`, found exactly as textUrls finds links
+ * (whole tokens, trailing punctuation left in place), or null when there is none. Nothing else changes.
+ */
+export function replaceLink(text: string, oldKey: string, newUrl: string): string | null {
+  const spans: [number, number][] = [];
+  for (const token of text.matchAll(/\S+/g)) {
+    if (token[0].startsWith('@') || token[0].startsWith('#')) continue;
+    for (const match of token[0].matchAll(TEXT_URL)) {
+      const cleaned = trimTrailing(match[0]);
+      const url = /^www\./i.test(cleaned) ? `https://${cleaned}` : cleaned;
+      if (!isLinkUrl(url) || matchKey(url) !== oldKey) continue;
+      const start = token.index + match.index;
+      spans.push([start, start + cleaned.length]);
+    }
+  }
+  if (spans.length === 0) return null;
+  let out = text;
+  for (const [start, end] of spans.reverse()) out = out.slice(0, start) + newUrl + out.slice(end);
+  return out;
+}
+
 /** Scans whitespace-delimited tokens. Tokens starting with `@` (handles) or `#` (tags) are skipped. */
 function textUrls(text: string): string[] {
   const urls: string[] = [];

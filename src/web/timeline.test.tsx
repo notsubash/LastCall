@@ -4,6 +4,10 @@ import type { LinkEvidence } from '../db/checks';
 import { activityDays } from './activity';
 import { curly } from './pages';
 import { ago, badgeFor, calendarDays, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanSentence, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
+import { UI_SCRIPT } from './pages';
+
+/** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
+const withoutUi = (html: string) => html.replace(`<script>${UI_SCRIPT}</script>`, '');
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -342,7 +346,7 @@ describe('the proof', () => {
     expect(live).toContain('id="live-post-p1"');
 
     const calm = await page([row()]);
-    expect(calm).not.toContain('<script');
+    expect(withoutUi(calm)).not.toContain('<script');
     expect(calm).not.toContain('http-equiv="refresh"');
   });
 
@@ -395,7 +399,7 @@ describe('the proof', () => {
   it('a hostile excerpt on a live page stays text: the only script is ours', async () => {
     const html = await page([row({ sample: true, excerpt: '<img src=x onerror=alert(1)><script>alert(1)</script>' })]);
 
-    expect(html.match(/<script/g)).toHaveLength(1);
+    expect(withoutUi(html).match(/<script/g)).toHaveLength(1);
     expect(html).not.toContain('<img');
   });
 
@@ -450,7 +454,7 @@ describe('TimelinePage markup', () => {
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('<html lang="en">');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
-    expect(html).not.toContain('<script');
+    expect(withoutUi(html)).not.toContain('<script');
   });
 
   it('shows badges as text, Hold only on Stale and Restore only on Held, each a form with the CSRF token', async () => {
@@ -603,7 +607,7 @@ describe('evidence drawer (P2-10)', () => {
   });
 
   it('shows the next check time in the summary', async () => {
-    expect(await render()).toContain('Next check 2026-10-30 12:15 UTC');
+    expect(await render()).toContain('data-tip="Next check" data-tip-sub="2026-10-30 12:15 UTC"');
   });
 });
 
@@ -626,6 +630,16 @@ describe('a held post with nothing left to check', () => {
 
   it('says nothing while a link still counts', () => {
     expect(page({ hold, links: [link(true), link(false)] })).not.toContain('tell when to restore');
+  });
+
+  it('offers Quick Swap under a held post’s Stale link only, posting the old link and asking for the new one (ADR-0009)', () => {
+    const stale = { ...link(false), verdict: { verdict: 'stale' as const, reason: 'sold out', tierUsed: 1 as const, conflicts: [], decidedAt: new Date('2026-11-01T00:00:00Z') } };
+    const html = page({ hold, links: [stale] });
+    expect(html).toContain('action="/holds/1/swap"');
+    expect(html).toContain('name="oldUrl" value="https://shop.test/products/a"');
+    expect(html).toContain('name="newUrl" type="url"');
+    expect(page({ hold, links: [link(false)] })).not.toContain('/swap"');
+    expect(page({ hold: { ...hold, state: 'restored' }, links: [stale] })).not.toContain('/swap"');
   });
 
   it('prints no stray 0 for a post without links', () => {

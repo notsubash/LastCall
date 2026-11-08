@@ -271,6 +271,44 @@ progress::-moz-progress-bar { background: var(--accent); }
   .danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
   .arrow:hover .i { transform: translateX(3px); }
 }
+/* The rail folds to its icons (a cookie remembers it): labels go, each place keeps its tooltip. */
+body.app { transition: grid-template-columns 260ms var(--out); }
+.rail-toggle { display: contents; }
+.rail-toggle button { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
+.rail-toggle .i { transition: transform 260ms var(--out); }
+:root[data-rail="collapsed"] body.app { grid-template-columns: 4.5rem minmax(0, 1fr); }
+:root[data-rail="collapsed"] .rail { padding-inline: 0.625rem; }
+:root[data-rail="collapsed"] .rail .rail-label, :root[data-rail="collapsed"] .rail .who { display: none; }
+:root[data-rail="collapsed"] .rail .brand { justify-content: center; padding: 0; }
+:root[data-rail="collapsed"] .rail .brand .logo { margin: 0; }
+:root[data-rail="collapsed"] .rail nav a { justify-content: center; padding: 0; }
+:root[data-rail="collapsed"] .rail nav a[aria-current="page"]::before { left: -0.625rem; }
+:root[data-rail="collapsed"] .rail-foot { align-items: center; padding: 0; }
+:root[data-rail="collapsed"] .seg-icons { flex-direction: column; align-self: center; border-radius: 12px; }
+:root[data-rail="collapsed"] .rail-toggle button { align-self: center; width: 40px; padding: 0; }
+:root[data-rail="collapsed"] .rail-toggle .i { transform: scaleX(-1); }
+
+/* The tooltip: inverted ink, one short line and an optional quiet second one, an arrow at the element. */
+.tip { position: fixed; z-index: 100; display: flex; flex-direction: column; gap: 0.125rem; max-width: 18rem; padding: 0.4375rem 0.625rem; border-radius: var(--r-xs);
+  background: var(--fg); color: var(--bg); font: 500 0.8125rem/1.35 var(--sans); box-shadow: var(--e-pop); pointer-events: none;
+  opacity: 0; translate: 0 4px; transition: opacity 120ms ease, translate 160ms var(--out); }
+.tip[data-below] { translate: 0 -4px; }
+.tip[data-show] { opacity: 1; translate: 0 0; }
+.tip b { font-weight: 650; }
+.tip span { color: color-mix(in srgb, var(--bg) 70%, var(--fg)); font-variant-numeric: tabular-nums; }
+.tip::after { content: ""; position: absolute; left: 50%; bottom: -4px; width: 8px; height: 8px; margin-left: -4px; background: inherit; border-radius: 1px; rotate: 45deg; }
+.tip[data-below]::after { top: -4px; bottom: auto; }
+.tip[data-side="right"] { translate: -4px 0; }
+.tip[data-side="right"][data-show] { translate: 0 0; }
+.tip[data-side="right"]::after { left: -4px; top: 50%; bottom: auto; margin: -4px 0 0; }
+@media (prefers-reduced-motion: reduce) { .tip { transition: none; } }
+
+/* Leaving for another page: a thin pink line runs across the top until it arrives. */
+.going { position: fixed; top: 0; left: 0; right: 0; z-index: 101; height: 2px; background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: 0; pointer-events: none; }
+:root[data-going] .going { opacity: 1; animation: going 8s cubic-bezier(0.1, 0.7, 0.1, 1) 150ms both; }
+@keyframes going { from { transform: scaleX(0); } 20% { transform: scaleX(0.6); } to { transform: scaleX(0.95); } }
+@view-transition { navigation: auto; }
+
 @media (max-width: 60rem) {
   :root { --pad: 1rem; --head: 3.5rem; }
   h1 { font-size: 2rem; }
@@ -281,7 +319,9 @@ progress::-moz-progress-bar { background: var(--accent); }
   .rail .brand { padding: 0; font-size: 1.1875rem; }
   .rail .brand .logo { width: 2rem; height: 2rem; }
   .rail-foot { flex-direction: row; align-items: center; margin: 0 0 0 auto; padding: 0; }
-  .rail-foot .who, .rail-foot .seg { display: none; }
+  .rail-foot .who, .rail-foot .seg, .rail-toggle { display: none; }
+  :root[data-rail="collapsed"] body.app { grid-template-columns: minmax(0, 1fr); }
+  :root[data-rail="collapsed"] .rail .rail-label { display: inline; }
   .rail-foot .theme-switch { display: contents; }
   .rail nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0; padding: 0.25rem 0.25rem calc(0.25rem + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
   .rail nav a { flex-direction: column; justify-content: center; gap: 0.125rem; min-height: 52px; padding: 0.25rem 0; font-size: 0.6875rem; text-align: center; }

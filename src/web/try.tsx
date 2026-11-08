@@ -38,7 +38,7 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
                 <Brand service={c.service} />
               </span>
               <span class="pick-text">
-                <span class="pick-title" title={c.name}>
+                <span class="pick-title" data-tip={c.name}>
                   {c.name}
                 </span>
                 <span class="pick-sub">{c.disconnected ? 'Disconnected. Reconnect it in Buffer' : serviceName(c.service)}</span>

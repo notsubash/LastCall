@@ -50,12 +50,22 @@ const NOTICES = {
   sample_created: 'Sample post created, scheduled 6 months ahead. Change its item in the demo shop, then watch this page.',
   samples_deleted: 'Sample posts deleted from Buffer.',
   checked: 'Checked your links.',
+  swapped: 'Link swapped and the post restored to its original time.',
+  swapped_slot: "Link swapped and the post restored to the next free slot in its channel's posting schedule.",
+  swap_not_fresh: "The new link isn't Fresh either, so nothing changed. Try another.",
+  swap_cant_check: "Lastcall can't check the new link, so nothing changed. Try another, or edit the post in Buffer.",
+  swap_bad_url: 'That isn’t a new web address. Nothing changed.',
+  swap_wait: 'A link was swapped less than 30 seconds ago. Try again in a moment.',
+  swap_not_a_link: 'Only a Stale link of a held post can be swapped. Nothing changed.',
+  swap_other_stale: 'Another link in this post is Stale too, so swapping one wouldn’t make it true. Nothing changed.',
+  swap_in_card: 'That link is also in the post’s link card, which Lastcall never edits. Change it in Buffer.',
+  swap_not_in_text: "That link isn't in the post's words (it may be a link card), so Lastcall can't swap it. Edit it in Buffer.",
   check_wait: 'Links were checked less than 5 minutes ago.',
 } as const;
 export type NoticeCode = keyof typeof NOTICES;
 
 /** The notices that report something going wrong, as opposed to the result of an action. */
-const BAD_NOTICES: NoticeCode[] = ['cant_restore', 'changed', 'not_stale', 'already_held', 'not_held', 'failed'];
+const BAD_NOTICES: NoticeCode[] = ['cant_restore', 'changed', 'not_stale', 'already_held', 'not_held', 'failed', 'swap_not_fresh', 'swap_cant_check', 'swap_bad_url', 'swap_not_in_text', 'swap_not_a_link', 'swap_other_stale', 'swap_in_card'];
 
 /** "Check links now" runs at most this often per user. */
 export const CHECK_EVERY_MS = 5 * 60_000;
@@ -352,7 +362,7 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
   );
 }
 
-/** Buffer has no address for one post, so this opens Buffer and says where the post is. */
+/** Buffer doesn't document an address for one post, so this opens Buffer and says exactly where the post is. */
 function OpenBuffer({ row }: { row: TimelineRow }) {
   const held = row.hold?.state === 'held';
   return (
@@ -361,8 +371,42 @@ function OpenBuffer({ row }: { row: TimelineRow }) {
         <Icon name="arrow-square-out" />
         Open Buffer
       </a>
-      <span>{held ? `In your Buffer drafts, tagged ${heldTagName(row.hold!.reason)}` : 'Find this post in your Buffer queue'}</span>
+      <span>
+        {held
+          ? `In ${row.channelName}’s drafts, tagged ${heldTagName(row.hold!.reason)}`
+          : `In ${row.channelName}’s queue, ${formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(new Date(row.dueAt))}`}
+      </span>
     </p>
+  );
+}
+
+/** The post's counted links that are Stale: a swap is offered only when there is exactly one. */
+const staleCount = (row: TimelineRow) => (row.links ?? []).filter((l) => !l.ignored && l.verdict?.verdict === 'stale').length;
+
+/**
+ * Quick Swap (ADR-0009): give a held post a new link. Lastcall checks it, and only if it's Fresh swaps it into the
+ * post's words in Buffer and puts the post back at its time. Nothing else in the post changes.
+ */
+function SwapLink({ holdId, link, csrf }: { holdId: number; link: string; csrf: string }) {
+  const id = `swap-${holdId}-${safeId(link)}`;
+  return (
+    <form class="swap" method="post" action={`/holds/${holdId}/swap`} {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="oldUrl" value={link} />
+      <label for={id}>
+        <Icon name="swap" />
+        Swap in another link
+      </label>
+      <p class="swap-why" id={`${id}-why`}>
+        Lastcall checks it first. If it’s Fresh, the post gets the new link and goes back to its time. Nothing else in the post changes.
+      </p>
+      <div class="swap-row">
+        <input id={id} name="newUrl" type="url" inputmode="url" required placeholder="https://" autocomplete="off" aria-describedby={`${id}-why`} />
+        <button type="submit" class="primary small">
+          Check and swap
+        </button>
+      </div>
+    </form>
   );
 }
 
@@ -374,7 +418,10 @@ function EvidenceDrawer({ row, csrf, open }: { row: TimelineRow; csrf: string; o
       <summary>Show evidence</summary>
       <div class="drawer">
         {row.links!.map((link) => (
-          <LinkFacts postId={row.postId} link={link} csrf={csrf} />
+          <>
+            <LinkFacts postId={row.postId} link={link} csrf={csrf} />
+            {row.hold?.state === 'held' && link.verdict?.verdict === 'stale' && !link.ignored && staleCount(row) === 1 && <SwapLink holdId={row.hold.id} link={link.displayUrl} csrf={csrf} />}
+          </>
         ))}
         <OpenBuffer row={row} />
         {cut && <p class="ev-cut">Lastcall keeps only the first 80 characters of each post.</p>}
@@ -598,7 +645,19 @@ export function demoShopDown(rows: TimelineRow[], shopHost: string): boolean {
 }
 
 /** Placeholder rows while the first sync runs: the page's shape, never a bare spinner (W4.3). */
-function Skeleton() {
+function Skeleton({ calendar }: { calendar: boolean }) {
+  if (calendar) {
+    return (
+      <ol id="live-loading" class="cal cal-sk" aria-busy="true" aria-label="Loading your queue">
+        {Array.from({ length: 28 }, (_, i) => (
+          <li class="cal-day">
+            <span class="sk sk-dn" style={`--i: ${i % 7}`} />
+            {i % 3 === 1 && <span class="sk sk-chip" style={`--i: ${i % 7}`} />}
+          </li>
+        ))}
+      </ol>
+    );
+  }
   return (
     <ul id="live-loading" class="posts" aria-busy="true" aria-label="Loading your queue">
       {[0, 1, 2].map((i) => (
@@ -777,7 +836,7 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
 function Times({ summary, now }: { summary: Summary; now: Date }) {
   const { lastSyncAt, nextSyncAt, nextCheckAt } = summary;
   const at = (label: string, when: Date, words: string) => (
-    <time datetime={when.toISOString()} title={`${label} ${utcTime(when)}`}>
+    <time datetime={when.toISOString()} data-tip={label} data-tip-sub={utcTime(when)} tabindex={0}>
       {words}
     </time>
   );
@@ -999,7 +1058,8 @@ export function TimelinePage(props: {
       </section>
       {loading ? (
         <section class="day">
-          <Skeleton />
+          <div class="sk sk-glance" aria-hidden="true" />
+          <Skeleton calendar={calendar} />
         </section>
       ) : (
         rows.length > 0 && (

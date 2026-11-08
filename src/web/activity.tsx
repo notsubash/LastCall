@@ -216,7 +216,8 @@ function LinkRow({ link, now, index }: { link: WatchedLink; now: Date; index: nu
           <span
             class={`bar ${bar.verdict ? `v-${bar.verdict}` : 'v-none'}`}
             style={`--i: ${i}`}
-            title={`${dayLabel(bar.day)}: ${bar.verdict ? BAR_WORDS[bar.verdict] : 'Not checked'}${bar.reason ? ` (${bar.reason})` : ''}`}
+            data-tip={`${dayLabel(bar.day)}: ${bar.verdict ? BAR_WORDS[bar.verdict] : 'Not checked'}`}
+            {...(bar.reason && { 'data-tip-sub': curly(bar.reason.charAt(0).toUpperCase() + bar.reason.slice(1)) })}
           />
         ))}
       </div>

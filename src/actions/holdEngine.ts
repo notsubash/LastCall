@@ -3,7 +3,11 @@ import type { Database } from 'better-sqlite3';
 import { createTag, editPosts, findTag, readPosts } from '../buffer/client';
 import { BufferError, RateLimitedError, SignInAgainError, type GatewayDeps } from '../buffer/gateway';
 import { UnsafeRequestError } from '../buffer/guards';
-import { heldTagName, holdEdit, restoreEdit, type EditPostInput, type ReadPost } from '../core/edits/edits';
+import { gatherEvidence, type GatherDeps } from '../checkers/gather';
+import { heldTagName, holdEdit, restoreEdit, swapEdit, type EditPostInput, type ReadPost } from '../core/edits/edits';
+import { matchKey, route } from '../core/url/links';
+import { evidenceForPost } from '../db/checks';
+import { decide } from '../core/verdict/decide';
 import { isKnownTimeZone, restoreTime } from '../core/schedule/slots';
 import { getGrantForUser } from '../db/accounts';
 import { logActivity } from '../db/activity';
@@ -475,6 +479,104 @@ async function restoreChunk(deps: HoldDeps, grantId: number, userId: number, chu
   const resent = await sendAll(deps, grantId, again.map((i) => i.input), 'restore retry');
   again.forEach((item, i) => finish(item, resent[i]!, true));
   return outcomes;
+}
+
+/** Why Lastcall wouldn't swap a held post's link, before anything reached Buffer. */
+export type SwapRefusal = 'not_held' | 'bad_url' | 'same_url' | 'not_a_link' | 'other_stale' | 'not_fresh' | 'cant_check' | 'not_in_text' | 'in_card' | 'no_slot';
+export type SwapOutcome =
+  | { kind: 'swapped'; at: string; slot: boolean }
+  | { kind: 'refused'; why: SwapRefusal; detail?: string }
+  | { kind: 'released' }
+  | { kind: 'failed'; message: string }
+  | { kind: 'uncertain' };
+export type SwapDeps = HoldDeps & { fetchPage: GatherDeps['fetchPage'] };
+
+/** The longest new link Lastcall accepts. */
+const MAX_URL = 2048;
+
+/**
+ * The link being swapped must be one of the post's own links, counted (not ignored) and Stale on its latest check, and
+ * the post's other counted links must not be Stale: a swap that restored a post still carrying a dead link would
+ * break the promise. Checked from the cache before the new link is fetched, and again under the lock.
+ */
+function swappable(db: Database, userId: number, postId: string, oldKey: string): SwapRefusal | undefined {
+  const links = evidenceForPost(db, userId, postId).filter((l) => !l.ignored);
+  const target = links.find((l) => matchKey(l.displayUrl) === oldKey);
+  if (target?.verdict?.verdict !== 'stale') return 'not_a_link';
+  if (links.some((l) => l !== target && l.verdict?.verdict === 'stale')) return 'other_stale';
+  return undefined;
+}
+
+/**
+ * Quick Swap (ADR-0009): the user swaps a held post's dead link for another one, and the post goes back to its time.
+ * The new link is checked first and must be Fresh (never acts on Can't check). Then, as a restore does: the post is
+ * re-read (FR-F7: a post the user changed in Buffer is released, not edited), the write is logged before it is sent,
+ * and only a PostActionSuccess counts. The only words that change are the copies of the old link. One edit, no more.
+ */
+export async function swapLink(deps: SwapDeps, userId: number, holdId: number, oldUrl: string, newUrl: string): Promise<SwapOutcome> {
+  const { db } = deps;
+  const target = URL.parse(newUrl.trim());
+  if (!target || !['http:', 'https:'].includes(target.protocol) || newUrl.length > MAX_URL || /\s/.test(newUrl.trim())) return { kind: 'refused', why: 'bad_url' };
+  const url = target.href;
+  if (url === URL.parse(oldUrl)?.href) return { kind: 'refused', why: 'same_url' };
+  const before = getHold(db, userId, holdId);
+  if (!before || before.state !== 'held') return { kind: 'refused', why: 'not_held' };
+  const oldKey = matchKey(oldUrl);
+  const unfit = swappable(db, userId, before.postId, oldKey);
+  if (unfit) return { kind: 'refused', why: unfit };
+
+  // The check runs outside the user's lock: it can take seconds, and it writes nothing.
+  const checker = route(url);
+  if (checker === 'shortener' || checker === 'unrouted') return { kind: 'refused', why: 'cant_check', detail: 'use the page’s full address' };
+  const verdict = decide(await gatherEvidence({ fetchPage: deps.fetchPage, now: deps.now }, url), undefined, deps.now());
+  if (verdict.verdict === 'cant_check' || verdict.verdict === 'checking') return { kind: 'refused', why: 'cant_check', detail: verdict.reason };
+  if (verdict.verdict !== 'fresh') return { kind: 'refused', why: 'not_fresh', detail: verdict.reason };
+
+  return withUserLock(userId, async () => {
+    const hold = getHold(db, userId, holdId);
+    if (!hold || hold.state !== 'held') return { kind: 'refused', why: 'not_held' } as const;
+    const unfitNow = swappable(db, userId, hold.postId, oldKey);
+    if (unfitNow) return { kind: 'refused', why: unfitNow } as const;
+    const plan = planTime(db, userId, hold, [], deps.now());
+    if ('why' in plan) return { kind: 'refused', why: 'no_slot', detail: plan.why } as const;
+    const grantId = grantFor(db, userId);
+    const refs = { postId: hold.postId, holdId: hold.id, trigger: 'manual' as const };
+    let read: ReadPost | null;
+    try {
+      [read = null] = await readPosts(deps.gateway, grantId, [hold.postId], 'swap read', { cards: true });
+    } catch (err) {
+      if (!(err instanceof BufferError || err instanceof RateLimitedError)) throw err;
+      return { kind: 'failed', message: REREAD_FAILED } as const;
+    }
+    if (!stillHeld(db, userId, hold, read)) {
+      releaseHold(db, userId, hold.id, deps.now());
+      logActivity(db, userId, 'release', CHANGED_BY_YOU, refs, deps.now());
+      return { kind: 'released' } as const;
+    }
+    const heldTagId = hold.tagless ? undefined : heldTagFor(db, userId, hold.orgId, heldTagName(hold.reason));
+    const at = plan.at.toISOString();
+    // Lastcall never sends metadata, so a link that's also in the card would leave the card pointing at the dead page
+    if (read!.cardUrls?.some((u) => matchKey(u) === oldKey)) return { kind: 'refused', why: 'in_card' } as const;
+    const input = swapEdit(read!, oldKey, url, read!.tagIds.filter((id) => id !== heldTagId), at);
+    if (!input) return { kind: 'refused', why: 'not_in_text' } as const;
+
+    const { writeId } = startWrite(db, userId, hold.id, 'restore', input, deps.now());
+    const [sent] = await sendAll(deps, grantId, [input], 'swap');
+    if (sent!.ok === 'unknown') {
+      logActivity(db, userId, 'restore_uncertain', "Buffer didn't confirm the swap; Lastcall will check again", refs, deps.now());
+      return { kind: 'uncertain' } as const;
+    }
+    if (!sent!.ok) {
+      finishWrite(db, userId, writeId, `failed: ${sent!.message}`, 'held', sent!.message, deps.now());
+      setHoldError(db, userId, hold.id, `Swap failed: ${sent!.message}`.slice(0, MAX_BUFFER_MESSAGE), deps.now());
+      logActivity(db, userId, 'restore_failed', `Swap failed: ${sent!.message}`, refs, deps.now());
+      return { kind: 'failed', message: sent!.message } as const;
+    }
+    finishWrite(db, userId, writeId, 'ok', 'restored', null, deps.now(), at);
+    const where = plan.slot ? `the next free slot, ${at}` : 'its original time';
+    logActivity(db, userId, 'restore', `Swapped the link for ${target.host} and restored to ${where}`, { ...refs, newUrl: url }, deps.now());
+    return { kind: 'swapped', at, slot: plan.slot } as const;
+  });
 }
 
 /** After a failed reconcile, a user is skipped this long, so a failing read doesn't spend budget every tick. */

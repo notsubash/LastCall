@@ -25,7 +25,7 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .needs-what::first-letter { text-transform: uppercase; }
 .needs-post { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 1rem; line-height: 1.5; color: var(--fg); }
 .needs-go { display: flex; align-items: center; gap: 0.5rem; margin-top: auto; padding-top: 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; color: var(--fg-2); }
-.needs-go span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.needs-go span:not(.brand-tile) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .needs-go .i { width: 1rem; height: 1rem; color: var(--fg-2); transition: transform 200ms var(--out); }
 
 /* At a glance: the counts, then the clock and Check links now. */
@@ -72,7 +72,10 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
   background: linear-gradient(var(--hover) 0 calc(50% - 0.5px), var(--bg) calc(50% - 0.5px) calc(50% + 0.5px), var(--subtle) calc(50% + 0.5px)); box-shadow: inset 0 0 0 1px var(--line); }
 .cal-mon { font-weight: 600; color: var(--fg-2); }
 .cal-day.is-quiet .cal-dn { color: var(--fg-3); font-weight: 500; }
-.cal-day.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cal-day { position: relative; }
+/* Today's ring is its own rounded shape inside the cell, so it agrees with the calendar's curves wherever the cell sits */
+.cal-day.is-today::after { content: ""; position: absolute; inset: 3px; border-radius: calc(var(--r) - 4px); box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none; }
+.cal-day.is-today { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
 .cal-day.is-today .cal-wd { color: var(--accent); font-weight: 650; }
 .cal-day.is-today .cal-dn { color: var(--on-accent); background: linear-gradient(var(--accent-2) 0 calc(50% - 0.5px), color-mix(in srgb, var(--accent) 55%, #000) calc(50% - 0.5px) calc(50% + 0.5px), var(--accent) calc(50% + 0.5px)); box-shadow: none;
   transform-origin: 50% 50%; animation: flap 640ms var(--spring) 200ms both; }
@@ -80,7 +83,7 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-chip { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.125rem 0.375rem; width: 100%; min-height: 44px; padding: 0.3125rem 0.5rem 0.3125rem 0.625rem; border: 0; border-radius: 6px;
   font: 500 0.8125rem/1.2 var(--sans); text-decoration: none; text-align: left; color: var(--fg); background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; cursor: pointer;
   transition: background-color 150ms ease, box-shadow 150ms ease, transform 160ms var(--spring); animation: rise 320ms var(--out) both; }
-.cal-chip::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--quiet); }
+.cal-chip::before { content: ""; position: absolute; inset: 5px auto 5px 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--quiet); }
 .cal-chip.is-stale::before { background: var(--stale-dot); }
 .cal-chip.is-fresh::before { background: var(--fresh-dot); }
 .cal-chip.is-held::before { background: var(--held); }
@@ -122,7 +125,8 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
   .cal { grid-template-columns: minmax(0, 1fr); gap: 0; background: none; border: 0; border-radius: 0; overflow: visible; }
   .cal-day { flex-direction: row; align-items: flex-start; gap: 0.75rem; min-height: 0; padding: 0.75rem 0; background: none; border-top: 1px solid var(--line); }
   .cal-day.is-weekend { background: none; }
-  .cal-day.is-today { box-shadow: none; }
+  .cal-day.is-today { background: none; }
+  .cal-day.is-today::after { display: none; }
   .cal-day.is-quiet:not(.is-today), .cal-pad { display: none; }
   .cal-date { flex: none; flex-direction: column; align-items: flex-start; gap: 0.25rem; width: 3rem; }
   .cal-wd { margin: 0; }
@@ -256,6 +260,22 @@ ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
   animation: shimmer 1600ms ease-in-out calc(var(--i, 0) * 140ms) infinite; }
 .skeleton::before { width: 4rem; height: 1.5rem; border-radius: var(--r-xs); }
 .skeleton::after { grid-column: 2 / -1; height: 4rem; border-radius: 4px; -webkit-mask: linear-gradient(#000 0 0) 0 0 / 52% 1.125rem no-repeat, linear-gradient(#000 0 0) 0 1.75rem / 36% 1.125rem no-repeat, linear-gradient(#000 0 0) 0 100% / 22% 0.75rem no-repeat, linear-gradient(#000 0 0) calc(100% - var(--col-note) + 9rem) 0 / 9rem 1.75rem no-repeat; mask: linear-gradient(#000 0 0) 0 0 / 52% 1.125rem no-repeat, linear-gradient(#000 0 0) 0 1.75rem / 36% 1.125rem no-repeat, linear-gradient(#000 0 0) 0 100% / 22% 0.75rem no-repeat, linear-gradient(#000 0 0) calc(100% - var(--col-note) + 9rem) 0 / 9rem 1.75rem no-repeat; }
+/* Quick Swap: under a held post's dead link, a field for another one. */
+.swap { display: grid; gap: 0.375rem; margin: 0.5rem 0 1rem; padding: 0.875rem 1rem; border-radius: var(--r-sm); background: var(--held-bg); box-shadow: inset 3px 0 0 var(--held); }
+.swap label { display: inline-flex; align-items: center; gap: 0.5rem; font-weight: 650; color: var(--fg); --tint: var(--held); }
+.swap label .i { color: var(--held); }
+.swap-why { margin: 0; font-size: 0.875rem; color: var(--fg-2); }
+.swap-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
+.swap-row input { flex: 1 1 16rem; min-width: 0; min-height: 40px; padding: 0 0.75rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--fg); font: inherit; }
+.swap-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Skeletons: the page's own shapes, shimmering, while the first sync runs. */
+.sk { display: block; border-radius: var(--r); background: linear-gradient(90deg, var(--subtle) 30%, var(--hover) 50%, var(--subtle) 70%) 0 0 / 300% 100%; animation: shimmer 1600ms ease-in-out calc(var(--i, 0) * 140ms) infinite; }
+.sk-glance { height: 5.5rem; margin-bottom: 1.5rem; }
+.cal-sk .cal-day { min-height: 6.5rem; }
+.sk-dn { width: 1.75rem; height: 1.75rem; margin-left: auto; border-radius: 5px; }
+.sk-chip { height: 44px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) { .sk { animation: none; } }
 @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
 /* Moments: a link that has just gone Stale, a hold, a restore, the first scan arriving. */

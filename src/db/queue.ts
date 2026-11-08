@@ -95,6 +95,27 @@ export function ignoreLink(db: Database, userId: number, postId: string, matchKe
   return true;
 }
 
+/** A channel as Insights shows it: its Buffer posting schedule and when its queued, scheduled posts are due. */
+export type ChannelSchedule = { name: string; service: string; timeZone: string; disconnected: boolean; schedule: ScheduleDay[]; dueAts: Date[] };
+
+/** Every channel of the user's, by name, with its posting schedule (read at sync, so no extra Buffer request). */
+export function channelSchedules(db: Database, userId: number): ChannelSchedule[] {
+  const channels = db
+    .prepare('SELECT id, name, service, timezone, is_disconnected, posting_schedule FROM channels WHERE user_id = ? ORDER BY name, id')
+    .all(userId) as { id: string; name: string; service: string; timezone: string | null; is_disconnected: number; posting_schedule: string | null }[];
+  const due = db.prepare(
+    `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND status = 'scheduled' AND left_queue_at IS NULL AND due_at IS NOT NULL ORDER BY due_at`,
+  );
+  return channels.map((c) => ({
+    name: c.name,
+    service: c.service,
+    timeZone: c.timezone ?? 'UTC',
+    disconnected: c.is_disconnected === 1,
+    schedule: c.posting_schedule ? (JSON.parse(c.posting_schedule) as ScheduleDay[]) : [],
+    dueAts: (due.all(userId, c.id) as { due_at: string }[]).map((r) => new Date(r.due_at)),
+  }));
+}
+
 /** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
 export function occupiedTimes(db: Database, userId: number, channelId: string, exceptPostId: string): Date[] {
   const rows = db

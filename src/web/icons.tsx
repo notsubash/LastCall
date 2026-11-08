@@ -11,7 +11,7 @@ export const ICON_NAMES = [
   'lock-simple', 'paper-plane-tilt', 'eye-slash', 'broadcast', 'lightning', 'cursor-click', 'file-text', 'hand-palm',
   'monitor', 'arrow-right', 'arrows-clockwise', 'tag',
   'shopping-bag', 'ticket', 'briefcase', 'calendar-x', 'file-x', 'arrow-bend-up-right', 'video-camera-slash',
-  'chart-bar', 'list-bullets',
+  'chart-bar', 'list-bullets', 'sidebar-simple', 'swap', 'robot',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];

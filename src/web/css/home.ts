@@ -34,46 +34,84 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .how-n { display: inline-grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 6px; background: var(--fg); color: var(--bg); font-size: 0.875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* The drawings: one hairline weight, the page's inks; yellow for Stale, pink for a hold, green for its return. Each
-   plays once as it scrolls into view (or on load), and stands still, showing its point, under reduced motion. */
+   plays its little story, rests a moment on the point it makes, and plays again. Under reduced motion each stands
+   still on that point. */
 .how-art { display: block; width: 100%; max-width: 20rem; height: auto; aspect-ratio: 5 / 3; padding: 1rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); overflow: visible; }
-.ha-line, .ha-tile, .ha-hinge, .ha-out, .ha-back, .ha-mark, .ha-stale-hinge { fill: none; stroke: var(--fg); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.ha-line, .ha-tile, .ha-hinge, .ha-out, .ha-back, .ha-mark, .ha-stale-hinge, .ha-fresh-hinge, .ha-tick { fill: none; stroke: var(--fg); stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 .ha-fill { fill: var(--surface); }
 .ha-tile { fill: var(--surface); }
 .ha-hinge { stroke: var(--line-2); }
+.ha-iris { fill: var(--subtle); stroke: var(--fg); stroke-width: 1.25; }
 .ha-pupil { fill: var(--fg); }
 .ha-perf { fill: none; stroke: var(--edge); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 7; }
 .ha-stale { fill: var(--stale-bg); stroke: var(--stale); stroke-width: 1.5; }
 .ha-stale-hinge { stroke: color-mix(in srgb, var(--stale) 45%, transparent); }
 .ha-mark { stroke: var(--stale); stroke-width: 2.5; }
-.ha-turn { transform-box: fill-box; transform-origin: 50% 50%; }
+.ha-fresh { fill: var(--fresh-bg); stroke: var(--fresh); stroke-width: 1.5; }
+.ha-fresh-hinge { stroke: color-mix(in srgb, var(--fresh) 45%, transparent); }
+.ha-tick { stroke: var(--fresh); stroke-width: 2.25; }
+.ha-face-fresh { opacity: 0; }
+.ha-turn, .ha-eye { transform-box: fill-box; transform-origin: 50% 50%; }
 .ha-gap { fill: none; stroke: var(--edge); stroke-width: 1.5; stroke-dasharray: 4 3.5; }
 .ha-out { stroke: var(--held); }
 .ha-back { stroke: var(--fresh); }
 .ha-post rect { fill: var(--accent-hi); }
+.ha-look { translate: -4px 0; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .ha-flap { transform-box: fill-box; transform-origin: 50% 50%; animation: ha-flip 700ms var(--spring) calc(400ms + var(--i) * 90ms) both; }
-  .ha-pupil { animation: ha-read 2.4s var(--travel) 300ms both; }
-  .ha-eye { transform-box: fill-box; transform-origin: 50% 50%; animation: ha-blink 240ms ease 2.8s both; }
-  .ha-turn { animation: ha-turn 900ms var(--spring) 600ms both; }
-  .ha-post { animation: ha-trip 3.2s var(--travel) 300ms both; }
-  .ha-gap { animation: ha-gap 3.2s ease 300ms both; }
-  .ha-out { animation: ha-show 3.2s ease 300ms both; }
-  .ha-back { animation: ha-back 3.2s ease 300ms both; }
+  /* Watch, 6 s: the board flips row by row while the eyes read it, left then down; a blink; a rest. */
+  .ha-flap { transform-box: fill-box; transform-origin: 50% 50%; animation: ha-flip 6s var(--spring) calc(var(--i) * 110ms) infinite both; }
+  .ha-look { animation: ha-read 6s var(--travel) infinite both; }
+  .ha-eye { animation: ha-blink 6s ease infinite both; }
+  /* Notice, 5 s: Fresh, then the flap turns to Stale and rests there; it turns back before the next go. */
+  .ha-turn { animation: ha-turn 5s var(--spring) infinite both; }
+  .ha-face-fresh { animation: ha-fresh 5s steps(1) infinite both; }
+  .ha-face-stale { animation: ha-stale 5s steps(1) infinite both; }
+  /* Hold and restore, 6.4 s: the post leaves for the tray, waits, comes back home, and rests. */
+  .ha-post { animation: ha-trip 6.4s var(--travel) infinite both; }
+  .ha-gap { animation: ha-gap 6.4s ease infinite both; }
+  .ha-out { animation: ha-show 6.4s ease infinite both; }
+  .ha-back { animation: ha-back 6.4s ease infinite both; }
   @supports (animation-timeline: view()) {
-    .how-step, .vow-list li { animation: rise both linear; animation-timeline: view(); animation-range: entry 0% entry 60%; }
+    .how-step, .vow-list li, .reads-list li { animation: rise both linear; animation-timeline: view(); animation-range: entry 0% entry 60%; }
   }
 }
-@keyframes ha-flip { 0%, 40% { transform: none; } 55% { transform: scaleY(0.1); } 100% { transform: none; } }
-@keyframes ha-read { 0% { translate: 0 -5px; } 30% { translate: -2px -5px; } 60% { translate: -2px 1px; } 100% { translate: -2px 5px; } }
-@keyframes ha-blink { 50% { transform: scaleY(0.1); } }
-@keyframes ha-turn { 0%, 30% { transform: none; } 50% { transform: scaleY(0.05); } 100% { transform: none; } }
-/* Hold: the post leaves its slot (91, 81) for the tray; restore: it comes back. It ends home, with both arrows left
-   to say where it went. */
-@keyframes ha-trip { 0%, 15% { translate: -59px 57px; } 40%, 62% { translate: 0 0; } 88%, 100% { translate: -59px 57px; } }
-@keyframes ha-gap { 0%, 22% { opacity: 0; } 34%, 70% { opacity: 1; } 84%, 100% { opacity: 0; } }
-@keyframes ha-show { 0%, 12% { opacity: 0; } 30%, 100% { opacity: 1; } }
-@keyframes ha-back { 0%, 62% { opacity: 0; } 80%, 100% { opacity: 1; } }
+@keyframes ha-flip { 0%, 6% { transform: none; } 10% { transform: scaleY(0.1); } 15%, 100% { transform: none; } }
+/* The eyes look at the board (left), read down its three rows, come back to the middle, and rest */
+@keyframes ha-read { 0%, 8% { translate: 0 0; } 18%, 30% { translate: -4px -2.5px; } 40%, 50% { translate: -4px 0; } 60%, 68% { translate: -4px 2.5px; } 80%, 100% { translate: 0 0; } }
+@keyframes ha-blink { 0%, 84% { transform: none; } 87% { transform: scaleY(0.1); } 90%, 100% { transform: none; } }
+@keyframes ha-turn { 0%, 18% { transform: none; } 24% { transform: scaleY(0.05); } 30%, 84% { transform: none; } 89% { transform: scaleY(0.05); } 94%, 100% { transform: none; } }
+@keyframes ha-fresh { 0% { opacity: 1; } 24% { opacity: 0; } 89% { opacity: 1; } }
+@keyframes ha-stale { 0% { opacity: 0; } 24% { opacity: 1; } 89% { opacity: 0; } }
+/* The post leaves its slot (91, 81) for the tray and comes back home */
+@keyframes ha-trip { 0%, 8% { translate: -59px 57px; } 28%, 52% { translate: 0 0; } 74%, 100% { translate: -59px 57px; } }
+@keyframes ha-gap { 0%, 12% { opacity: 0; } 22%, 62% { opacity: 1; } 72%, 100% { opacity: 0; } }
+@keyframes ha-show { 0%, 8% { opacity: 0; } 18%, 50% { opacity: 1; } 60%, 100% { opacity: 0; } }
+@keyframes ha-back { 0%, 52% { opacity: 0; } 62%, 84% { opacity: 1; } 94%, 100% { opacity: 0; } }
+
+/* What Lastcall can read: a board of sources, each with what turns it Stale, as split-flap tiles in Stale yellow. */
+.reads { padding: 4.5rem 0 1rem; }
+.reads-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 2rem; }
+.reads-head h2 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); font-weight: 640; line-height: 1.1; letter-spacing: -0.035em; }
+.reads-head p { margin: 0; max-width: 30rem; color: var(--fg-2); }
+.reads-list { display: grid; margin: 2rem 0 0; padding: 0; list-style: none; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.reads-list li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1.25rem; padding: 1rem 1.25rem; }
+.reads-list li + li { border-top: 1px solid var(--line); }
+.reads-marks { display: flex; align-items: center; gap: 0.375rem; }
+.reads-marks .brand-mark, .reads-marks .i { width: 1.5rem; height: 1.5rem; }
+.reads-marks .i { color: var(--fg-2); --tint: var(--fg-2); }
+.reads-name { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.reads-name strong { font-weight: 600; }
+.reads-name span { font-size: 0.9375rem; color: var(--fg-2); }
+.reads-stale { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375rem; }
+.flap-chip { position: relative; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 0.625rem; border-radius: 5px; font-size: 0.8125rem; font-weight: 650; color: var(--stale); white-space: nowrap;
+  background: linear-gradient(var(--stale-bg) 0 calc(50% - 0.5px), color-mix(in srgb, var(--stale) 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px), var(--stale-bg) calc(50% + 0.5px)); }
+.flap-chip.is-quiet { color: var(--fg-2); background: linear-gradient(var(--subtle) 0 calc(50% - 0.5px), var(--line-2) calc(50% - 0.5px) calc(50% + 0.5px), var(--subtle) calc(50% + 0.5px)); }
+.reads-cant .reads-name strong { color: var(--fg-2); }
+@media (max-width: 44rem) {
+  .reads-list li { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }
+  .reads-stale { grid-column: 2; justify-content: flex-start; }
+}
 
 /* The vows: a crisp row, each an icon, a line and a reason. Then the one number Lastcall can show. */
 .vows { padding: 4.5rem 0 1rem; }

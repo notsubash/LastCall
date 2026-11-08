@@ -10,7 +10,7 @@ import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions } from '../actions/autoActions';
 import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
-import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { hold, NOT_HELD, restore, swapLink, type HoldDeps, type SwapRefusal } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
@@ -23,7 +23,7 @@ import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rul
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
+import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -31,7 +31,7 @@ import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
 import { ActivityPage, windowStart } from './activity';
-import { coverageReport, InsightsPage, linkHealth, queueInsights } from './coverage';
+import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -44,6 +44,7 @@ import {
   PrivacyPage,
   ServerErrorPage,
   SignInAgainPage,
+  RAIL_COOKIE,
   THEME_COOKIE,
   waitMinutes,
 } from './pages';
@@ -74,6 +75,9 @@ export type AppDeps = {
 
 const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
 const FONTS = new Map(['sofia-sans.woff2'].map((name) => [name, fontFile(name)]));
+const BRAND_IMAGES = new Map(
+  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
+);
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
@@ -131,6 +135,7 @@ export function createApp(deps: AppDeps): Hono {
 
   // "Check links now": when each user last asked, in memory. A restart forgets it, which costs at most one early check.
   const checkedNowAt = new Map<number, number>();
+  const swappedAt = new Map<number, number>();
 
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
@@ -144,13 +149,23 @@ export function createApp(deps: AppDeps): Hono {
     console.error(`Request failed: ${errorLabel(err)}`);
     return c.html(<ServerErrorPage />, 500);
   });
-  // Dark is the default; a visitor who picks light gets it stamped on <html> of every page.
+  // Dark is the default; a visitor who picks light gets it stamped on <html> of every page, and a folded rail likewise.
   app.use('*', async (c, next) => {
     await next();
-    const theme = getCookie(c, THEME_COOKIE);
-    if (theme !== 'light' || !c.res.headers.get('content-type')?.startsWith('text/html')) return;
-    const html = (await c.res.text()).replace('<html lang="en">', `<html lang="en" data-theme="${theme}">`);
+    const light = getCookie(c, THEME_COOKIE) === 'light';
+    const folded = getCookie(c, RAIL_COOKIE) === 'collapsed';
+    if ((!light && !folded) || !c.res.headers.get('content-type')?.startsWith('text/html')) return;
+    const attrs = `${light ? ' data-theme="light"' : ''}${folded ? ' data-rail="collapsed"' : ''}`;
+    const html = (await c.res.text()).replace('<html lang="en">', `<html lang="en"${attrs}>`);
     c.res = new Response(html, c.res);
+  });
+  // Without script, the rail's button posts here; with it, the page folds the rail itself and sets the same cookie.
+  app.post('/rail', async (c) => {
+    const form = await c.req.parseBody();
+    const back = typeof form['back'] === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(form['back']) ? form['back'] : '/';
+    if (getCookie(c, RAIL_COOKIE) === 'collapsed') deleteCookie(c, RAIL_COOKIE, { path: '/' });
+    else setCookie(c, RAIL_COOKIE, 'collapsed', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    return c.redirect(back, 303);
   });
   app.post('/theme', async (c) => {
     const form = await c.req.parseBody();
@@ -169,6 +184,12 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/demo.css', (c) => c.body(new Uint8Array(DEMO_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/kit/stageshow.css', (c) => c.body(new Uint8Array(DEMO_KIT_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/health', (c) => c.json({ ok: true }));
+  // The brand images the emails and home screens use (src/web/static/brand), cached for a day.
+  app.get('/brand/:file{[a-z0-9-]+\.png}', (c) => {
+    const image = BRAND_IMAGES.get(c.req.param('file'));
+    if (!image) return c.notFound();
+    return c.body(new Uint8Array(image), 200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+  });
   app.get('/fonts/:file', (c) => {
     const font = FONTS.get(c.req.param('file'));
     if (!font) return c.notFound();
@@ -241,12 +262,17 @@ export function createApp(deps: AppDeps): Hono {
     const userId = session.user.id;
     const now = deps.now();
     const rows = listTimeline(deps.db, userId);
+    const watched = linkHistory(deps.db, userId, windowStart(now));
     return c.html(
       <InsightsPage
         report={coverageReport(rows)}
         queue={queueInsights(rows, now)}
         stats={holdStats(deps.db, userId, windowStart(now))}
-        health={linkHealth(linkHistory(deps.db, userId, windowStart(now)))}
+        health={linkHealth(watched)}
+        healthDays={healthDays(watched, now)}
+        checks={watched.reduce((n, l) => n + l.checks.length, 0)}
+        schedule={scheduleFill(channelSchedules(deps.db, userId), now)}
+        loading={rows.length === 0 && isSyncing(userId)}
         now={now}
       />,
     );
@@ -322,6 +348,21 @@ export function createApp(deps: AppDeps): Hono {
       if (outcome!.kind === 'failed') return outcome!.message === NOT_HELD ? 'not_held' : 'failed';
       if (outcome!.kind === 'restored') return outcome!.slot ? 'restored_slot' : 'restored';
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
+    }, (userId) => getHold(deps.db, userId, Number(c.req.param('id')))?.postId),
+  );
+
+  // Quick Swap (ADR-0009): the user gives a held post a new link; Lastcall checks it, then swaps it in and restores.
+  app.post('/holds/:id{[0-9]+}/swap', (c) =>
+    act(c, async (userId) => {
+      // Each try can cost a Buffer read and fetches a page the user chose: one every 30 seconds per user
+      if (deps.now().getTime() - (swappedAt.get(userId) ?? 0) < SWAP_EVERY_MS) return 'swap_wait';
+      swappedAt.set(userId, deps.now().getTime());
+      const form = await c.req.parseBody();
+      const field = (name: string) => (typeof form[name] === 'string' ? (form[name] as string) : '');
+      const outcome = await swapLink({ ...holdDeps, fetchPage: deps.fetchPage }, userId, Number(c.req.param('id')), field('oldUrl'), field('newUrl'));
+      if (outcome.kind === 'swapped') return outcome.slot ? 'swapped_slot' : 'swapped';
+      if (outcome.kind === 'refused') return SWAP_REFUSED[outcome.why];
+      return outcome.kind === 'released' ? 'released' : 'failed';
     }, (userId) => getHold(deps.db, userId, Number(c.req.param('id')))?.postId),
   );
 
@@ -653,6 +694,20 @@ const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'],
 };
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
+/** Quick Swap runs at most this often per user (in memory, like Check links now). */
+const SWAP_EVERY_MS = 30_000;
+const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {
+  not_held: 'not_held',
+  bad_url: 'swap_bad_url',
+  same_url: 'swap_bad_url',
+  not_a_link: 'swap_not_a_link',
+  other_stale: 'swap_other_stale',
+  in_card: 'swap_in_card',
+  not_fresh: 'swap_not_fresh',
+  cant_check: 'swap_cant_check',
+  not_in_text: 'swap_not_in_text',
+  no_slot: 'cant_restore',
+};
 
 type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
 

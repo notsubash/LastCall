@@ -164,6 +164,36 @@
   .lc-chip .lc-i { width: 13px; height: 13px; }
   .lc-chip[data-tone="stale"] { color: var(--stale); background: var(--stale-bg); }
   .lc-chip[data-tone="held"] { color: var(--held); background: var(--held-bg); }
+  .lc-chip[data-tone="quiet"] { color: var(--fg-2); background: var(--subtle); }
+
+  /* The other posts on the board: one line of words, the link with its platform's mark, the chip and what was read.
+     The job's row lifts out like the tee's when the user's rule holds it, with no click. */
+  .lc-other { padding-block: 8px; row-gap: 0; }
+  .lc-other .lc-copy { gap: 3px; }
+  .lc-other .lc-hhmm { font-size: 17px; }
+  .lc-on { display: inline-flex; margin-left: 2px; padding-left: 6px; border-left: 1px solid var(--line-2); }
+  .lc-line { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lc-host { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); }
+  .lc-other .lc-byline { max-width: 100%; white-space: nowrap; gap: 5px; }
+  .lc-source-glyph { width: 14px; height: 14px; color: var(--fg-2); }
+  .lc-reads { padding-top: 5px; font-size: 10.5px; line-height: 1.3; color: var(--fg-3); white-space: nowrap; }
+  .lc-reads .ss-swap { display: block; }
+  .lc-other[data-tone="stale"]::before { background: var(--stale-dot); }
+  .lc-other[data-tone="held"]::before { background: var(--held); }
+  .lc-other[data-tone="stale"] .lc-until { color: var(--stale); font-weight: 600; }
+  .lc-slot[data-held] .lc-other { translate: 8px -6px; background: var(--surface); border-bottom-color: transparent; box-shadow: 0 0 0 1px color-mix(in srgb, var(--held) 35%, var(--line)), var(--e-pop, var(--float)); }
+  .lc-other { z-index: 1; border-radius: 12px; transition: translate 640ms cubic-bezier(0.34, 1.4, 0.5, 1), box-shadow 400ms ease, background-color 300ms ease; }
+  .lc-slot[data-held] .lc-other .lc-hhmm { color: var(--fg-3); text-decoration-color: var(--held); }
+  .lc-slot[data-held] .lc-other .lc-until { opacity: 0; }
+
+  /* The phone's one line for the other posts: each platform's mark and its status icon. */
+  .lc-also { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 11px; color: var(--fg-3); }
+  .lc-also-name { margin-right: auto; font-weight: 600; }
+  .lc-mini { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 999px; background: var(--fresh-bg); color: var(--fresh); transition: background-color 200ms ease, color 200ms ease; }
+  .lc-mini[data-tone="quiet"] { background: var(--subtle); color: var(--fg-2); }
+  .lc-mini[data-tone="stale"] { background: var(--stale-bg); color: var(--stale); }
+  .lc-mini[data-tone="held"] { background: var(--held-bg); color: var(--held); }
+  .lc-mini .lc-service-logo, .lc-mini .lc-i { width: 12px; height: 12px; }
   .lc-chip-in { display: inline-flex; align-items: center; gap: 5px; }
   .lc-flap { overflow: visible; }
   .lc-flap > .ss-swap__out { animation-name: lc-flap-out; animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.5); transform-origin: 50% 0; }
@@ -195,15 +225,17 @@
   .lc-lists { display: flex; flex-direction: column; gap: 8px; flex: 1; padding: 8px; }
   .lc-list { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: 8px; background: var(--subtle); }
   .lc-list-name { font-size: 11px; font-weight: 600; line-height: 1.3; color: var(--fg-2); }
-  .lc-card-slot { display: grid; min-height: 30px; }
+  .lc-card-slot { display: grid; min-height: 30px; transition: min-height 300ms ease; }
+  /* A held post's place in the queue shrinks to a thin dashed gap, so both lists fit */
+  .lc-card-slot:has(.lc-card-gap) { min-height: 12px; }
   .lc-card { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 6px 0 8px; border-radius: 6px; background: var(--bg); box-shadow: 0 0 0 1px var(--line-2); font-size: 11.5px; line-height: 1.3; white-space: nowrap; }
   .lc-card-time { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--fg); }
   .lc-card-words { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg); }
   .lc-card-gap { border: 1.5px dashed var(--edge); border-radius: 6px; animation: lc-fade-in 300ms ease 200ms both; }
   .lc-card-post { will-change: transform; }
-  .lc-buffer[data-held] .lc-card-post { box-shadow: 0 0 0 1px color-mix(in srgb, var(--held) 45%, var(--line)); }
-  .lc-buffer[data-held] .lc-card-post[data-moved] { animation: lc-to-drafts 760ms cubic-bezier(0.45, 0, 0.1, 1) both; }
-  .lc-buffer:not([data-held]) .lc-card-post[data-moved] { animation: lc-to-queue 760ms cubic-bezier(0.45, 0, 0.1, 1) both; }
+  .lc-card-post[data-held] { box-shadow: 0 0 0 1px color-mix(in srgb, var(--held) 45%, var(--line)); }
+  .lc-card-post[data-held][data-moved] { animation: lc-to-drafts 760ms cubic-bezier(0.45, 0, 0.1, 1) both; }
+  .lc-card-post:not([data-held])[data-moved] { animation: lc-to-queue 760ms cubic-bezier(0.45, 0, 0.1, 1) both; }
   .lc-tag { flex: none; margin-left: auto; padding: 0 7px; border-radius: 999px; background: var(--held-bg); color: var(--held); font-size: 10.5px; font-weight: 650; line-height: 18px; animation: lc-fade-in 300ms ease 600ms both; }
 
   .lc-rest { position: absolute; width: 1px; height: 1px; }
@@ -249,8 +281,8 @@
 @keyframes lc-flap-in { 0%, 45% { transform: rotateX(-90deg); opacity: 0; } 46% { opacity: 1; } 100% { transform: none; opacity: 1; } }
 @keyframes lc-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent); } }
 @keyframes lc-march { to { stroke-dashoffset: -12; } }
-@keyframes lc-to-drafts { from { translate: 0 -74px; } 50% { scale: 1.03; rotate: 1deg; } }
-@keyframes lc-to-queue { from { translate: 0 74px; } 50% { scale: 1.03; rotate: -1deg; } }
+@keyframes lc-to-drafts { from { translate: 0 -96px; } 50% { scale: 1.03; rotate: 1deg; } }
+@keyframes lc-to-queue { from { translate: 0 96px; } 50% { scale: 1.03; rotate: -1deg; } }
 @keyframes lc-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .lc-demo .lc-target[data-next] .ss-button { animation: none; box-shadow: 0 0 0 3px var(--accent); }

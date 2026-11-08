@@ -1,11 +1,13 @@
 import { FEED_CHECKERS, route } from '../core/url/links';
 import type { WatchedLink } from '../db/activity';
 import type { LinkEvidence } from '../db/checks';
+import { scheduleDates } from '../core/schedule/slots';
 import type { HoldStats } from '../db/insights';
-import type { TimelineRow } from '../db/queue';
-import { Brand } from './brands';
+import type { ChannelSchedule, TimelineRow } from '../db/queue';
+import { Brand, SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
 import { curly, Layout } from './pages';
+import { badgeFor, BADGE_CHIP, type Badge } from './timeline';
 
 // Insights: the next 30 days of the queue, the last 30 days of Lastcall's work, and the coverage report (FR-H4, W5.6):
 // what Lastcall can read, and which hosts it can't.
@@ -27,6 +29,20 @@ export type Coverage = {
   posts: number;
   coveredPosts: number;
   hosts: HostCoverage[];
+  /** What reads the links, read ones first, then most links: a platform's own feed, schema.org data, the page's status, or nothing. */
+  sources: Source[];
+};
+
+/** One way links are read, as "Read by" lists it: a platform (`brand` is its Simple Icons slug) or a kind of check. */
+export type Source = { label: string; links: number; brand?: string; icon: IconName; read: boolean };
+
+const PLATFORMS: Partial<Record<string, [string, string | undefined, IconName]>> = {
+  'shopify-feed': ['Shopify', 'shopify', 'shopping-bag'],
+  woocommerce: ['WooCommerce', 'woocommerce', 'shopping-bag'],
+  greenhouse: ['Greenhouse', 'greenhouse', 'briefcase'],
+  lever: ['Lever', undefined, 'briefcase'],
+  ashby: ['Ashby', undefined, 'briefcase'],
+  'youtube-oembed': ['YouTube', 'youtube', 'play'],
 };
 
 /** How one link is read: a tier that decided, or why none did. */
@@ -54,6 +70,18 @@ function readOf(link: LinkEvidence): Read {
 export const readsLabel = (link: LinkEvidence): string => READS_LABEL[readOf(link)];
 
 const blocked = (r: Read) => r === 'walled' || r === 'cant_check';
+/** Who reads one link: its platform's feed by name, else the kind of check that decided, else why none did. */
+function sourceOf(link: LinkEvidence): Omit<Source, 'links'> {
+  const read = readOf(link);
+  if (blocked(read)) return { label: "Can't check", icon: 'question', read: false };
+  if (read === 'pending') return { label: 'Not checked yet', icon: 'clock', read: false };
+  const platform = PLATFORMS[route(link.resolvedUrl ?? link.displayUrl)];
+  if (platform && read === 1) return { label: platform[0], ...(platform[1] && { brand: platform[1] }), icon: platform[2], read: true };
+  if (read === 2) return { label: 'Structured data on the page', icon: 'file-text', read: true };
+  if (read === 3) return { label: 'Page status only', icon: 'monitor', read: false };
+  return { label: 'Platform feed', icon: 'broadcast', read: true };
+}
+
 const these = (n: number) => (n === 1 ? 'this link' : `these ${n} links`);
 
 function explain(host: string, links: LinkEvidence[], reads: Read[]): string {
@@ -104,6 +132,13 @@ export function coverageReport(rows: TimelineRow[]): Coverage {
   hosts.sort((a, b) => b.cantCheckShare - a.cantCheckShare || b.links - a.links || a.host.localeCompare(b.host));
   const reads = [...links.values()].map(readOf);
   const count = (r: Read) => reads.filter((x) => x === r).length;
+  const sources = new Map<string, Source>();
+  for (const link of links.values()) {
+    const source = sourceOf(link);
+    const seen = sources.get(source.label) ?? { ...source, links: 0 };
+    seen.links++;
+    sources.set(source.label, seen);
+  }
   const [feed, structured] = [count(1), count(2)];
   return {
     total: links.size,
@@ -116,6 +151,7 @@ export function coverageReport(rows: TimelineRow[]): Coverage {
     posts,
     coveredPosts,
     hosts,
+    sources: [...sources.values()].sort((a, b) => Number(b.read) - Number(a.read) || b.links - a.links || a.label.localeCompare(b.label)),
   };
 }
 
@@ -141,64 +177,114 @@ export function ReadsChip({ reads }: { reads: string }) {
 
 const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 30;
-const TOP = 5;
+const SCHEDULE_DAYS = 7;
+/** A day shows this many posts as squares; the rest are counted. */
+const DAY_SQUARES = 8;
+/** Posts this close that Lastcall can't vouch for are listed by name. */
+const SOON_MS = 3 * DAY_MS;
+
+/** A post as one square of the queue chart. */
+export type PostSquare = { postId: string; badge: Badge; time: string; excerpt: string };
 
 export type QueueInsights = {
   posts: number;
   links: number;
   noLink: number;
-  channels: { name: string; service: string; posts: number; links: number }[];
-  destinations: { host: string; posts: number }[];
-  /** Posts per day, today first, for 30 days. */
-  cadence: number[];
+  /** Posts per status. */
+  badges: Partial<Record<Badge, number>>;
+  /** The next 30 days, today first: each day's date (YYYY-MM-DD, in the queue's zone) and its posts, earliest first. */
+  days: { date: string; posts: PostSquare[] }[];
+  /** Posts in the next 3 days whose links Lastcall can't vouch for yet: Can't check, Checking or Not checked yet. */
+  soon: (PostSquare & { dueAt: string; channelName: string; service: string; host?: string })[];
 };
 
-/** The next 30 days of the queue: per channel, per destination, per day. Ignored links don't count. */
+const UNVOUCHED: Badge[] = ["Can't check", 'Checking', 'Not checked yet'];
+
+function inZone(tz: string, options: Intl.DateTimeFormatOptions, locale: string): Intl.DateTimeFormat {
+  try {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: tz });
+  } catch {
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' });
+  }
+}
+const dayKey = (at: Date, tz: string) => inZone(tz, { year: 'numeric', month: '2-digit', day: '2-digit' }, 'en-CA').format(at);
+const hhmm = (at: Date, tz: string) => inZone(tz, { hour: '2-digit', minute: '2-digit' }, 'en-GB').format(at);
+
+/** The next 30 days of the queue, post by post, with each post's status. Ignored links don't count. */
 export function queueInsights(rows: TimelineRow[], now: Date): QueueInsights {
   const zone = rows[0]?.timezone ?? 'UTC';
-  const key = (at: Date, tz: string) => {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
-    } catch {
-      return at.toISOString().slice(0, 10);
-    }
-  };
-  const days = new Map(Array.from({ length: WINDOW_DAYS }, (_, i) => [key(new Date(now.getTime() + i * DAY_MS), zone), i]));
-  const cadence = Array<number>(WINDOW_DAYS).fill(0);
-  const channels = new Map<string, QueueInsights['channels'][number]>();
-  const destinations = new Map<string, Set<string>>();
+  const days = Array.from({ length: WINDOW_DAYS }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), posts: [] as PostSquare[] }));
+  const index = new Map(days.map((d, i) => [d.date, i]));
+  const badges: QueueInsights['badges'] = {};
+  const soon: QueueInsights['soon'] = [];
   let posts = 0;
   let links = 0;
   let noLink = 0;
   for (const row of rows) {
     const at = new Date(row.dueAt);
-    const day = at < now ? 0 : days.get(key(at, row.timezone));
+    const day = at < now ? 0 : index.get(dayKey(at, zone));
     if (day === undefined) continue;
-    const counted = (row.links ?? []).filter((l) => !l.ignored);
+    const badge = badgeFor(row);
+    const square = { postId: row.postId, badge, time: hhmm(at, row.timezone), excerpt: row.excerpt };
     posts++;
-    links += counted.length;
-    cadence[day]!++;
+    links += (row.links ?? []).filter((l) => !l.ignored).length;
     if (row.hosts.length === 0) noLink++;
-    const channel = channels.get(row.channelName) ?? { name: row.channelName, service: row.service, posts: 0, links: 0 };
-    channel.posts++;
-    channel.links += counted.length;
-    channels.set(row.channelName, channel);
-    for (const link of counted) {
-      const host = hostOf(link).replace(/^www\./, '');
-      destinations.set(host, (destinations.get(host) ?? new Set()).add(row.postId));
+    badges[badge] = (badges[badge] ?? 0) + 1;
+    days[day]!.posts.push(square);
+    if (UNVOUCHED.includes(badge) && at.getTime() - now.getTime() < SOON_MS) {
+      soon.push({ ...square, dueAt: row.dueAt, channelName: row.channelName, service: row.service, ...(row.hosts[0] && { host: row.hosts[0].replace(/^www\./, '') }) });
     }
   }
-  return {
-    posts,
-    links,
-    noLink,
-    channels: [...channels.values()].sort((a, b) => b.posts - a.posts || a.name.localeCompare(b.name)),
-    destinations: [...destinations]
-      .map(([host, ids]) => ({ host, posts: ids.size }))
-      .sort((a, b) => b.posts - a.posts || a.host.localeCompare(b.host))
-      .slice(0, TOP),
-    cadence,
-  };
+  return { posts, links, noLink, badges, days, soon };
+}
+
+/** One channel's next 7 days against its Buffer posting schedule: which slots have a post, and posts at other times. */
+export type ScheduleFill = {
+  name: string;
+  service: string;
+  disconnected: boolean;
+  /** Queued posts on this channel, all dates. */
+  queued: number;
+  hasSchedule: boolean;
+  days: { date: string; paused: boolean; slots: { time: string; taken: boolean }[]; offSlot: number }[];
+  /** Slots on days that aren't paused. */
+  taken: number;
+  open: number;
+};
+
+/** Each channel's next 7 days: a slot is taken when a queued post is due in its minute. */
+export function scheduleFill(channels: ChannelSchedule[], now: Date): ScheduleFill[] {
+  const minute = (t: Date) => Math.floor(t.getTime() / 60_000);
+  return channels.map((c) => {
+    const due = c.dueAts.filter((t) => t >= now);
+    const days = scheduleDates(c.schedule, c.timeZone, now, SCHEDULE_DAYS).map((d) => {
+      const onSlot = new Set(d.slots.map(minute));
+      return {
+        date: d.date,
+        paused: d.paused,
+        slots: d.slots.map((at) => ({ time: hhmm(at, c.timeZone), taken: due.some((t) => minute(t) === minute(at)) })),
+        offSlot: due.filter((t) => dayKey(t, c.timeZone) === d.date && !onSlot.has(minute(t))).length,
+      };
+    });
+    const live = days.filter((d) => !d.paused).flatMap((d) => d.slots);
+    return {
+      name: c.name,
+      service: c.service,
+      disconnected: c.disconnected,
+      queued: c.dueAts.length,
+      hasSchedule: c.schedule.some((d) => d.times.length > 0),
+      days,
+      taken: live.filter((s) => s.taken).length,
+      open: live.filter((s) => !s.taken).length,
+    };
+  });
+}
+
+/** Each watched link's checked days in the window (UTC), mapped to that day's last verdict. */
+function lastVerdictPerDay(link: WatchedLink): Map<string, string> {
+  const last = new Map<string, string>();
+  for (const check of link.checks) last.set(check.decidedAt.toISOString().slice(0, 10), check.verdict);
+  return last;
 }
 
 /** Link health over the window: each watched link's checked days, judged by that day's last verdict (UTC). */
@@ -206,12 +292,35 @@ export function linkHealth(links: WatchedLink[]): { fresh: number; days: number 
   let fresh = 0;
   let days = 0;
   for (const link of links) {
-    const last = new Map<string, string>();
-    for (const check of link.checks) last.set(check.decidedAt.toISOString().slice(0, 10), check.verdict);
+    const last = lastVerdictPerDay(link);
     days += last.size;
     fresh += [...last.values()].filter((v) => v === 'fresh').length;
   }
   return { fresh, days };
+}
+
+/** One day of link health: how many watched links ended it Fresh, Stale or Can't check (UTC). */
+export type HealthDay = { date: string; fresh: number; stale: number; cantCheck: number };
+
+/** The last 30 days, oldest first, ending today. */
+export function healthDays(links: WatchedLink[], now: Date): HealthDay[] {
+  const days: HealthDay[] = Array.from({ length: WINDOW_DAYS }, (_, i) => ({
+    date: new Date(now.getTime() - (WINDOW_DAYS - 1 - i) * DAY_MS).toISOString().slice(0, 10),
+    fresh: 0,
+    stale: 0,
+    cantCheck: 0,
+  }));
+  const index = new Map(days.map((d, i) => [d.date, i]));
+  for (const link of links) {
+    for (const [date, verdict] of lastVerdictPerDay(link)) {
+      const day = days[index.get(date) ?? -1];
+      if (!day) continue;
+      if (verdict === 'fresh') day.fresh++;
+      else if (verdict === 'stale') day.stale++;
+      else if (verdict === 'cant_check') day.cantCheck++;
+    }
+  }
+  return days;
 }
 
 /** "4 h", "2 d", "35 min": a duration at a glance. */
@@ -245,6 +354,260 @@ function InsightsArt() {
   );
 }
 
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const noon = (date: string) => new Date(`${date}T12:00:00Z`);
+const SHORT = inZone('UTC', { day: 'numeric', month: 'short' }, 'en-GB');
+const WEEKDAY = inZone('UTC', { weekday: 'short' }, 'en-GB');
+const NARROW = inZone('UTC', { weekday: 'narrow' }, 'en-GB');
+/** The order the queue chart keys its statuses: the ones that need you first. */
+const KEY_ORDER: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
+const evidenceHref = (postId: string) => `/?evidence=${encodeURIComponent(postId)}#live-post-${postId}`;
+
+/** Next 30 days, post by post: a column per day, a square per post in its status colour, today first. */
+function QueueChart({ queue }: { queue: QueueInsights }) {
+  const decided = (queue.badges.Fresh ?? 0) + (queue.badges.Stale ?? 0) + (queue.badges.Held ?? 0);
+  const withLink = queue.posts - queue.noLink;
+  return (
+    <div class="card ins-queue">
+      <p class="ins-big">
+        <span class="ins-n">
+          {decided}
+          <span class="ins-of">/{withLink}</span>
+        </span>
+        <span class="ins-line">
+          {plural(withLink, 'post')} with links, {decided} checked and decided. {plural(queue.posts, 'post')} in all.
+        </span>
+      </p>
+      <ol class="qc" aria-label="Posts per day, next 30 days" style={`--rows: ${Math.min(DAY_SQUARES, Math.max(1, ...queue.days.map((d) => d.posts.length)))}`}>
+        {queue.days.map((d, i) => {
+          const date = noon(d.date);
+          const weekend = [0, 6].includes(date.getUTCDay());
+          const shown = d.posts.slice(0, DAY_SQUARES);
+          const more = d.posts.length - shown.length;
+          const counts = KEY_ORDER.map((b) => [b, d.posts.filter((p) => p.badge === b).length] as const).filter(([, n]) => n > 0);
+          const name = `${i === 0 ? 'Today' : `${WEEKDAY.format(date)} ${SHORT.format(date)}`}: ${d.posts.length === 0 ? 'no posts' : counts.map(([b, n]) => `${n} ${curly(b)}`).join(', ')}`;
+          return (
+            <li class={`qc-day${i === 0 ? ' is-today' : ''}${weekend ? ' is-weekend' : ''}`} style={`--i: ${i}`}>
+              <span class="sr">{name}</span>
+              <span class="qc-stack" aria-hidden="true">
+                {more > 0 && <span class="qc-more">+{more}</span>}
+                {shown.map((p) => (
+                  <a class={`qc-sq ${BADGE_CHIP[p.badge][0]}`} href={evidenceHref(p.postId)} data-tip={`${WEEKDAY.format(date)} ${SHORT.format(date)}, ${p.time} · ${curly(p.badge)}`} data-tip-sub={p.excerpt} tabindex={-1} />
+                ))}
+              </span>
+              <span class="qc-date" aria-hidden="true">
+                <span class="qc-wd">{NARROW.format(date)}</span>
+                <span class="qc-dn">{date.getUTCDate()}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <ul class="ins-key">
+        {KEY_ORDER.filter((b) => (queue.badges[b] ?? 0) > 0).map((b) => (
+          <li>
+            <i class={`qc-sq ${BADGE_CHIP[b][0]}`} aria-hidden="true" />
+            <b>{queue.badges[b]}</b> {curly(b)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** Posts in the next 3 days that Lastcall can't vouch for: worth a look by hand. */
+function Soon({ soon }: { soon: QueueInsights['soon'] }) {
+  if (soon.length === 0) return null;
+  return (
+    <div class="card ins-soon">
+      <h3>
+        <Icon name="eye-slash" />
+        Check these yourself
+      </h3>
+      <p class="ins-why">{plural(soon.length, 'post')} in the next 3 days link to pages Lastcall hasn’t read yet, or can’t.</p>
+      <ul>
+        {soon.slice(0, 5).map((p) => {
+          const [chip, icon] = BADGE_CHIP[p.badge];
+          return (
+            <li>
+              <a href={evidenceHref(p.postId)}>
+                <time datetime={p.dueAt}>
+                  {WEEKDAY.format(new Date(p.dueAt))} {p.time}
+                </time>
+                <span class="soon-words">{p.excerpt}</span>
+                <span class="soon-meta">
+                  <Brand service={p.service} />
+                  <span>{p.host ?? p.channelName}</span>
+                </span>
+                <span class={`chip ${chip}`}>
+                  <Icon name={icon} />
+                  {curly(p.badge)}
+                </span>
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+      {soon.length > 5 && <p class="ins-note">And {soon.length - 5} more on the Timeline.</p>}
+    </div>
+  );
+}
+
+/** Each channel's next 7 days against its Buffer posting schedule: a dot per slot, filled when a post takes it. */
+function ScheduleChart({ fill }: { fill: ScheduleFill[] }) {
+  const scheduled = fill.filter((c) => c.hasSchedule);
+  const taken = scheduled.reduce((n, c) => n + c.taken, 0);
+  const open = scheduled.reduce((n, c) => n + c.open, 0);
+  const days = scheduled[0]?.days ?? [];
+  const off = fill.filter((c) => c.disconnected && c.queued > 0);
+  return (
+    <div class="card ins-sched">
+      {off.map((c) => (
+        <p class="ins-alert">
+          <Icon name="link-break" />
+          <span>
+            <strong>{c.name}</strong> is disconnected in Buffer, so its {plural(c.queued, 'queued post')} won’t publish. Reconnect it in Buffer.
+          </span>
+        </p>
+      ))}
+      {scheduled.length === 0 ? (
+        <p class="quiet">None of your channels has a posting schedule in Buffer.</p>
+      ) : (
+        <>
+          <p class="ins-big">
+            <span class="ins-n">
+              {taken}
+              <span class="ins-of">/{taken + open}</span>
+            </span>
+            <span class="ins-line">
+              slots taken. {open === 0 ? 'No open slots.' : `${plural(open, 'open slot')}: a restored post that missed its time goes into the first one.`}
+            </span>
+          </p>
+          <div class="sc-scroll">
+            <div class="sc" style={`--days: ${days.length}`}>
+              <span class="sc-corner" aria-hidden="true" />
+              {days.map((d) => (
+                <span class="sc-head" aria-hidden="true">
+                  {WEEKDAY.format(noon(d.date))} <b>{noon(d.date).getUTCDate()}</b>
+                </span>
+              ))}
+              {scheduled.map((c) => (
+                <>
+                  <span class="sc-name">
+                    <Brand service={c.service} />
+                    <span>{c.name}</span>
+                  </span>
+                  {c.days.map((d) => (
+                    <span class={`sc-day${d.paused ? ' is-paused' : ''}`}>
+                      <span class="sr">
+                        {`${c.name}, ${WEEKDAY.format(noon(d.date))} ${SHORT.format(noon(d.date))}: ${d.paused ? 'paused' : `${d.slots.filter((s) => s.taken).length} of ${plural(d.slots.length, 'slot')} taken`}${d.offSlot > 0 ? `, ${d.offSlot} at other times` : ''}`}
+                      </span>
+                      {d.slots.map((s) => (
+                        <i
+                          class={`sc-dot${s.taken ? ' is-taken' : ''}`}
+                          data-tip={`${WEEKDAY.format(noon(d.date))} ${SHORT.format(noon(d.date))}, ${s.time}`}
+                          data-tip-sub={d.paused ? 'Paused in Buffer' : s.taken ? 'A post is scheduled here' : 'Open. A restored post can go here'}
+                          aria-hidden="true"
+                        />
+                      ))}
+                      {d.offSlot > 0 && (
+                        <em class="sc-plus" aria-hidden="true" data-tip={plural(d.offSlot, 'post')} data-tip-sub="At a custom time, outside the schedule">
+                          +{d.offSlot}
+                        </em>
+                      )}
+                    </span>
+                  ))}
+                </>
+              ))}
+            </div>
+          </div>
+          <ul class="ins-key">
+            <li>
+              <i class="sc-dot is-taken" aria-hidden="true" /> Taken
+            </li>
+            <li>
+              <i class="sc-dot" aria-hidden="true" /> Open
+            </li>
+            <li>
+              <i class="sc-dot is-off" aria-hidden="true" /> Paused day
+            </li>
+            <li>
+              <em class="sc-plus" aria-hidden="true">
+                +1
+              </em>
+              At a custom time
+            </li>
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** The last 30 days as a route line: every check, the Stale ones caught, the posts held, the ones put back. */
+function Route({ stats, checks }: { stats: HoldStats; checks: number }) {
+  const stops: [string, number, string][] = [
+    ['Checks', checks, 'fg'],
+    ['Stale caught', stats.staleCaught, 'stale'],
+    ['Held', stats.held, 'held'],
+    ['Restored', stats.restored, 'fresh'],
+  ];
+  return (
+    <ol class="route">
+      {stops.map(([label, n, tone], i) => (
+        <li class={`route-stop rt-${tone}`} style={`--i: ${i}`}>
+          <span class="route-dot" aria-hidden="true" />
+          <span class="ins-n">{n}</span>
+          <span class="route-label">{label}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Link health day by day: a column per day, as tall as the links checked, split by how each ended the day. */
+function HealthChart({ days }: { days: HealthDay[] }) {
+  const most = Math.max(1, ...days.map((d) => d.fresh + d.stale + d.cantCheck));
+  return (
+    <>
+      <ol class="hc" aria-label="Watched links per day, last 30 days">
+        {days.map((d, i) => {
+          const total = d.fresh + d.stale + d.cantCheck;
+          const said = `${SHORT.format(noon(d.date))}: ${total === 0 ? 'no checks' : `${d.fresh} Fresh, ${d.stale} Stale, ${d.cantCheck} Can’t check`}`;
+          return (
+            <li
+              style={`--h: ${(total / most) * 100}%; --i: ${i}`}
+              class={total === 0 ? 'is-zero' : undefined}
+              data-tip={i === days.length - 1 ? 'Today' : SHORT.format(noon(d.date))}
+              data-tip-sub={total === 0 ? 'No checks' : `${d.fresh} Fresh · ${d.stale} Stale · ${d.cantCheck} Can’t check`}
+            >
+              <span class="sr">{said}</span>
+              {d.fresh > 0 && <i class="hc-fresh" style={`flex: ${d.fresh}`} />}
+              {d.stale > 0 && <i class="hc-stale" style={`flex: ${d.stale}`} />}
+              {d.cantCheck > 0 && <i class="seg-query" style={`flex: ${d.cantCheck}`} />}
+            </li>
+          );
+        })}
+      </ol>
+      <p class="ins-axis" aria-hidden="true">
+        <span>{SHORT.format(noon(days[0]!.date))}</span>
+        <span>Today</span>
+      </p>
+      <ul class="ins-key">
+        <li>
+          <i class="hc-fresh" aria-hidden="true" /> Fresh
+        </li>
+        <li>
+          <i class="hc-stale" aria-hidden="true" /> Stale
+        </li>
+        <li>
+          <i class="seg-query" aria-hidden="true" /> Can’t check
+        </li>
+      </ul>
+    </>
+  );
+}
+
 /** A labelled bar: the share of `max`, never colour alone (the number is beside it). */
 const Bar = ({ n, max }: { n: number; max: number }) => (
   <span class="ins-bar" aria-hidden="true">
@@ -252,10 +615,37 @@ const Bar = ({ n, max }: { n: number; max: number }) => (
   </span>
 );
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** Placeholder cards in the page's shape while the first sync runs, never a bare spinner. */
+function InsightsLoading() {
+  return (
+    <div class="ins-loading" aria-busy="true" aria-label="Loading your insights">
+      <p class="sr" role="status">
+        Reading your queue
+      </p>
+      <div class="sk sk-card sk-tall" style="--i: 0" />
+      <div class="ins-grid">
+        <div class="sk sk-card" style="--i: 1" />
+        <div class="sk sk-card" style="--i: 2" />
+      </div>
+      <div class="sk sk-card" style="--i: 3" />
+    </div>
+  );
+}
 
-export function InsightsPage(props: { report: Coverage; queue: QueueInsights; stats: HoldStats; health: { fresh: number; days: number }; now: Date }) {
-  const { report, queue, stats, health, now } = props;
+export function InsightsPage(props: {
+  report: Coverage;
+  queue: QueueInsights;
+  stats: HoldStats;
+  health: { fresh: number; days: number };
+  healthDays: HealthDay[];
+  /** Verdicts decided on the user's watched links in the last 30 days. */
+  checks: number;
+  schedule: ScheduleFill[];
+  /** The first sync is still running and nothing is cached yet. */
+  loading?: boolean;
+  now: Date;
+}) {
+  const { report, queue, stats, health } = props;
   const { total, readable } = report;
   const tiers = [
     { key: 'feed', label: 'Platform feed', n: report.feed },
@@ -265,120 +655,72 @@ export function InsightsPage(props: { report: Coverage; queue: QueueInsights; st
     { key: 'query', label: 'Can’t check', n: report.cantCheck },
   ].filter((t) => t.n > 0);
   const blocked = report.hosts.filter((h) => h.cantCheck > 0);
-  const busiest = Math.max(1, ...queue.cadence);
-  const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const healthPct = health.days === 0 ? undefined : Math.round((health.fresh / health.days) * 100);
-  const maxChannel = Math.max(0, ...queue.channels.map((c) => c.posts));
-  const maxHost = Math.max(0, ...queue.destinations.map((d) => d.posts));
+  const maxSource = Math.max(0, ...report.sources.map((s) => s.links));
+  const head = (
+    <header class="page-head">
+      <div>
+        <h1>Insights</h1>
+        <p>Your next 30 days, and what Lastcall did in the last 30.</p>
+      </div>
+    </header>
+  );
+  if (props.loading) {
+    return (
+      <Layout title="Insights · Lastcall" nav="insights" reload={3}>
+        {head}
+        <InsightsLoading />
+      </Layout>
+    );
+  }
   return (
     <Layout title="Insights · Lastcall" nav="insights">
-      <header class="page-head">
-        <div>
-          <h1>Insights</h1>
-          <p>Your next 30 days, and what Lastcall did in the last 30.</p>
-        </div>
-      </header>
-
-      <section class="ins-section" aria-labelledby="ins-last">
-        <h2 id="ins-last">Last 30 days</h2>
-        <dl class="ins-stats">
-          <div>
-            <dt>Stale caught</dt>
-            <dd class="ins-n">{stats.staleCaught}</dd>
-          </div>
-          <div>
-            <dt>Posts held</dt>
-            <dd class="ins-n">{stats.held}</dd>
-          </div>
-          <div>
-            <dt>Restored</dt>
-            <dd class="ins-n">{stats.restored}</dd>
-          </div>
-          <div>
-            <dt>Median time held</dt>
-            <dd class="ins-n">{stats.medianHeldMs === undefined ? '–' : span(stats.medianHeldMs)}</dd>
-          </div>
-          <div>
-            <dt>Link health</dt>
-            <dd class="ins-n">{healthPct === undefined ? '–' : `${healthPct}%`}</dd>
-            <dd class="ins-sub">{health.days === 0 ? 'No checks yet' : `Fresh on ${health.fresh} of ${plural(health.days, 'checked link-day')}`}</dd>
-          </div>
-        </dl>
-      </section>
+      {head}
 
       <section class="ins-section" aria-labelledby="ins-next">
-        <h2 id="ins-next">Next 30 days</h2>
+        <h2 id="ins-next">Next 30 days, post by post</h2>
         {queue.posts === 0 ? (
           <div class="card ins-empty">
             <InsightsArt />
             <p>Nothing scheduled yet.</p>
           </div>
         ) : (
-          <div class="ins-grid">
-            <div class="card ins-cadence">
-              <dl class="ins-row">
-                <div>
-                  <dt>Posts</dt>
-                  <dd class="ins-n">{queue.posts}</dd>
-                </div>
-                <div>
-                  <dt>Links</dt>
-                  <dd class="ins-n">{queue.links}</dd>
-                </div>
-                <div>
-                  <dt>No link</dt>
-                  <dd class="ins-n">{queue.noLink}</dd>
-                </div>
-              </dl>
-              <ol class="ins-days" aria-label="Posts per day">
-                {queue.cadence.map((n, i) => (
-                  <li style={`--h: ${(n / busiest) * 100}%`} class={n === 0 ? 'is-zero' : undefined} title={`${date.format(new Date(now.getTime() + i * DAY_MS))}: ${plural(n, 'post')}`}>
-                    <span class="sr">
-                      {date.format(new Date(now.getTime() + i * DAY_MS))}: {plural(n, 'post')}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-              <p class="ins-axis" aria-hidden="true">
-                <span>Today</span>
-                <span>{date.format(new Date(now.getTime() + (WINDOW_DAYS - 1) * DAY_MS))}</span>
-              </p>
-            </div>
-            <div class="card ins-list">
-              <h3>Channels</h3>
-              <ul>
-                {queue.channels.map((c) => (
-                  <li>
-                    <span class="ins-name">
-                      <Brand service={c.service} />
-                      <span>{c.name}</span>
-                    </span>
-                    <Bar n={c.posts} max={maxChannel} />
-                    <span class="ins-count">
-                      {plural(c.posts, 'post')} · {plural(c.links, 'link')}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div class="card ins-list">
-              <h3>Top destinations</h3>
-              {queue.destinations.length === 0 ? (
-                <p class="quiet">No links yet.</p>
-              ) : (
-                <ul>
-                  {queue.destinations.map((d) => (
-                    <li>
-                      <span class="ins-name">{d.host}</span>
-                      <Bar n={d.posts} max={maxHost} />
-                      <span class="ins-count">{plural(d.posts, 'post')}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </div>
+          <>
+            <QueueChart queue={queue} />
+            <Soon soon={queue.soon} />
+          </>
         )}
+      </section>
+
+      <section class="ins-section" aria-labelledby="ins-sched">
+        <h2 id="ins-sched">Your posting schedule, next 7 days</h2>
+        {props.schedule.length === 0 ? <p class="quiet">No channels yet.</p> : <ScheduleChart fill={props.schedule} />}
+      </section>
+
+      <section class="ins-section" aria-labelledby="ins-last">
+        <h2 id="ins-last">Last 30 days</h2>
+        <div class="ins-grid">
+          <div class="card ins-did">
+            <h3>What Lastcall did</h3>
+            <Route stats={stats} checks={props.checks} />
+            <dl class="ins-row">
+              <div>
+                <dt>Median time held</dt>
+                <dd class="ins-n">{stats.medianHeldMs === undefined ? '–' : span(stats.medianHeldMs)}</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="card ins-health">
+            <h3>Link health</h3>
+            <dl class="ins-row">
+              <div>
+                <dt>{health.days === 0 ? 'No checks yet' : `Fresh on ${health.fresh} of ${plural(health.days, 'checked link-day')}`}</dt>
+                <dd class="ins-n">{healthPct === undefined ? '–' : `${healthPct}%`}</dd>
+              </div>
+            </dl>
+            <HealthChart days={props.healthDays} />
+          </div>
+        </div>
       </section>
 
       <section class="ins-section" aria-labelledby="ins-read">
@@ -386,44 +728,61 @@ export function InsightsPage(props: { report: Coverage; queue: QueueInsights; st
         {total === 0 ? (
           <p class="quiet">No links in your queue yet.</p>
         ) : (
-          <div class="card ins-read">
-            <p class="ins-big">
-              <span class="ins-n">
-                {readable}
-                <span class="ins-of">/{total}</span>
-              </span>
-              <span class="ins-line">
-                Lastcall can read {readable} of {total} {total === 1 ? 'link' : 'links'}.
-              </span>
-            </p>
-            <div class="cover-bar" aria-hidden="true">
-              {tiers.map((t) => (
-                <i class={`seg-${t.key}`} style={`flex: ${t.n}`} />
-              ))}
-            </div>
-            <ul class="ins-key">
-              {tiers.map((t) => (
-                <li>
-                  <i class={`seg-${t.key}`} aria-hidden="true" />
-                  <b>{t.n}</b> {t.label}
-                </li>
-              ))}
-            </ul>
-            <h3>Can’t check</h3>
-            {blocked.length === 0 ? (
-              <p class="quiet">None. Every host answers.</p>
-            ) : (
-              <ul class="ins-blocked">
-                {blocked.map((h) => (
+          <div class="ins-grid">
+            <div class="card ins-read">
+              <p class="ins-big">
+                <span class="ins-n">
+                  {readable}
+                  <span class="ins-of">/{total}</span>
+                </span>
+                <span class="ins-line">
+                  Lastcall can read {readable} of {total} {total === 1 ? 'link' : 'links'}.
+                </span>
+              </p>
+              <div class="cover-bar" aria-hidden="true">
+                {tiers.map((t) => (
+                  <i class={`seg-${t.key}`} style={`flex: ${t.n}`} />
+                ))}
+              </div>
+              <ul class="ins-key">
+                {tiers.map((t) => (
                   <li>
-                    <strong>{h.host}</strong>
-                    <span class="ins-count">{`${h.cantCheck} of ${h.links}`}</span>
-                    <span class="ins-why">{curly(h.explanation)}</span>
+                    <i class={`seg-${t.key}`} aria-hidden="true" />
+                    <b>{t.n}</b> {t.label}
                   </li>
                 ))}
               </ul>
-            )}
-            <p class="ins-note">Lastcall never acts on a link it can’t check.</p>
+              <h3>Can’t check</h3>
+              {blocked.length === 0 ? (
+                <p class="quiet">None. Every host answers.</p>
+              ) : (
+                <ul class="ins-blocked">
+                  {blocked.map((h) => (
+                    <li>
+                      <strong>{h.host}</strong>
+                      <span class="ins-count">{`${h.cantCheck} of ${h.links}`}</span>
+                      <span class="ins-why">{curly(h.explanation)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p class="ins-note">Lastcall never acts on a link it can’t check.</p>
+            </div>
+            <div class="card ins-list">
+              <h3>Read by</h3>
+              <ul>
+                {report.sources.map((s) => (
+                  <li class={s.read ? undefined : 'is-unread'}>
+                    <span class="ins-name">
+                      <SourceMark icon={s.icon} {...(s.brand && { brand: s.brand })} />
+                      <span>{curly(s.label)}</span>
+                    </span>
+                    <Bar n={s.links} max={maxSource} />
+                    <span class="ins-count">{plural(s.links, 'link')}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         )}
       </section>

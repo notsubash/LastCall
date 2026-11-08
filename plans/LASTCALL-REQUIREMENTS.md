@@ -162,6 +162,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
 - **FR-F5 (M)** Auto-hold rules per reason, set in settings, all off by default.
 - **FR-F6 (F)** **Freeze:** hold every post an organization has scheduled in the 30-day sync window (tag `held: frozen`) in batches of 30, edited or not (ADR-0008). **Unfreeze** restores them in order, skipping posts the user changed by hand.
 - **FR-F7 (M)** **Respect manual changes.** Before restoring, re-read the post. If it's no longer a draft, its tags no longer include the `held:` tag, or it was deleted, then do nothing, log "changed by you in Buffer", and drop it from the hold log.
+- **FR-F9 (S)** **Quick Swap** (ADR-0009, added 2026-11-08). From the evidence drawer, the user may swap a held post's Stale link for another. Lastcall checks the new link first and proceeds only on Fresh; then re-reads the post (FR-F7), replaces every copy of the old URL in the just-read text and nothing else, and restores the post as FR-F3 does, in one logged edit. A link that isn't in the words (a link card) is refused.
 - **FR-F8 (M)** Never delete a user's post, except as the explicitly chosen last-resort hold mechanism (§14), and then only after storing the full post body.
 
 ### G. Notifications
@@ -373,7 +374,7 @@ Refresh tokens are single-use, and reuse revokes the whole grant. Lastcall has s
 ### Safety invariants (never break these; each has a test)
 1. Lastcall never publishes anything. It never sets `shareNow` or `shareNext`, never restores to a time in the past, and never restores within 10 minutes of now.
 2. Lastcall never acts on Can't check.
-3. Lastcall never changes post text, assets or metadata. It only changes draft state, `dueAt` and tags. Because Buffer requires `text` on every edit, Lastcall resends exactly the text it read moments before, and never sends assets or metadata (run 5 showed images survive text-only edits). A test asserts text, assets and tags are identical after every hold and restore.
+3. Lastcall never changes post text, assets or metadata on its own. It only changes draft state, `dueAt` and tags. The one exception is a Quick Swap the user asks for (FR-F9, ADR-0009), which replaces only the copies of one URL in the just-read text. Because Buffer requires `text` on every edit, Lastcall resends exactly the text it read moments before, and never sends assets or metadata (run 5 showed images survive text-only edits). A test asserts text, assets and tags are identical after every hold and restore.
 4. Lastcall never restores a post the user changed by hand (FR-F7).
 5. Every Buffer write is logged before it's sent and reconciled after it.
 

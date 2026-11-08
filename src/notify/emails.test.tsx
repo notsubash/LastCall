@@ -101,7 +101,7 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
     expect(renderEmail('stale', { post }, APP).text).toMatchInlineSnapshot(`
       "Stale: sold out · fake.bsky.social
 
-      A link in this scheduled post is no longer true. Lastcall changed nothing in Buffer.
+      Its link is no longer true. Lastcall changed nothing in Buffer.
 
       Post: fake.bsky.social on Bluesky, scheduled Sun 1 Nov, 22:30 (America/New_York)
       Text: Last few tees left

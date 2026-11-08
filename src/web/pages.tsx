@@ -31,9 +31,71 @@ export function Mark() {
   );
 }
 
+/** The favicon (docs/brand/lastcall-favicon.svg): no dashed gap, the pink square nearer its slot, cropped tight, so
+ * the mark fills the tab. It follows the system's light or dark mode. */
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 6 68 72"><style>rect{fill:#0a0a0a}@media(prefers-color-scheme:dark){rect{fill:#fafafa}}</style><rect x="20" y="22" width="24" height="24" rx="6"/><rect x="20" y="50" width="24" height="24" rx="6"/><rect x="48" y="50" width="24" height="24" rx="6"/><rect x="56" y="10" width="24" height="24" rx="6" style="fill:#ff2e93" transform="rotate(12 68 22)"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="18.6 13.4 61 61"><style>.s{fill:#0a0a0a}@media(prefers-color-scheme:dark){.s{fill:#fafafa}}</style><rect class="s" x="20" y="22" width="24" height="24" rx="6"/><rect class="s" x="20" y="50" width="24" height="24" rx="6"/><rect class="s" x="48" y="50" width="24" height="24" rx="6"/><rect x="52" y="16" width="24" height="24" rx="6" fill="#ff2e93" transform="rotate(12 64 28)"/></svg>',
 )}`;
+
+/** The rail's state, kept in a cookie and stamped on <html> as data-rail="collapsed" by app.tsx, so it never flashes. */
+export const RAIL_COOKIE = 'lc_rail';
+
+/**
+ * One tooltip for the whole app: any element with `data-tip` (and an optional second line, `data-tip-sub`) shows it on
+ * hover or keyboard focus, above the element, kept inside the viewport. Decorative: what it says is also in the
+ * element's own words or screen-reader text.
+ */
+export const UI_SCRIPT = `(() => {
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('aria-hidden', 'true');
+  document.body.append(tip);
+  let on = null, timer = 0;
+  const show = (el) => {
+    on = el;
+    tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: el.dataset.tip }));
+    if (el.dataset.tipSub) tip.append(Object.assign(document.createElement('span'), { textContent: el.dataset.tipSub }));
+    tip.dataset.show = '';
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    tip.dataset.side = el.dataset.tipSide || 'top';
+    if (el.dataset.tipSide === 'right') {
+      tip.style.left = r.right + 12 + 'px';
+      tip.style.top = r.top + r.height / 2 - t.height / 2 + 'px';
+      return;
+    }
+    const below = r.top - t.height - 10 < 4;
+    if (below) tip.dataset.below = ''; else delete tip.dataset.below;
+    tip.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)) + 'px';
+    tip.style.top = (below ? r.bottom + 10 : r.top - t.height - 10) + 'px';
+  };
+  const hide = () => { clearTimeout(timer); on = null; delete tip.dataset.show; };
+  // The rail's own places only need a tip while it is folded to icons
+  const find = (e) => {
+    const el = e.target.closest?.('[data-tip]');
+    return el?.classList.contains('has-rail-tip') && document.documentElement.dataset.rail !== 'collapsed' ? null : el;
+  };
+  document.addEventListener('pointerover', (e) => { const el = find(e); if (el === on) return; hide(); if (el) timer = setTimeout(() => show(el), 280); });
+  document.addEventListener('focusin', (e) => { const el = find(e); hide(); if (el && el.matches(':focus-visible')) show(el); });
+  document.addEventListener('focusout', hide);
+  addEventListener('scroll', hide, { passive: true, capture: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  // The rail folds to icons and back, at once, and remembers it for a year
+  document.querySelector('.rail-toggle button')?.setAttribute('aria-expanded', String(document.documentElement.dataset.rail !== 'collapsed'));
+  document.querySelector('.rail-toggle')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const html = document.documentElement, folded = html.dataset.rail !== 'collapsed';
+    if (folded) html.dataset.rail = 'collapsed'; else delete html.dataset.rail;
+    document.cookie = '${'lc_rail'}=' + (folded ? 'collapsed' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (folded ? 31536000 : 0);
+    e.target.querySelector('button').setAttribute('aria-expanded', String(!folded));
+  });
+  // A page that takes a moment shows a thin pink line rather than nothing
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="/"]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hash && a.pathname === location.pathname) return;
+    document.documentElement.dataset.going = '';
+  });
+  addEventListener('pageshow', () => delete document.documentElement.dataset.going);
+})();`;
 
 /** The theme a visitor picked, kept in a cookie; app.tsx stamps it on <html> and owns POST /theme. */
 export type Theme = 'light' | 'dark';
@@ -65,7 +127,7 @@ function ThemeChoice({ back, compact }: { back: string; compact?: boolean }) {
     <form class={compact ? 'seg seg-icons' : 'seg'} method="post" action="/theme" aria-label="Theme">
       <input type="hidden" name="back" value={back} />
       {THEMES.map(([value, label, icon]) => (
-        <button type="submit" name="theme" value={value} data-theme-option={value} title={`${label} theme`}>
+        <button type="submit" name="theme" value={value} data-theme-option={value} data-tip={`${label} theme`}>
           <Icon name={icon} />
           <span class={compact ? 'sr' : ''}>{label}</span>
         </button>
@@ -131,7 +193,7 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
               <span>Never publishes.</span>
             </li>
             <li>
-              <span>Never edits your words.</span>
+              <span>Never edits your words on its own.</span>
             </li>
             <li>
               <span>Never acts on a guess.</span>
@@ -176,7 +238,11 @@ export const curly = (text: string): string => text.replaceAll("'", '’');
  * with a script (see live.ts). `nav` marks a signed-in page, which shows the links and the way to leave; `email` names
  * the account.
  */
-export function Layout({ title, children, refresh, nav, email }: { title: string; children?: Child; refresh?: string; nav?: NavKey; email?: string }) {
+/**
+ * `refresh` reloads only without script (live pages swap their own parts); `reload` reloads every N seconds regardless,
+ * for a page with nothing yet to keep, such as a skeleton waiting on the first sync.
+ */
+export function Layout({ title, children, refresh, reload, nav, email }: { title: string; children?: Child; refresh?: string; reload?: number; nav?: NavKey; email?: string }) {
   const [seconds, url] = refresh?.split(';url=') ?? [];
   const back = nav ? (NAV.find(([key]) => key === nav)?.[1] ?? '/') : '/';
   return (
@@ -192,7 +258,9 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
               <meta http-equiv="refresh" content={refresh} />
             </noscript>
           )}
-          <link rel="icon" href={FAVICON} />
+          {reload !== undefined && <meta http-equiv="refresh" content={String(reload)} />}
+          <link rel="icon" href={FAVICON} type="image/svg+xml" />
+          <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
           <style>{raw(STYLE)}</style>
         </head>
         <body class={nav ? 'app' : undefined}>
@@ -200,27 +268,34 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
             Skip to content
           </a>
           {nav ? (
-            <aside class="rail">
+            <aside class="rail" id="rail">
               <a class="brand" href="/">
                 <Mark />
-                Lastcall
+                <span class="rail-label">Lastcall</span>
               </a>
               <nav aria-label="Main">
                 {NAV.map(([key, href, label, icon]) => (
-                  <a href={href} {...(key === nav && { 'aria-current': 'page' })}>
+                  <a href={href} data-tip={label} data-tip-side="right" class="has-rail-tip" {...(key === nav && { 'aria-current': 'page' })}>
                     <Icon name={icon} />
-                    <span>{label}</span>
+                    <span class="rail-label">{label}</span>
                   </a>
                 ))}
               </nav>
               <div class="rail-foot">
                 {email && (
-                  <p class="who" title={email}>
+                  <p class="who" data-tip={`Signed in as ${email}`}>
                     {email}
                   </p>
                 )}
                 <ThemeChoice back={back} compact />
                 <ThemeSwitch back={back} />
+                <form class="rail-toggle" method="post" action="/rail">
+                  <input type="hidden" name="back" value={back} />
+                  <button type="submit" class="ghost small" aria-controls="rail" aria-expanded="true" data-tip="Fold or unfold the sidebar" data-tip-side="right">
+                    <Icon name="sidebar-simple" />
+                    <span class="rail-label">Collapse</span>
+                  </button>
+                </form>
               </div>
             </aside>
           ) : (
@@ -243,6 +318,8 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
             <main id="main">{children}</main>
             <Footer signedIn={nav !== undefined} back={back} />
           </div>
+          <span class="going" aria-hidden="true" />
+          <script>{raw(UI_SCRIPT)}</script>
           {refresh && (
             <>
               <p id="said" class="sr" role="status" />

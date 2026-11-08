@@ -1,5 +1,6 @@
 import { raw } from 'hono/html';
 import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo';
+import { SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
 import { Layout } from './pages';
 
@@ -8,7 +9,7 @@ import { Layout } from './pages';
 
 /** What the demo shows, for screen readers and anyone without motion. Kept in step with src/demo-stage/Story.tsx. */
 export const DEMO_STORY =
-  'A demo of Lastcall. The Lastcall Tee sells out in the demo shop. In Lastcall, the post that links to it turns Stale: sold out. The post is held: in your Buffer queue it moves to Drafts with a held: sold out tag. The tee comes back in stock, and Lastcall moves the post back to your queue at 14:30.';
+  'A demo of Lastcall. Lastcall reads the links in four scheduled posts: a shop, a Greenhouse job, a YouTube video and an Eventbrite event. The Lastcall Tee sells out in the demo shop, and the post that links to it turns Stale: sold out. The post is held: in your Buffer queue it moves to Drafts with a held: sold out tag. Then the Greenhouse job closes, and Lastcall holds that post automatically, by your rule. The tee comes back in stock, and Lastcall moves its post back to your queue at 14:30.';
 
 /** The demo's stylesheet, poster and script, for the signed-out page and the Try page's practice run. */
 export function DemoAssets() {
@@ -43,10 +44,18 @@ export function Demo() {
   );
 }
 
-/** Watch: a pair of eyes reading a departures board of posts, row by row. */
+/** Watch: a pair of eyes reading a departures board of posts, row by row. The pupils are clipped to the eyes. */
 function WatchArt() {
+  const eye = (cx: number) => `M${cx - 13} 56 Q${cx} 38 ${cx + 13} 56 Q${cx} 74 ${cx - 13} 56 Z`;
   return (
     <svg class="how-art" viewBox="0 0 200 120" aria-hidden="true">
+      <defs>
+        {[150, 180].map((cx) => (
+          <clipPath id={`ha-socket-${cx}`}>
+            <path d={eye(cx)} />
+          </clipPath>
+        ))}
+      </defs>
       <rect class="ha-line ha-fill" x="10" y="20" width="118" height="84" rx="10" />
       {[42, 62, 82].map((y, row) => (
         <g>
@@ -59,10 +68,15 @@ function WatchArt() {
           <path class="ha-line" d={`M72 ${y}h${[44, 34, 40][row]}`} />
         </g>
       ))}
-      {[150, 178].map((cx) => (
+      {[150, 180].map((cx) => (
         <g class="ha-eye">
-          <path class="ha-line ha-fill" d={`M${cx - 12} 56 Q${cx} 42 ${cx + 12} 56 Q${cx} 70 ${cx - 12} 56 Z`} />
-          <circle class="ha-pupil" cx={cx - 3} cy="56" r="4" />
+          <path class="ha-line ha-fill" d={eye(cx)} />
+          <g clip-path={`url(#ha-socket-${cx})`}>
+            <g class="ha-look">
+              <circle class="ha-iris" cx={cx} cy="56" r="5.5" />
+              <circle class="ha-pupil" cx={cx} cy="56" r="2.75" />
+            </g>
+          </g>
         </g>
       ))}
     </svg>
@@ -77,9 +91,16 @@ function NoticeArt() {
       <path class="ha-perf" d="M130 33V89" />
       <path class="ha-line" d="M30 44h68M30 58h50M30 80h36" />
       <g class="ha-turn">
-        <rect class="ha-stale" x="144" y="38" width="30" height="44" rx="4" />
-        <path class="ha-stale-hinge" d="M144 60h30" />
-        <path class="ha-mark" d="M159 47v7M159 66v1" />
+        <g class="ha-face-fresh">
+          <rect class="ha-fresh" x="144" y="38" width="30" height="44" rx="4" />
+          <path class="ha-fresh-hinge" d="M144 60h30" />
+          <path class="ha-tick" d="M152.5 49.5l4.5 4.5l8.5-9" />
+        </g>
+        <g class="ha-face-stale">
+          <rect class="ha-stale" x="144" y="38" width="30" height="44" rx="4" />
+          <path class="ha-stale-hinge" d="M144 60h30" />
+          <path class="ha-mark" d="M159 45v8M159 66v1" />
+        </g>
       </g>
     </svg>
   );
@@ -109,12 +130,64 @@ function HoldArt() {
 const STEPS: { title: string; body: string; art: () => unknown }[] = [
   { title: 'Watch', body: 'Lastcall reads every link in your scheduled posts.', art: WatchArt },
   { title: 'Notice', body: 'When a link stops being true, the post turns Stale.', art: NoticeArt },
-  { title: 'Hold and restore', body: 'The post waits in Buffer drafts, then returns at its time.', art: HoldArt },
+  { title: 'Hold and restore', body: 'By hand or automatically, the post waits in Buffer drafts, then returns at its time.', art: HoldArt },
 ];
+
+/** What Lastcall reads, and what turns a post Stale. Only what the checkers really do (docs/research/link-coverage). */
+const READS: { marks: ({ brand: string } | { icon: IconName })[]; name: string; how: string; stale: string[] }[] = [
+  { marks: [{ brand: 'shopify' }, { brand: 'woocommerce' }], name: 'Shopify and WooCommerce shops', how: 'The store’s own product feed', stale: ['Sold out', 'Gone'] },
+  { marks: [{ brand: 'greenhouse' }, { icon: 'briefcase' }], name: 'Greenhouse, Lever and Ashby jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
+  { marks: [{ brand: 'youtube' }], name: 'YouTube videos', how: 'YouTube’s public embed check', stale: ['Video removed'] },
+  { marks: [{ icon: 'ticket' }], name: 'Eventbrite, Luma, Meetup and other event pages', how: 'Event data on the page (schema.org)', stale: ['Cancelled', 'Sold out'] },
+  { marks: [{ icon: 'file-text' }], name: 'Any page with product or job data', how: 'Structured data on the page', stale: ['Sold out', 'Closed'] },
+  { marks: [{ icon: 'monitor' }], name: 'Every other web page', how: 'Whether the page still answers', stale: ['Page gone', 'Moved'] },
+];
+
+function Reads() {
+  return (
+    <section class="reads" aria-labelledby="reads-title">
+      <div class="reads-head">
+        <h2 id="reads-title">What Lastcall can read</h2>
+        <p>Each link is read from the strongest source its site offers. The verdict follows fixed rules, never a guess.</p>
+      </div>
+      <ul class="reads-list">
+        {READS.map((r, i) => (
+          <li style={`--i: ${i}`}>
+            <span class="reads-marks" aria-hidden="true">
+              {r.marks.map((m) => ('brand' in m ? <SourceMark brand={m.brand} icon="link" /> : <Icon name={m.icon} />))}
+            </span>
+            <span class="reads-name">
+              <strong>{r.name}</strong>
+              <span>{r.how}</span>
+            </span>
+            <span class="reads-stale">
+              <span class="sr">Turns Stale when: </span>
+              {r.stale.map((w) => (
+                <span class="flap-chip">{w}</span>
+              ))}
+            </span>
+          </li>
+        ))}
+        <li class="reads-cant" style={`--i: ${READS.length}`}>
+          <span class="reads-marks" aria-hidden="true">
+            <Icon name="question" />
+          </span>
+          <span class="reads-name">
+            <strong>Instagram, Etsy and sites that block checks</strong>
+            <span>Can’t check, so Lastcall leaves those posts alone and says so</span>
+          </span>
+          <span class="reads-stale">
+            <span class="flap-chip is-quiet">Never acts</span>
+          </span>
+        </li>
+      </ul>
+    </section>
+  );
+}
 
 const VOWS: [IconName, string, string][] = [
   ['paper-plane-tilt', 'Never publishes', 'Buffer publishes. Lastcall only holds posts back.'],
-  ['file-text', 'Never changes your words', 'A hold changes a post’s state, time and tag. Never its text.'],
+  ['file-text', 'Never changes your words on its own', 'A hold changes a post’s state, time and tag. A link changes only when you swap it.'],
   ['question', 'Never acts on a guess', 'If Lastcall can’t read a page, it leaves the post alone.'],
 ];
 
@@ -154,6 +227,7 @@ export function SignedOutPage() {
           ))}
         </ol>
       </section>
+      <Reads />
       <section class="vows" aria-labelledby="vows-title">
         <h2 id="vows-title">What Lastcall never does</h2>
         <ul class="vow-list">
