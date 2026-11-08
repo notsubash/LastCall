@@ -110,28 +110,28 @@ const postFields = (p: PostLine, postOnly = false): [string, string][] => [
       ] as [string, string][])),
 ];
 
-const INK = '#1f1a14';
-const INK_2 = '#554d44';
-const RULE = '#e7e3dc';
-const LINK = 'color:#2563d6';
-const BUTTON = 'display:inline-block;padding:12px 20px;background:#2563d6;color:#ffffff;border-radius:10px;font-weight:600;text-decoration:none';
-const WORDS = 'font-family:Georgia,serif';
+const INK = '#0a0a0a';
+const INK_2 = '#525252';
+const RULE = '#e5e5e5';
+const LINK = 'color:#0a0a0a';
+const BUTTON = 'display:inline-block;padding:12px 20px;background:#d6006b;color:#ffffff;border-radius:8px;font-weight:600;text-decoration:none';
+const WORDS = 'font-weight:500';
 const FOOTER = 'Lastcall · Built on the Buffer API';
 
-/** The app's margin rule: red needs the user, ink is held, grey is back in the queue. */
+/** The app's status colours: amber needs the user, pink is held, green is back in the queue. */
 const TONE: Record<EmailEvent, string> = {
-  stale: '#c8372a',
-  cant_restore: '#c8372a',
-  reconnect: '#c8372a',
-  media: '#c8372a',
-  heads_up: '#c8372a',
-  held: '#ffd84a',
-  restored: '#2b7a48',
+  stale: '#f59e0b',
+  cant_restore: '#f59e0b',
+  reconnect: '#f59e0b',
+  media: '#f59e0b',
+  heads_up: '#f59e0b',
+  held: '#ff2e93',
+  restored: '#22c55e',
 };
 
 function PostBlock({ post, postOnly, tone }: { post: PostLine; postOnly?: boolean | undefined; tone: string }) {
   return (
-    <dl style={`margin:1.25rem 0;padding:0.875rem 1rem;background:#ffffff;border-radius:12px;border-left:4px solid ${tone}`}>
+    <dl style={`margin:1.25rem 0;padding:0.875rem 1rem;background:#fafafa;border:1px solid #e5e5e5;border-radius:12px;border-left:4px solid ${tone}`}>
       {postFields(post, postOnly).map(([label, value]) => (
         <>
           <dt style={`font-size:0.875rem;color:${INK_2}`}>{label}</dt>
@@ -173,12 +173,12 @@ function Page({ title, children }: { title: string; children: Child }) {
           <meta charset="utf-8" />
           <title>{title}</title>
         </head>
-        <body style={`margin:0;font:16px/1.55 system-ui,sans-serif;color:${INK};background:#f8f6f1`}>
+        <body style={`margin:0;font:16px/1.55 system-ui,sans-serif;color:${INK};background:#ffffff`}>
           <div role="main" style="max-width:36rem;margin:0 auto;padding:1.5rem 1rem">
             <p role="banner" style={`margin:0 0 1.5rem;padding-bottom:0.75rem;border-bottom:1px solid ${RULE};font-weight:600`}>
               Lastcall
             </p>
-            <h1 style="font:400 1.625rem/1.2 Georgia,serif;margin:0 0 1rem">{title}</h1>
+            <h1 style="font:650 1.625rem/1.2 system-ui,sans-serif;letter-spacing:-0.02em;margin:0 0 1rem">{title}</h1>
             {children}
             <p style={`margin-top:2rem;padding-top:0.75rem;border-top:1px solid ${RULE};color:${INK_2};font-size:0.875rem`}>{FOOTER}</p>
           </div>
