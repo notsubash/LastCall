@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
-import { activityDays, curly } from './pages';
-import { badgeFor, dayLabel, dueIn, excerptParts, groupByDay, queueHeadline, rulerMarks, scanSentence, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
+import { activityDays } from './activity';
+import { curly } from './pages';
+import { ago, badgeFor, calendarDays, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanSentence, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
 
 const row = (over: Partial<TimelineRow> = {}): TimelineRow => ({
   postId: 'p1',
@@ -47,6 +48,93 @@ describe('groupByDay', () => {
   });
 });
 
+describe('ago', () => {
+  const now = new Date('2026-11-07T12:00:00Z');
+
+  it.each([
+    ['2026-11-07T12:00:00Z', 'just now'],
+    ['2026-11-07T11:59:30Z', 'just now'],
+    ['2026-11-07T11:59:00Z', '1 minute ago'],
+    ['2026-11-07T11:18:00Z', '42 minutes ago'],
+    ['2026-11-07T11:00:00Z', '1 hour ago'],
+    ['2026-11-06T13:00:00Z', '23 hours ago'],
+    ['2026-11-05T12:00:00Z', '2 days ago'],
+    ['2026-11-07T12:05:00Z', 'just now'],
+  ])('%s is %s', (at, words) => {
+    expect(ago(now, new Date(at))).toBe(words);
+  });
+});
+
+describe('calendarDays', () => {
+  const now = new Date('2026-11-01T10:00:00Z');
+  const ev = (displayUrl: string, over: Partial<LinkEvidence> = {}): LinkEvidence => ({ displayUrl, evidence: [], ignored: false, ...over });
+  const decided = (verdict: 'fresh' | 'stale') => ({ verdict, reason: '', tierUsed: 1 as const, conflicts: [], decidedAt: now });
+  const rows = [
+    row({ postId: 'a', dueAt: '2026-11-01T14:30:00Z', links: [ev('https://shop.example.com/a', { verdict: decided('stale') }), ev('https://x.test/', { ignored: true })] }),
+    row({
+      postId: 'b',
+      dueAt: '2026-11-03T09:00:00Z',
+      links: [ev('https://www.eventbrite.com/e/1', { verdict: decided('fresh') })],
+      hold: { id: 1, state: 'held', reason: 'sold out', originalDueAt: '2026-11-03T09:00:00Z', tagless: false },
+    }),
+    row({ postId: 'c', dueAt: '2026-12-05T09:00:00Z', links: [ev('https://shop.example.com/c')] }),
+    row({ postId: 'd', dueAt: '2026-10-31T09:00:00Z', links: [ev('https://blog.test/e', { resolvedUrl: 'https://www.blog.test/event' })] }),
+    row({ postId: 'e', dueAt: '2026-11-02T09:00:00Z', links: [] }),
+  ];
+  const days = calendarDays(rows, now);
+
+  it('is the next 30 days in the channel time zone, today first', () => {
+    expect(days).toHaveLength(30);
+    expect(days[0]).toMatchObject({ day: '2026-11-01', today: true });
+    expect(days[1]).toMatchObject({ day: '2026-11-02', today: false, links: [] });
+    expect(days[29]!.day).toBe('2026-11-30');
+  });
+
+  it('puts each counted link on its post’s day, in time order: a held post is Held, an earlier one shows today', () => {
+    expect(days[0]!.links).toEqual([
+      { postId: 'd', index: 0, time: '09:00', host: 'blog.test', badge: 'Not checked yet' },
+      { postId: 'a', index: 0, time: '14:30', host: 'shop.example.com', badge: 'Stale' },
+    ]);
+    expect(days[2]!.links).toEqual([{ postId: 'b', index: 0, time: '09:00', host: 'eventbrite.com', badge: 'Held' }]);
+  });
+
+  it('leaves out ignored links, posts without links and posts after the 30 days', () => {
+    expect(days.flatMap((d) => d.links).map((l) => l.postId)).toEqual(['d', 'a', 'b']);
+  });
+});
+
+describe('evidenceSentence', () => {
+  const at = new Date('2026-10-30T11:58:00Z');
+  const decidedAt = new Date('2026-10-30T11:59:00Z');
+  const ev = (source: string, tier: 1 | 2 | 3, detail: string) => ({ id: 1, tier, source, says: 'none' as const, detail, rawExcerpt: '', fetchedAt: at });
+  const link = (over: Partial<LinkEvidence>): LinkEvidence => ({ displayUrl: 'https://x.test/a', evidence: [], ignored: false, ...over });
+  const verdict = (value: 'fresh' | 'stale' | 'cant_check' | 'checking', tierUsed: 1 | 2 | 3 | null, reason: string) => ({ verdict: value, reason, tierUsed, conflicts: [], decidedAt });
+
+  it.each<[string, LinkEvidence, string]>([
+    ['a feed', link({ verdict: verdict('stale', 1, 'sold out'), evidence: [ev('shopify-feed', 1, 'sold out')] }), 'The shop’s product feed said “sold out” at 11:58 UTC on 30 Oct, so this link is Stale: sold out.'],
+    ['a job board', link({ verdict: verdict('stale', 1, 'job closed'), evidence: [ev('greenhouse', 1, 'job closed')] }), 'The job board said “job closed” at 11:58 UTC on 30 Oct, so this link is Stale: job closed.'],
+    ['structured data', link({ verdict: verdict('fresh', 2, 'in stock'), evidence: [ev('page-hints', 3, 'x'), ev('jsonld', 2, 'in stock')] }), 'The page’s structured data said “in stock” at 11:58 UTC on 30 Oct, so this link is Fresh: in stock.'],
+    ['a page that only loads', link({ verdict: verdict('fresh', 3, 'page loads'), evidence: [ev('http', 3, 'page loads')] }), 'The page loaded at 11:58 UTC on 30 Oct. It says nothing about stock or status.'],
+    ["Can't check", link({ verdict: verdict('cant_check', null, 'blocked'), evidence: [ev('http', 3, 'HTTP 403')] }), 'Lastcall couldn’t read this link at 11:59 UTC on 30 Oct: blocked.'],
+    ['a first sighting', link({ verdict: { ...verdict('checking', 3, 'page gone'), needsConfirmation: at } }), 'The page looked gone at 11:58 UTC on 30 Oct. Lastcall checks again before calling it Stale.'],
+    ['no check yet', link({}), 'Not checked yet.'],
+  ])('%s', (_, l, sentence) => {
+    expect(evidenceSentence(l)).toBe(sentence);
+  });
+});
+
+describe('checkWaitMs', () => {
+  const now = new Date('2026-11-07T12:00:00Z');
+  it.each<[number | undefined, number]>([
+    [undefined, 0],
+    [now.getTime() - 60_000, 240_000],
+    [now.getTime() - 5 * 60_000, 0],
+    [now.getTime() - 10 * 60_000, 0],
+  ])('last check %s waits %s ms', (last, wait) => {
+    expect(checkWaitMs(last, now)).toBe(wait);
+  });
+});
+
 describe('dueIn', () => {
   const now = new Date('2026-11-07T12:00:00Z');
 
@@ -62,31 +150,6 @@ describe('dueIn', () => {
     ['2026-11-07T11:00:00Z', 'now'],
   ])('%s is %s', (dueAt, words) => {
     expect(dueIn(now, dueAt)).toBe(words);
-  });
-});
-
-describe('rulerMarks', () => {
-  const now = new Date('2026-11-01T00:00:00Z');
-
-  it('places each post by its time across the next 30 days, and keeps anything later at the far end', () => {
-    expect(
-      rulerMarks(
-        [
-          row({ postId: 'a', dueAt: '2026-11-01T00:00:00Z' }),
-          row({ postId: 'b', dueAt: '2026-11-16T00:00:00Z', linkVerdicts: ['stale'], staleReason: 'sold out' }),
-          row({ postId: 'c', dueAt: '2027-05-01T00:00:00Z', hosts: [], linkVerdicts: [] }),
-        ],
-        now,
-      ),
-    ).toEqual([
-      { at: 0, kind: 'fresh' },
-      { at: 50, kind: 'stale' },
-      { at: 100, kind: 'nolink' },
-    ]);
-  });
-
-  it('never places a post before today', () => {
-    expect(rulerMarks([row({ dueAt: '2026-10-30T00:00:00Z' })], now)).toEqual([{ at: 0, kind: 'fresh' }]);
   });
 });
 
@@ -402,8 +465,9 @@ describe('TimelinePage markup', () => {
     expect(html.match(/action="\/holds\/[^"]+\/restore"/g)).toEqual(['action="/holds/7/restore"']);
     expect(html.match(/<form method="post"/g)).toHaveLength(2);
     expect(html.match(/name="csrf" value="token-123"/g)).toHaveLength(2);
-    const buttons = [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!.trim());
-    expect(buttons).toEqual(['Hold', 'Restore now']);
+    const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+    const buttons = [...main.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, '').trim());
+    expect(buttons).toEqual(['Hold post', 'Restore post']);
   });
 
   const SYNCED = new Date('2026-10-30T12:00:00Z');
@@ -438,7 +502,7 @@ describe('TimelinePage markup', () => {
   it('no sync yet and none running (budget paused): the empty state, no endless skeleton', async () => {
     const html = String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false }} csrf="t" />).toString());
 
-    expect(html).not.toContain('aria-busy');
+    expect(html.slice(html.indexOf('<main'))).not.toContain('aria-busy');
     expect(html).not.toContain(REFRESH);
   });
 
@@ -458,7 +522,7 @@ describe('TimelinePage markup', () => {
 
     expect(html).toContain('Your queue has no upcoming posts');
     expect(html).toContain('Posts you schedule for the next 30 days appear here.');
-    expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Try it with a sample post<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Create a sample post<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
@@ -515,7 +579,7 @@ describe('evidence drawer (P2-10)', () => {
   it('shows every link, every evidence row with its six fields, conflicts, the notice and the last check time', async () => {
     const html = await render();
     expect(html).toContain('<details>');
-    expect(html).toContain('<summary>Evidence</summary>');
+    expect(html).toContain('<summary>Show evidence</summary>');
     expect(html).toContain('https://bit.ly/tee');
     expect(html).toContain('https://shop.example.com/products/tee');
     expect(html).toContain('https://gig.example.com/e/1');
@@ -658,5 +722,39 @@ describe('first-scan summary (P4-04)', () => {
       ).toString(),
     );
     expect(html).toContain('1 upcoming post, 1 with a link. Lastcall can read stock or status on 1.');
+  });
+});
+
+describe('list or calendar, evidence on request, and checking now', () => {
+  const counts = Object.fromEntries(['Not checked yet', 'No link', 'Fresh', 'Stale', "Can't check", 'Checking', 'Held'].map((b) => [b, 0])) as Record<Badge, number>;
+  const now = new Date('2026-10-30T12:00:00Z');
+  const linked = row({ postId: 'p-cal', sample: true, links: [{ displayUrl: 'https://shop.example.com/a', evidence: [], ignored: false }] });
+  const render = async (props: { view?: 'list' | 'calendar'; openEvidence?: string; checkWait?: number } = {}) =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay([linked])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} {...props} />).toString());
+
+  it('shows the list by default, and the calendar instead of the rows when asked; the live reload keeps the view', async () => {
+    const list = await render();
+    expect(list).toContain('id="live-post-p-cal"');
+    expect(list).not.toContain('class="cal"');
+    const calendar = await render({ view: 'calendar' });
+    expect(calendar).toContain('class="cal"');
+    expect(calendar).not.toContain('id="live-post-p-cal"');
+    expect(calendar).toContain('content="3;url=/?live=1&amp;view=calendar"');
+  });
+
+  it('a calendar card has no evidence of its own: it links to the row with its evidence open', async () => {
+    const calendar = await render({ view: 'calendar' });
+    expect(calendar).toContain('href="/?evidence=p-cal#live-post-p-cal"');
+    expect(calendar).not.toContain('<dt>Tier</dt>');
+    expect(await render({ openEvidence: 'p-cal' })).toMatch(/<details open/);
+    expect(await render()).not.toMatch(/<details open/);
+  });
+
+  it('offers Check links now as a POST with CSRF, and shows the wait while it cools down', async () => {
+    const ready = await render();
+    expect(ready).toMatch(/<form method="post" action="\/check"[^>]*>\s*<input type="hidden" name="csrf" value="t"\/>/);
+    expect(ready).toContain('Check links now');
+    const cooling = await render({ checkWait: 240_000 });
+    expect(cooling).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Check again in 4 min/);
   });
 });

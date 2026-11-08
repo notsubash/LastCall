@@ -1,39 +1,151 @@
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
-import type { ActivityRow } from '../db/activity';
+import { EmptyArt, LeaveArt } from './art';
+import { Icon, type IconName } from './icons';
 import { LIVE_SCRIPT } from './live';
 import { STYLE } from './style';
 
 /** The signed-in pages, for the masthead's current marker. */
-export type NavKey = 'timeline' | 'try' | 'coverage' | 'activity' | 'freeze' | 'settings' | 'operator';
+export type NavKey = 'timeline' | 'try' | 'insights' | 'activity' | 'settings' | 'operator';
 
-const NAV: [NavKey, string, string][] = [
-  ['timeline', '/', 'Timeline'],
-  ['try', '/try', 'Try it'],
-  ['coverage', '/coverage', 'Coverage'],
-  ['activity', '/activity', 'Activity'],
-  ['freeze', '/freeze', 'Freeze'],
-  ['settings', '/settings', 'Settings'],
+const NAV: [NavKey, string, string, IconName][] = [
+  ['timeline', '/', 'Timeline', 'calendar-dots'],
+  ['try', '/try', 'Try it', 'flask'],
+  ['insights', '/insights', 'Insights', 'chart-bar'],
+  ['activity', '/activity', 'Activity', 'pulse'],
+  ['settings', '/settings', 'Settings', 'gear-six'],
 ];
 
-/** The logo mark (docs/brand), in ink with the lifted square in the proof's red. */
-function Mark() {
+/** The logo mark (docs/brand): the stack in the text colour, the lifted square in pink. */
+export function Mark() {
   return (
-    <svg viewBox="0 0 96 96" aria-hidden="true">
-      <rect x="20" y="22" width="24" height="24" rx="6" fill="#1f1a14" />
-      <rect x="20" y="50" width="24" height="24" rx="6" fill="#1f1a14" />
-      <rect x="48" y="50" width="24" height="24" rx="6" fill="#1f1a14" />
-      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#8a8177" stroke-width="3" stroke-dasharray="5 4" />
+    <svg class="logo" viewBox="0 0 96 96" aria-hidden="true">
+      <rect x="20" y="22" width="24" height="24" rx="6" fill="currentColor" />
+      <rect x="20" y="50" width="24" height="24" rx="6" fill="currentColor" />
+      <rect x="48" y="50" width="24" height="24" rx="6" fill="currentColor" />
+      <rect class="gap" x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke-width="3" stroke-dasharray="5 4" />
       <g transform="rotate(12 68 22)">
-        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" fill="#e0483a" />
+        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" />
       </g>
     </svg>
   );
 }
 
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#1f1a14"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#e0483a" transform="rotate(12 68 22)"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 6 68 72"><style>rect{fill:#0a0a0a}@media(prefers-color-scheme:dark){rect{fill:#fafafa}}</style><rect x="20" y="22" width="24" height="24" rx="6"/><rect x="20" y="50" width="24" height="24" rx="6"/><rect x="48" y="50" width="24" height="24" rx="6"/><rect x="56" y="10" width="24" height="24" rx="6" style="fill:#ff2e93" transform="rotate(12 68 22)"/></svg>',
 )}`;
+
+/** The theme a visitor picked, kept in a cookie; app.tsx stamps it on <html> and owns POST /theme. */
+export type Theme = 'light' | 'dark';
+export const THEME_COOKIE = 'lc_theme';
+
+/** The masthead's switch: one button, the one for the theme you're not in (CSS shows the right one). Works without script. */
+function ThemeSwitch({ back }: { back: string }) {
+  return (
+    <form class="theme-switch" method="post" action="/theme">
+      <input type="hidden" name="back" value={back} />
+      <button type="submit" class="ghost to-dark" name="theme" value="dark" aria-label="Switch to dark theme">
+        <Icon name="moon" />
+      </button>
+      <button type="submit" class="ghost to-light" name="theme" value="light" aria-label="Switch to light theme">
+        <Icon name="sun" />
+      </button>
+    </form>
+  );
+}
+
+const THEMES: [Theme, string, IconName][] = [
+  ['dark', 'Dark', 'moon'],
+  ['light', 'Light', 'sun'],
+];
+
+/** The theme choice as three buttons. `compact` (the rail) shows icons only, with the words for screen readers. */
+function ThemeChoice({ back, compact }: { back: string; compact?: boolean }) {
+  return (
+    <form class={compact ? 'seg seg-icons' : 'seg'} method="post" action="/theme" aria-label="Theme">
+      <input type="hidden" name="back" value={back} />
+      {THEMES.map(([value, label, icon]) => (
+        <button type="submit" name="theme" value={value} data-theme-option={value} title={`${label} theme`}>
+          <Icon name={icon} />
+          <span class={compact ? 'sr' : ''}>{label}</span>
+        </button>
+      ))}
+    </form>
+  );
+}
+
+/** Signed in, the rail already holds the places and the theme, so the footer is one quiet line. */
+function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
+  if (signedIn)
+    return (
+      <footer class="site-foot slim">
+        <div class="foot-in">
+          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <ul>
+            <li>
+              <a href="/privacy">Privacy</a>
+            </li>
+            <li>
+              <a href="/about-checker">About the checker</a>
+            </li>
+          </ul>
+        </div>
+      </footer>
+    );
+  return (
+    <footer class="site-foot">
+      <div class="foot-in">
+        <div class="foot-brand">
+          <a class="brand" href="/">
+            <Mark />
+            Lastcall
+          </a>
+          <p>Everything in your queue is still true when it publishes.</p>
+        </div>
+        <nav class="foot-col" aria-label="Product">
+          <h2>Product</h2>
+          <ul>
+            <li>
+              <a href="/#how">How it works</a>
+            </li>
+            <li>
+              <a href="/auth/login">Sign in with Buffer</a>
+            </li>
+          </ul>
+        </nav>
+        <nav class="foot-col" aria-label="Trust">
+          <h2>Trust</h2>
+          <ul>
+            <li>
+              <a href="/privacy">Privacy</a>
+            </li>
+            <li>
+              <a href="/about-checker">About the checker</a>
+            </li>
+          </ul>
+        </nav>
+        <div class="foot-col">
+          <h2>Promise</h2>
+          <ul>
+            <li>
+              <span>Never publishes.</span>
+            </li>
+            <li>
+              <span>Never edits your words.</span>
+            </li>
+            <li>
+              <span>Never acts on a guess.</span>
+            </li>
+          </ul>
+        </div>
+        <div class="foot-base">
+          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <ThemeChoice back={back} />
+        </div>
+      </div>
+    </footer>
+  );
+}
 
 /** The marks a proofreader makes, drawn by hand. Rare moments only: everyday rows stay ruled and exact. */
 const PENCIL = {
@@ -66,6 +178,7 @@ export const curly = (text: string): string => text.replaceAll("'", '’');
  */
 export function Layout({ title, children, refresh, nav, email }: { title: string; children?: Child; refresh?: string; nav?: NavKey; email?: string }) {
   const [seconds, url] = refresh?.split(';url=') ?? [];
+  const back = nav ? (NAV.find(([key]) => key === nav)?.[1] ?? '/') : '/';
   return (
     <>
       {raw('<!doctype html>')}
@@ -82,28 +195,54 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
           <link rel="icon" href={FAVICON} />
           <style>{raw(STYLE)}</style>
         </head>
-        <body>
+        <body class={nav ? 'app' : undefined}>
           <a class="skip" href="#main">
             Skip to content
           </a>
-          <header class="masthead">
-            <div class="masthead-in">
+          {nav ? (
+            <aside class="rail">
               <a class="brand" href="/">
                 <Mark />
                 Lastcall
               </a>
-              {nav && (
-                <nav aria-label="Main">
-                  {NAV.map(([key, href, label]) => (
-                    <a href={href} {...(key === nav && { 'aria-current': 'page' })}>
-                      {label}
-                    </a>
-                  ))}
-                </nav>
-              )}
-            </div>
-          </header>
-          <main id="main">{children}</main>
+              <nav aria-label="Main">
+                {NAV.map(([key, href, label, icon]) => (
+                  <a href={href} {...(key === nav && { 'aria-current': 'page' })}>
+                    <Icon name={icon} />
+                    <span>{label}</span>
+                  </a>
+                ))}
+              </nav>
+              <div class="rail-foot">
+                {email && (
+                  <p class="who" title={email}>
+                    {email}
+                  </p>
+                )}
+                <ThemeChoice back={back} compact />
+                <ThemeSwitch back={back} />
+              </div>
+            </aside>
+          ) : (
+            <header class="masthead">
+              <div class="masthead-in">
+                <a class="brand" href="/">
+                  <Mark />
+                  Lastcall
+                </a>
+                <div class="head-end">
+                  <ThemeSwitch back={back} />
+                  <a class="button solid small" href="/auth/login">
+                    Sign in
+                  </a>
+                </div>
+              </div>
+            </header>
+          )}
+          <div class="shell">
+            <main id="main">{children}</main>
+            <Footer signedIn={nav !== undefined} back={back} />
+          </div>
           {refresh && (
             <>
               <p id="said" class="sr" role="status" />
@@ -112,21 +251,6 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
               </script>
             </>
           )}
-          <footer>
-            {nav && (
-              <p>
-                {email && <>Signed in as {email}. </>}
-                <a href="/account/delete">Disconnect and delete my data</a>
-              </p>
-            )}
-            <p>
-              <span class="links">
-                <a href="/privacy">Privacy</a>
-                <a href="/about-checker">About the checker</a>
-                <span class="plain">Built on the Buffer API</span>
-              </span>
-            </p>
-          </footer>
         </body>
       </html>
     </>
@@ -150,30 +274,42 @@ export function ConfirmPage(props: {
 }) {
   return (
     <Layout title="Confirm · Lastcall">
-      <h1>{props.question}</h1>
-      <dl class="summary-list">
-        <div>
-          <dt>Channel</dt>
-          <dd>{props.channelName}</dd>
+      <div class="narrow ask">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">
+              <Icon name="envelope-simple" />
+              From your email
+            </p>
+            <h1>{props.question}</h1>
+          </div>
         </div>
-        <div>
-          <dt>Post</dt>
-          <dd class="words">{props.excerpt}</dd>
+        <dl class="summary-list">
+          <div>
+            <dt>Channel</dt>
+            <dd>{props.channelName}</dd>
+          </div>
+          <div>
+            <dt>Post</dt>
+            <dd class="words">{props.excerpt}</dd>
+          </div>
+        </dl>
+        <p class="ask-then">{props.consequence}</p>
+        <div class="ask-act">
+          <a class="button ghost big" href="/">
+            Back to the timeline
+          </a>
+          <form method="post" action={props.action} {...BUSY}>
+            <input type="hidden" name="csrf" value={props.csrf} />
+            {Object.entries(props.fields).map(([name, value]) => (
+              <input type="hidden" name={name} value={value} />
+            ))}
+            <button type="submit" class="primary big">
+              {props.button}
+            </button>
+          </form>
         </div>
-      </dl>
-      <p>{props.consequence}</p>
-      <form method="post" action={props.action}>
-        <input type="hidden" name="csrf" value={props.csrf} />
-        {Object.entries(props.fields).map(([name, value]) => (
-          <input type="hidden" name={name} value={value} />
-        ))}
-        <button type="submit" class="primary">
-          {props.button}
-        </button>
-      </form>
-      <p>
-        <a href="/">Back to the timeline</a>
-      </p>
+      </div>
     </Layout>
   );
 }
@@ -181,38 +317,74 @@ export function ConfirmPage(props: {
 /** A held post as the delete pages list it. */
 export type HeldLine = { excerpt: string; channelName: string };
 
-/** FR-A5: offers to restore held posts first, then deletes. */
+function HeldList({ posts }: { posts: HeldLine[] }) {
+  return (
+    <ul class="ask-list">
+      {posts.map((h) => (
+        <li>
+          <span class="channel">{h.channelName}</span>
+          <span class="words">{h.excerpt}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** FR-A5: offers to restore held posts first, then deletes. Both buttons call Buffer, so both say they're busy. */
 export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: string }) {
-  const form = (restoreFirst: '0' | '1', label: string, kind: string) => (
-    <form method="post" action="/account/delete">
+  const form = (restoreFirst: '0' | '1', label: string, kind: string, icon: IconName) => (
+    <form method="post" action="/account/delete" {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="restoreFirst" value={restoreFirst} />
       <button type="submit" class={kind}>
+        <Icon name={icon} />
         {label}
       </button>
     </form>
   );
   return (
     <Layout title="Delete my data · Lastcall" nav="settings">
-      <h1>Disconnect and delete my data</h1>
-      <p>This deletes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
-      {held.length > 0 && (
-        <>
-          <p>These posts are held in your Buffer drafts:</p>
-          <ul>
-            {held.map((h) => (
-              <li>
-                {h.channelName}: <span class="words">{h.excerpt}</span>
-              </li>
-            ))}
-          </ul>
-          {form('1', 'Restore held posts, then delete', 'primary')}
-        </>
-      )}
-      <div class={held.length > 0 ? 'isolate' : ''}>{form('0', held.length > 0 ? 'Delete without restoring' : 'Delete my data', 'danger')}</div>
-      <p>
-        <a href="/">Back to the timeline</a>
-      </p>
+      <div class="narrow ask">
+        <LeaveArt />
+        <div class="page-head">
+          <div>
+            <h1>Disconnect and delete my data</h1>
+            <p>Removes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
+          </div>
+        </div>
+        {held.length > 0 && (
+          <section class="card ask-card" aria-labelledby="held-title">
+            <header class="set-head">
+              <h2 id="held-title">
+                <span class="tile">
+                  <Icon name="pause-circle" />
+                </span>
+                Held posts
+              </h2>
+              <p>These are in your Buffer drafts. Put them back first, or leave them there.</p>
+            </header>
+            <HeldList posts={held} />
+            <div class="set-foot">{form('1', 'Restore held posts, then delete', 'primary', 'arrow-counter-clockwise')}</div>
+          </section>
+        )}
+        <section class="card ask-card set-danger" aria-labelledby="delete-title">
+          <header class="set-head">
+            <h2 id="delete-title">
+              <span class="tile">
+                <Icon name="trash" />
+              </span>
+              {held.length > 0 ? 'Delete without restoring' : 'Delete my data'}
+            </h2>
+            <p>{held.length > 0 ? 'Held posts stay in your Buffer drafts.' : 'This can’t be undone.'}</p>
+          </header>
+          <div class="set-foot">
+            <a class="button ghost" href="/settings#account">
+              Keep my data
+            </a>
+            {form('0', held.length > 0 ? 'Delete my data without restoring' : 'Delete my data', 'danger', 'trash')}
+          </div>
+        </section>
+      </div>
     </Layout>
   );
 }
@@ -220,156 +392,38 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
 export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: HeldLine[]; samplesLeft?: number }) {
   return (
     <Layout title="Deleted · Lastcall">
-      <h1>Your data is deleted</h1>
-      <p>Your Lastcall data is deleted. To remove Lastcall’s access in Buffer, open Buffer, then Settings, then Apps.</p>
-      {samplesLeft > 0 && (
-        <p>
-          {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6
-          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts “Lastcall test post”.
-        </p>
-      )}
-      {leftInDrafts.length > 0 && (
-        <>
-          <p>These posts are still in your Buffer drafts. Schedule them again in Buffer if you want them:</p>
-          <ul>
-            {leftInDrafts.map((h) => (
-              <li>
-                {h.channelName}: <span class="words">{h.excerpt}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Layout>
-  );
-}
-
-/** The signed-out page: the promise, a pinned note of promises, and a short demo of the whole story. */
-const DEMO_STORY =
-  'An example: a cap sells out in the demo shop. Lastcall marks the post that links to it Stale and emails you. You hold the post. When the cap is back in stock, the post is restored to its time.';
-
-export function SignedOutPage() {
-  return (
-    <Layout title="Lastcall">
-      <div class="hero">
-        <div>
-          <h1 class="promise">
-            Everything in your queue is <span class="hero-ring">still true</span> when it publishes.
-          </h1>
-          <div class="pitch">
-            <p>
-              Lastcall reads the links in your scheduled Buffer posts. When a product sells out, a job closes or an event is cancelled, it tells you or holds the
-              post, then puts it back at its original time when the link is fresh again.
-            </p>
-            <a class="button primary" href="/auth/login">
-              Sign in with Buffer
-            </a>
+      <div class="narrow ask">
+        <EmptyArt />
+        <div class="page-head">
+          <div>
+            <h1>Your Lastcall data is deleted</h1>
+            <p>To remove Lastcall’s access, open Buffer, then Settings, then Apps.</p>
           </div>
         </div>
-        <ul class="vows">
-          <li>
-            <strong>Never publishes.</strong> Buffer does that, on your schedule.
-          </li>
-          <li>
-            <strong>Never changes your words.</strong> A hold moves a post to your drafts with a tag, and back.
-          </li>
-          <li>
-            <strong>Never acts on a guess.</strong> If Lastcall can’t read a page, it says Can’t check and leaves the post alone.
-          </li>
-          <li>Last accuracy run: 147 real links, no false Stale verdicts.</li>
-        </ul>
+        {samplesLeft > 0 && (
+          <p class="notice">
+            <Icon name="info" />
+            <span>
+              {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6 months ahead.
+              Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts “Lastcall test post”.
+            </span>
+          </p>
+        )}
+        {leftInDrafts.length > 0 && (
+          <section class="card ask-card" aria-labelledby="left-title">
+            <header class="set-head">
+              <h2 id="left-title">
+                <span class="tile">
+                  <Icon name="pause-circle" />
+                </span>
+                Still in your drafts
+              </h2>
+              <p>Schedule them again in Buffer if you want them.</p>
+            </header>
+            <HeldList posts={leftInDrafts} />
+          </section>
+        )}
       </div>
-      <section class="example wide" aria-label="Example">
-        <h2>An example queue</h2>
-        <div class="demo">
-          <input type="checkbox" id="demo-pause" class="sr" />
-          <label for="demo-pause" class="demo-pause">
-            Pause
-          </label>
-          <div class="stage" role="img" aria-label={DEMO_STORY}>
-            <div class="win">
-              <div class="win-bar">
-                <Mark />
-                Timeline
-              </div>
-              <div class="win-head">
-                <span class="h-calm">All 3 posts are still true</span>
-                <span class="h-needs">1 post needs you</span>
-                <span class="h-held">1 post held, nothing needs you</span>
-              </div>
-              <div class="drow">
-                <span class="t">09:00</span>
-                <span class="x">New this week: the Harbour Tee, in every size.</span>
-                <span class="chip">
-                  <span class="c-fresh">Fresh</span>
-                </span>
-              </div>
-              <div class="drow drow-2">
-                <span class="t">12:30</span>
-                <span class="x">
-                  Last few Tidewater Caps. <b>shop/tidewater-cap</b>
-                </span>
-                <span class="chip">
-                  <span class="c-fresh">Fresh</span>
-                  <span class="c-stale">Stale: sold out</span>
-                  <span class="c-held">Held: sold out</span>
-                  <span class="c-back">Restored</span>
-                </span>
-                <span class="hold-btn">Hold</span>
-              </div>
-              <div class="drow">
-                <span class="t">17:45</span>
-                <span class="x">We’re hiring a barista. Come and work by the water.</span>
-                <span class="chip">
-                  <span class="c-fresh">Fresh</span>
-                </span>
-              </div>
-              <div class="drow">
-                <span class="t">09:00</span>
-                <span class="x">Harbour Gig tickets are on sale for Friday.</span>
-                <span class="chip">
-                  <span class="c-fresh">Fresh</span>
-                </span>
-              </div>
-              <div class="drow">
-                <span class="t">12:30</span>
-                <span class="x">The Two-Tone Hoodie is back in every size.</span>
-                <span class="chip">
-                  <span class="c-fresh">Fresh</span>
-                </span>
-              </div>
-            </div>
-            <figure class="mail">
-              <p class="mail-from">
-                <Mark />
-                <span>Lastcall</span>
-                <span>now</span>
-              </p>
-              <p class="mail-subject">Stale: sold out</p>
-              <p>Your 12:30 post links to a cap that sold out. Nothing changed in Buffer.</p>
-              <span class="mail-button">Hold this post</span>
-            </figure>
-            <div class="shop">
-              <p class="shop-name">Tidewater Tees</p>
-              <p class="shop-title">Tidewater Cap</p>
-              <p class="shop-state">
-                <span class="s-in">$25.00 · In stock</span>
-                <span class="s-out">$25.00 · Sold out</span>
-              </p>
-              <div class="shop-btn">
-                <span class="b-sell">Mark sold out</span>
-                <span class="b-restock">Mark in stock</span>
-              </div>
-              <span class="stamp">Sold out</span>
-            </div>
-            <div class="cursor">
-              <svg viewBox="0 0 24 24">
-                <path d="M4 2.5v17.2l4.6-4.3 2.9 6.6 2.9-1.3-2.8-6.4h6.3z" fill="#1f1a14" stroke="#fff" stroke-width="1.5" stroke-linejoin="round" />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </section>
     </Layout>
   );
 }
@@ -425,7 +479,7 @@ export function NotFoundPage() {
 export function ServerErrorPage() {
   return (
     <Message heading="Something went wrong">
-      <p>Lastcall hit an error it didn’t expect. Lastcall never publishes, but check the timeline to see what happened before you try again.</p>
+      <p>Lastcall hit an unexpected error. Nothing was published. Check the timeline before you try again.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -456,58 +510,15 @@ export function utcTime(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-type LogEntry = { time: string; message: string; repeats: number };
-
-/** Activity by UTC day, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
-export function activityDays(rows: ActivityRow[]): { day: string; entries: LogEntry[] }[] {
-  const days = new Map<string, LogEntry[]>();
-  for (const row of rows) {
-    const stamp = utcTime(new Date(row.at));
-    const day = stamp.slice(0, 10);
-    const entries = days.get(day) ?? [];
-    const last = entries.at(-1);
-    if (last?.message === row.message) last.repeats += 1;
-    else entries.push({ time: stamp.slice(11, 16), message: row.message, repeats: 1 });
-    days.set(day, entries);
-  }
-  return [...days].map(([day, entries]) => ({ day, entries }));
-}
-
-export function ActivityPage({ rows }: { rows: ActivityRow[] }) {
-  return (
-    <Layout title="Activity · Lastcall" nav="activity">
-      <h1>Activity</h1>
-      {rows.length === 0 ? (
-        <p>Nothing yet. What Lastcall does for you shows here, and stays for 30 days.</p>
-      ) : (
-        <>
-          <p class="quiet">Times are UTC.</p>
-          {activityDays(rows).map(({ day, entries }) => (
-            <section class="day wide">
-              <h2>{day}</h2>
-              <ul class="log">
-                {entries.map((entry) => (
-                  <li>
-                    <span class="time">{entry.time}</span>
-                    <span class="entry">
-                      {curly(entry.message)}
-                      {entry.repeats > 1 && <span class="repeats">×{entry.repeats}</span>}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-        </>
-      )}
-    </Layout>
-  );
-}
-
 export function PrivacyPage() {
   return (
     <Layout title="Lastcall privacy">
-      <h1>Privacy</h1>
+      <div class="prose">
+      <p class="eyebrow">
+        <Icon name="lock-simple" />
+        Privacy
+      </p>
+      <h1>What Lastcall keeps, and why</h1>
       <h2>What Lastcall stores</h2>
       <ul>
         <li>Your Buffer account ID and email.</li>
@@ -527,10 +538,11 @@ export function PrivacyPage() {
       <p>Nothing is sold. No trackers, no analytics.</p>
       <h2>Deleting your data</h2>
       <p>
-        “Disconnect and delete my data” on the timeline deletes everything above. It offers to restore your held posts
+        “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts
         first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
       </p>
+      </div>
     </Layout>
   );
 }
@@ -538,7 +550,12 @@ export function PrivacyPage() {
 export function AboutCheckerPage() {
   return (
     <Layout title="About the Lastcall checker">
-      <h1>About the checker</h1>
+      <div class="prose">
+      <p class="eyebrow">
+        <Icon name="magnifying-glass" />
+        About the checker
+      </p>
+      <h1>A polite reader of public pages</h1>
       <p>
         Lastcall checks the public pages linked from your scheduled posts, so it can tell you when what a post points at
         stops being true. Its requests identify themselves as “Lastcall” with a link to this page.
@@ -549,6 +566,7 @@ export function AboutCheckerPage() {
         <li>It respects Retry-After.</li>
       </ul>
       <p>To reach the operator, use the address on the Lastcall listing for this app.</p>
+      </div>
     </Layout>
   );
 }

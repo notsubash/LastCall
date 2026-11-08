@@ -18,9 +18,10 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
-import { listActivity } from '../db/activity';
+import { linkHistory, listActivity } from '../db/activity';
 import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rules';
-import { makeShopLinksDue, nextCheckAt } from '../db/checks';
+import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
+import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
 import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
 import { createShopApp } from '../demo/shop';
@@ -29,12 +30,11 @@ import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
-import { CoveragePage, coverageReport } from './coverage';
-import { FreezePage } from './freeze';
+import { ActivityPage, windowStart } from './activity';
+import { coverageReport, InsightsPage, linkHealth, queueInsights } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
-  ActivityPage,
   BufferUnavailablePage,
   RateLimitedPage,
   ConfirmPage,
@@ -43,13 +43,16 @@ import {
   NotFoundPage,
   PrivacyPage,
   ServerErrorPage,
-  SignedOutPage,
   SignInAgainPage,
+  THEME_COOKIE,
   waitMinutes,
 } from './pages';
+import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
+import { SignedOutPage } from './home';
+import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { REASONS, ruleField, SettingsPage } from './settings';
-import { BADGES, badgeFor, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 import { TryPage } from './try';
 
 export type AppDeps = {
@@ -126,6 +129,9 @@ export function createApp(deps: AppDeps): Hono {
     deps.onDemoChecked?.(demoChecks);
   };
 
+  // "Check links now": when each user last asked, in memory. A restart forgets it, which costs at most one early check.
+  const checkedNowAt = new Map<number, number>();
+
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
@@ -138,6 +144,30 @@ export function createApp(deps: AppDeps): Hono {
     console.error(`Request failed: ${errorLabel(err)}`);
     return c.html(<ServerErrorPage />, 500);
   });
+  // Dark is the default; a visitor who picks light gets it stamped on <html> of every page.
+  app.use('*', async (c, next) => {
+    await next();
+    const theme = getCookie(c, THEME_COOKIE);
+    if (theme !== 'light' || !c.res.headers.get('content-type')?.startsWith('text/html')) return;
+    const html = (await c.res.text()).replace('<html lang="en">', `<html lang="en" data-theme="${theme}">`);
+    c.res = new Response(html, c.res);
+  });
+  app.post('/theme', async (c) => {
+    const form = await c.req.parseBody();
+    const theme = form['theme'];
+    // A path on this site only: one leading slash, then visible ASCII. Browsers drop tabs and newlines from URLs, so
+    // "/\t/evil.example" would otherwise reach //evil.example.
+    const back = typeof form['back'] === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(form['back']) ? form['back'] : '/';
+    if (theme === 'light') setCookie(c, THEME_COOKIE, theme, { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    else deleteCookie(c, THEME_COOKIE, { path: '/' });
+    return c.redirect(back, 303);
+  });
+  app.get('/icons.svg', (c) =>
+    c.body(new Uint8Array(ICON_SPRITE), 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=31536000, immutable' }),
+  );
+  app.get('/demo.js', (c) => c.body(new Uint8Array(DEMO_JS), 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
+  app.get('/demo.css', (c) => c.body(new Uint8Array(DEMO_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
+  app.get('/kit/stageshow.css', (c) => c.body(new Uint8Array(DEMO_KIT_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/health', (c) => c.json({ ok: true }));
   app.get('/fonts/:file', (c) => {
     const font = FONTS.get(c.req.param('file'));
@@ -189,6 +219,10 @@ export function createApp(deps: AppDeps): Hono {
         shopHost={deps.config.shopHost}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
+        {...(/^\d{1,5}$/.test(c.req.query('n') ?? '') && { noticeCount: Number(c.req.query('n')) })}
+        view={c.req.query('view') === 'calendar' ? 'calendar' : 'list'}
+        {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
+        checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
       />,
     );
   });
@@ -196,14 +230,28 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/activity', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(<ActivityPage rows={listActivity(deps.db, session.user.id, ACTIVITY_PAGE_ROWS)} />);
+    const userId = session.user.id;
+    const now = deps.now();
+    return c.html(<ActivityPage links={linkHistory(deps.db, userId, windowStart(now))} rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)} now={now} showAll={c.req.query('show') === 'all'} />);
   });
 
-  app.get('/coverage', async (c) => {
+  app.get('/insights', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(<CoveragePage report={coverageReport(listTimeline(deps.db, session.user.id))} />);
+    const userId = session.user.id;
+    const now = deps.now();
+    const rows = listTimeline(deps.db, userId);
+    return c.html(
+      <InsightsPage
+        report={coverageReport(rows)}
+        queue={queueInsights(rows, now)}
+        stats={holdStats(deps.db, userId, windowStart(now))}
+        health={linkHealth(linkHistory(deps.db, userId, windowStart(now)))}
+        now={now}
+      />,
+    );
   });
+  app.get('/coverage', (c) => c.redirect('/insights', 301));
 
   /** The session behind a form with a valid CSRF token, or the 403 to send. */
   const formSession = async (c: Context) => {
@@ -241,6 +289,23 @@ export function createApp(deps: AppDeps): Hono {
     const post = postId(session.user.id);
     return c.redirect(`/?notice=${notice}${post ? `#live-post-${post}` : ''}`, 303);
   };
+
+  // Checks the user's own links now instead of at their next due time, at most once every 5 minutes per user. The
+  // check itself makes no Buffer request (the fetcher's per-domain politeness still applies); the automatic actions
+  // then run for this user's posts only, as after the demo toggle.
+  app.post('/check', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { db, now } = deps;
+    const userId = session.user.id;
+    if (checkWaitMs(checkedNowAt.get(userId), now()) > 0) return c.redirect('/?notice=check_wait', 303);
+    checkedNowAt.set(userId, now().getTime());
+    const keys = userLinkKeys(db, userId);
+    await checkLinksNow({ db, fetchPage: deps.fetchPage, now }, keys, userId);
+    const mine = new Set(keys.flatMap((key) => queuedPostsWithLink(db, key).filter((p) => p.userId === userId).map((p) => p.postId)));
+    if (mine.size > 0) await runAutoActions({ ...holdDeps, autoHoldAllowed: gateOpen }, mine, userId);
+    return c.redirect(`/?notice=checked&n=${keys.length}`, 303);
+  });
 
   app.post('/posts/:id/hold', (c) =>
     act(c, async (userId) => {
@@ -305,19 +370,9 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/?notice=samples_deleted', 303);
   });
 
-  app.get('/freeze', async (c) => {
-    const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
-    const { user } = session;
-    const { db, now } = deps;
-    const orgs = listOrganizations(db, user.id).map((org) => ({
-      ...org,
-      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
-      frozen: frozenHoldIds(db, user.id, org.id).length,
-    }));
-    const run = currentRun(db, user.id);
-    return c.html(<FreezePage orgs={orgs} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} {...(run && { run })} />);
-  });
+  // Freeze is a section of settings now; an old link or bookmark still lands on it.
+  const FREEZE_SECTION = '/settings#freeze';
+  app.get('/freeze', (c) => c.redirect(FREEZE_SECTION, 301));
 
   /** Starts a freeze or an unfreeze of one of the user's organizations; a second run while one is active does nothing. */
   const startRun = async (c: Context, begin: typeof startFreeze) => {
@@ -327,14 +382,14 @@ export function createApp(deps: AppDeps): Hono {
     if (!listOrganizations(deps.db, session.user.id).some((o) => o.id === org)) return c.notFound();
     const started = begin(holdDeps, session.user.id, org as string);
     if (started) deps.onFreezeRun?.(started.job);
-    return c.redirect('/freeze', 303);
+    return c.redirect(FREEZE_SECTION, 303);
   };
 
   app.post('/freeze', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     // A run holds the user's lock, so a sync would wait behind it: a second press just shows the run.
-    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect('/freeze', 303);
+    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect(FREEZE_SECTION, 303);
     // A post added since the last sync must not slip through, so this skips the debounce: 1 request per organization.
     const synced = await bufferAction(c, () => maybeAppOpenSync({ db: deps.db, gateway, now: deps.now }, session.user.id, { force: true }));
     if (synced instanceof Response) return synced;
@@ -346,14 +401,23 @@ export function createApp(deps: AppDeps): Hono {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     cancelRun(deps.db, session.user.id);
-    return c.redirect('/freeze', 303);
+    return c.redirect(FREEZE_SECTION, 303);
   });
 
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     const { user } = session;
-    const digest = digestTimeZone(deps.db, user.id);
+    const { db, now } = deps;
+    const digest = digestTimeZone(db, user.id);
+    // The freeze section: each organization with what a freeze would hold, and the run if there is one. No Buffer requests.
+    const orgs = listOrganizations(db, user.id).map((org) => ({
+      ...org,
+      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
+      frozen: frozenHoldIds(db, user.id, org.id).length,
+    }));
+    const run = currentRun(db, user.id);
+    const saved = c.req.query('saved');
     const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return c.html(
       <SettingsPage
@@ -362,7 +426,10 @@ export function createApp(deps: AppDeps): Hono {
         defaultTimeZone={channel?.timezone ?? 'UTC'}
         {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
-        saved={c.req.query('saved') === '1'}
+        {...((saved === 'holds' || saved === 'emails') && { saved })}
+        orgs={orgs}
+        {...(run && { run })}
+        email={user.email}
       />,
     );
   });
@@ -376,7 +443,7 @@ export function createApp(deps: AppDeps): Hono {
     deps.db.transaction(() => {
       for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
-    return c.redirect('/settings?saved=1', 303);
+    return c.redirect('/settings?saved=holds#holds', 303);
   });
 
   // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.
@@ -387,7 +454,7 @@ export function createApp(deps: AppDeps): Hono {
     const zone = typeof form.timezone === 'string' ? form.timezone : '';
     if (form.digest === '1' && !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
     setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
-    return c.redirect('/settings?saved=1', 303);
+    return c.redirect('/settings?saved=emails#emails', 303);
   });
 
   // Email action links land here. GET only shows a form; the POST to the action's own route does the work.
@@ -402,7 +469,7 @@ export function createApp(deps: AppDeps): Hono {
       const post = found && postSummary(deps.db, user.id, found.postId);
       if (!found || !post) return c.notFound();
       return c.html(
-        <ConfirmPage question="Restore this post?" {...post} consequence={CONSEQUENCE.restore} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
+        <ConfirmPage question="Restore this post?" {...post} consequence={CONSEQUENCE.restore} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore this post" />,
       );
     }
     const postId = c.req.query('post') ?? '';
@@ -410,7 +477,7 @@ export function createApp(deps: AppDeps): Hono {
     if (!post) return c.notFound();
     const path = `/posts/${encodeURIComponent(postId)}`;
     if (action === 'hold') {
-      return c.html(<ConfirmPage question="Hold this post?" {...post} consequence={CONSEQUENCE.hold} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
+      return c.html(<ConfirmPage question="Hold this post?" {...post} consequence={CONSEQUENCE.hold} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold this post" />);
     }
     const link = c.req.query('link') ?? '';
     if (action === 'ignore' && post.matchKeys.includes(link)) {

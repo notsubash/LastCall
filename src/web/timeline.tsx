@@ -1,8 +1,12 @@
+import { heldTagName } from '../core/edits/edits';
 import { FEED_CHECKERS, route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
-import { BUSY, curly, Layout, Pencil, utcTime } from './pages';
+import { Icon, type IconName } from './icons';
+import { BUSY, curly, Layout, utcTime } from './pages';
+import { readsLabel, ReadsChip } from './coverage';
+import { Brand } from './brands';
 import { serviceName } from './service';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
@@ -45,11 +49,21 @@ const NOTICES = {
   failed: "Buffer didn't confirm the change. Lastcall will check it again in a minute.",
   sample_created: 'Sample post created, scheduled 6 months ahead. Change its item in the demo shop, then watch this page.',
   samples_deleted: 'Sample posts deleted from Buffer.',
+  checked: 'Checked your links.',
+  check_wait: 'Links were checked less than 5 minutes ago.',
 } as const;
 export type NoticeCode = keyof typeof NOTICES;
 
 /** The notices that report something going wrong, as opposed to the result of an action. */
 const BAD_NOTICES: NoticeCode[] = ['cant_restore', 'changed', 'not_stale', 'already_held', 'not_held', 'failed'];
+
+/** "Check links now" runs at most this often per user. */
+export const CHECK_EVERY_MS = 5 * 60_000;
+
+/** How long until the user may check links again: 0 when they may now. */
+export function checkWaitMs(lastAt: number | undefined, now: Date): number {
+  return lastAt === undefined ? 0 : Math.max(0, lastAt + CHECK_EVERY_MS - now.getTime());
+}
 
 /** A live hold in `held` wins; otherwise the post verdict. A failed hold shows the verdict. */
 export function badgeFor(row: TimelineRow): Badge {
@@ -108,6 +122,15 @@ export function dueIn(now: Date, dueAt: string): string {
   return `in ${plural(Math.floor(ms / DAY_MS), 'day')}`;
 }
 
+/** How long ago something happened, in words. A time a moment ahead (clock skew) is "just now". */
+export function ago(now: Date, at: Date): string {
+  const ms = now.getTime() - at.getTime();
+  if (ms < MINUTE_MS) return 'just now';
+  if (ms < HOUR_MS) return `${plural(Math.floor(ms / MINUTE_MS), 'minute')} ago`;
+  if (ms < DAY_MS) return `${plural(Math.floor(ms / HOUR_MS), 'hour')} ago`;
+  return `${plural(Math.floor(ms / DAY_MS), 'day')} ago`;
+}
+
 /** What happens to this post if nobody touches it. Fresh posts say nothing: only trouble earns a line. */
 export function stakes(row: TimelineRow, badge: Badge, now: Date): string | undefined {
   if (badge === 'Stale') return `It publishes ${dueIn(now, row.dueAt)} unless you hold it.`;
@@ -116,17 +139,39 @@ export function stakes(row: TimelineRow, badge: Badge, now: Date): string | unde
 }
 
 /** The next 30 days, the span the queue covers. */
-const RULER_DAYS = 30;
+const CALENDAR_DAYS = 30;
 
-export type RulerMark = { at: number; kind: 'fresh' | 'stale' | 'held' | 'query' | 'nolink' };
-const MARK_KIND: Record<Badge, RulerMark['kind']> = { Fresh: 'fresh', Stale: 'stale', Held: 'held', "Can't check": 'query', Checking: 'query', 'Not checked yet': 'query', 'No link': 'nolink' };
+/** One link of one post on the calendar: `index` is its place in the post's links (its evidence). */
+export type CalendarLink = { postId: string; index: number; time: string; host: string; badge: Badge };
+export type CalendarDay = { day: string; today: boolean; links: CalendarLink[] };
 
-/** Each post's place on the ruler, as a percentage of the next 30 days. Anything later sits at the far end. */
-export function rulerMarks(rows: TimelineRow[], now: Date): RulerMark[] {
-  return rows.map((row) => {
-    const at = ((Date.parse(row.dueAt) - now.getTime()) / (RULER_DAYS * DAY_MS)) * 100;
-    return { at: Math.round(Math.min(100, Math.max(0, at)) * 10) / 10, kind: MARK_KIND[badgeFor(row)] };
-  });
+/** A link's own badge: Held while its post is held, otherwise its latest verdict. */
+function linkBadge(row: TimelineRow, link: LinkEvidence): Badge {
+  if (row.hold?.state === 'held') return 'Held';
+  return link.verdict ? VERDICT_BADGE[link.verdict.verdict] : 'Not checked yet';
+}
+
+/**
+ * The next 30 days in `zone`, today first, each with the counted links being shared that day in time order. A post
+ * already due (a held post past its time) shows today; one after the 30 days is left out.
+ */
+export function calendarDays(rows: TimelineRow[], now: Date, zone = rows[0]?.timezone ?? 'UTC'): CalendarDay[] {
+  const key = (at: Date, tz: string) => formatter(tz, YMD, 'en-CA').format(at);
+  const days: CalendarDay[] = Array.from({ length: CALENDAR_DAYS }, (_, i) => ({ day: key(new Date(now.getTime() + i * DAY_MS), zone), today: i === 0, links: [] }));
+  const byDay = new Map(days.map((d) => [d.day, d]));
+  const sorted = [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+  for (const row of sorted) {
+    const at = new Date(row.dueAt);
+    const day = at < now ? days[0] : byDay.get(key(at, row.timezone));
+    if (!day) continue;
+    const time = formatter(row.timezone, HH_MM).format(at);
+    (row.links ?? []).forEach((link, index) => {
+      if (link.ignored) return;
+      const host = (URL.parse(link.resolvedUrl ?? link.displayUrl)?.hostname ?? link.displayUrl).replace(/^www\./, '');
+      day.links.push({ postId: row.postId, index, time, host, badge: linkBadge(row, link) });
+    });
+  }
+  return days;
 }
 
 /** A day heading, with "Today" or "Tomorrow" in the row's own time zone. */
@@ -164,84 +209,190 @@ export function excerptParts(excerpt: string, hosts: string[], staleUrls: string
   return parts;
 }
 
-/** The post's own words in serif. The marked link's underline runs on as the leader to the margin. */
+/** The post's own words, as written. Links show without their scheme; the Stale one is underlined in the status colour. */
 function Excerpt({ parts }: { parts: ExcerptPart[] }) {
-  const firstMark = parts.findIndex((p) => p.marked);
+  const last = parts.length - 1;
   return (
     <p class="excerpt">
       {parts.map((part, i) => {
-        if (part.marked) {
-          return (
-            <>
-              <span class="mark">{part.text}</span>
-              {i === firstMark && <span class="leader" aria-hidden="true" />}
-            </>
-          );
-        }
-        return firstMark >= 0 && i > firstMark ? <span class="after">{part.text}</span> : part.text;
+        const cut = i === last && part.text.endsWith('…');
+        const text = cut ? part.text.slice(0, -1) : part.text;
+        const shown = part.marked ? <span class="mark">{text}</span> : part.link ? <span class="url">{text}</span> : text;
+        return cut ? (
+          <>
+            {shown}
+            <span class="cut">…</span>
+          </>
+        ) : (
+          shown
+        );
       })}
     </p>
   );
 }
 
+/** A link's verdict in words: the badge, and the reason when there is one. */
+function verdictText(link: LinkEvidence): string {
+  if (!link.verdict) return 'Not checked yet';
+  const badge = VERDICT_BADGE[link.verdict.verdict];
+  return link.verdict.reason ? `${badge}: ${link.verdict.reason}` : badge;
+}
+
+/** Who said it, as a person would name it. Unknown sources keep their own name. */
+const SOURCE_NAME: Record<string, string> = {
+  'shopify-feed': 'the shop’s product feed',
+  woocommerce: 'the shop’s product data',
+  'youtube-oembed': 'YouTube',
+  greenhouse: 'the job board',
+  lever: 'the job board',
+  ashby: 'the job board',
+  jsonld: 'the page’s structured data',
+  'page-hints': 'the page’s text',
+  http: 'the page',
+  shortener: 'the short link',
+};
+const UTC_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+/** "11:58 UTC on 30 Oct". */
+const at = (when: Date) => `${when.toISOString().slice(11, 16)} UTC on ${UTC_DAY.format(when)}`;
+const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+
 /**
- * Why the post has its badge (FR-H2): each link, the evidence its latest verdict cites, conflicts and notice, and
- * "Ignore this link" (FR-F4) for each link that still counts.
+ * What Lastcall read for a link, in one sentence, from stored fields only: the evidence its verdict rests on (the one
+ * at the tier it used), what that said and when, and the verdict.
  */
-function EvidenceDrawer({ postId, links, csrf }: { postId: string; links: LinkEvidence[]; csrf: string }) {
+export function evidenceSentence(link: LinkEvidence): string {
+  const v = link.verdict;
+  if (!v) return 'Not checked yet.';
+  if (v.needsConfirmation) return `The page looked gone at ${at(v.needsConfirmation)}. Lastcall checks again before calling it Stale.`;
+  if (v.verdict === 'cant_check') return `Lastcall couldn’t read this link at ${at(v.decidedAt)}: ${v.reason}.`;
+  const e = link.evidence.find((x) => x.tier === v.tierUsed) ?? link.evidence[0];
+  if (!e) return `${verdictText(link)} at ${at(v.decidedAt)}.`;
+  if (v.verdict === 'fresh' && v.tierUsed === 3) return `The page loaded at ${at(e.fetchedAt)}. It says nothing about stock or status.`;
+  return `${cap(SOURCE_NAME[e.source] ?? e.source)} said “${e.detail}” at ${at(e.fetchedAt)}, so this link is ${verdictText(link)}.`;
+}
+
+const VERDICT_ICON: Record<string, IconName> = { fresh: 'check-circle', stale: 'warning-circle', cant_check: 'question', checking: 'hourglass-medium' };
+
+/**
+ * One link of a post (FR-H2): the sentence first, then the details behind it (where it redirects, what reads it,
+ * every piece of evidence the verdict cites, conflicts, a notice), and "Ignore link" (FR-F4) while it still counts.
+ */
+function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence; csrf: string }) {
+  const redirect = link.resolvedUrl && link.resolvedUrl !== link.displayUrl ? link.resolvedUrl : undefined;
+  const value = link.verdict?.verdict;
   return (
-    <details>
-      <summary>Evidence</summary>
-      {links.map((link) => (
-        <div class="link-evidence">
-          <p>
-            {link.displayUrl}
-            {link.resolvedUrl && link.resolvedUrl !== link.displayUrl ? ` → ${link.resolvedUrl}` : ''}
-          </p>
-          <p>{link.verdict ? `Last checked ${utcTime(link.verdict.decidedAt)}` : 'Not checked yet'}</p>
-          {link.ignored ? (
-            <p>
-              <strong>Ignored</strong>
-            </p>
-          ) : (
-            <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
-              <input type="hidden" name="csrf" value={csrf} />
-              <input type="hidden" name="matchKey" value={link.displayUrl} />
-              <button type="submit">Ignore this link</button>
-            </form>
-          )}
-          {link.verdict?.notice && <p>Notice: {link.verdict.notice}</p>}
-          {link.evidence.map((e) => (
-            <dl class="evidence">
-              <dt>Tier</dt>
-              <dd>{e.tier}</dd>
-              <dt>Source</dt>
-              <dd>{e.source}</dd>
-              <dt>Says</dt>
-              <dd>{e.says}</dd>
-              <dt>Detail</dt>
-              <dd>{e.detail}</dd>
-              <dt>Excerpt</dt>
-              <dd class="raw">{e.rawExcerpt}</dd>
-              <dt>Fetched</dt>
-              <dd>{utcTime(e.fetchedAt)}</dd>
-            </dl>
-          ))}
-          {link.verdict && link.verdict.conflicts.length > 0 && (
+    <section class={`link-evidence v-${link.ignored ? 'ignored' : (value ?? 'none')}`}>
+      <div class="ev-head">
+        <p class="ev-url">{link.displayUrl}</p>
+        <a class="button small ghost" href={redirect ?? link.displayUrl} target="_blank" rel="noopener noreferrer">
+          <Icon name="arrow-square-out" />
+          Open link
+        </a>
+      </div>
+      <p class="ev-says">
+        <Icon name={link.ignored ? 'eye-slash' : (VERDICT_ICON[value ?? ''] ?? 'clock')} />
+        <span>{link.ignored ? 'It no longer counts toward this post’s badge.' : curly(evidenceSentence(link))}</span>
+      </p>
+      {link.ignored && <p class="ev-ignored">Ignored</p>}
+      {link.verdict?.notice && <p class="ev-note">Notice: {link.verdict.notice}</p>}
+      <details class="ev-more">
+        <summary>Details</summary>
+        <dl class="ev-facts">
+          {redirect && (
             <>
-              <p>Conflicts</p>
-              <ul>
-                {link.verdict.conflicts.map((conflict) => (
-                  <li>{conflict}</li>
-                ))}
-              </ul>
+              <dt>Redirects to</dt>
+              <dd class="ev-wrap">{redirect}</dd>
             </>
           )}
-        </div>
-      ))}
+          <dt>Read by</dt>
+          <dd>
+            <ReadsChip reads={readsLabel(link)} />
+          </dd>
+          <dt>Checked</dt>
+          <dd>{link.verdict ? `Last checked ${utcTime(link.verdict.decidedAt)}` : 'Not checked yet'}</dd>
+        </dl>
+        {link.evidence.map((e) => (
+          <dl class="evidence">
+            <dt>Tier</dt>
+            <dd>{e.tier}</dd>
+            <dt>Source</dt>
+            <dd>{e.source}</dd>
+            <dt>Says</dt>
+            <dd>{e.says}</dd>
+            <dt>Detail</dt>
+            <dd>{e.detail}</dd>
+            <dt>Excerpt</dt>
+            <dd class="raw">{e.rawExcerpt}</dd>
+            <dt>Fetched</dt>
+            <dd>{utcTime(e.fetchedAt)}</dd>
+          </dl>
+        ))}
+        {link.verdict && link.verdict.conflicts.length > 0 && (
+          <div class="ev-conflicts">
+            <p class="ev-sub">Conflicts</p>
+            <ul>
+              {link.verdict.conflicts.map((conflict) => (
+                <li>{conflict}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </details>
+      {!link.ignored && (
+        <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <input type="hidden" name="matchKey" value={link.displayUrl} />
+          <button type="submit" class="small ghost">
+            <Icon name="eye-slash" />
+            Ignore link
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+/** Buffer has no address for one post, so this opens Buffer and says where the post is. */
+function OpenBuffer({ row }: { row: TimelineRow }) {
+  const held = row.hold?.state === 'held';
+  return (
+    <p class="ev-buffer">
+      <a class="button small" href="https://publish.buffer.com" target="_blank" rel="noopener noreferrer">
+        <Icon name="arrow-square-out" />
+        Open Buffer
+      </a>
+      <span>{held ? `In your Buffer drafts, tagged ${heldTagName(row.hold!.reason)}` : 'Find this post in your Buffer queue'}</span>
+    </p>
+  );
+}
+
+/** Why the post has its badge: each link, then where the post is in Buffer. Open when the page was asked for it. */
+function EvidenceDrawer({ row, csrf, open }: { row: TimelineRow; csrf: string; open: boolean }) {
+  const cut = [...row.excerpt].length >= EXCERPT_CHARS;
+  return (
+    <details {...(open && { open: true })}>
+      <summary>Show evidence</summary>
+      <div class="drawer">
+        {row.links!.map((link) => (
+          <LinkFacts postId={row.postId} link={link} csrf={csrf} />
+        ))}
+        <OpenBuffer row={row} />
+        {cut && <p class="ev-cut">Lastcall keeps only the first 80 characters of each post.</p>}
+      </div>
     </details>
   );
 }
+
+/** Each badge as a chip: its colour class and its icon. Colour is never alone: the word is always there. */
+export const BADGE_CHIP: Record<Badge, [string, IconName]> = {
+  Fresh: ['is-fresh', 'check-circle'],
+  Stale: ['is-stale', 'warning-circle'],
+  Held: ['is-held', 'pause-circle'],
+  "Can't check": ['is-query', 'question'],
+  Checking: ['is-pending', 'hourglass-medium'],
+  'Not checked yet': ['is-pending', 'clock'],
+  'No link': ['is-nolink', 'link-break'],
+};
 
 /** A row's class: only Stale and Held carry a mark; the rest are plain text. */
 const BADGE_LOOK: Record<Badge, string> = {
@@ -268,7 +419,45 @@ function moveClass(row: TimelineRow, now: Date): string {
   return justMarked ? ' post-new' : '';
 }
 
-function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date }) {
+const safeId = (id: string) => id.replace(/[^\w-]/g, '-');
+
+/** The one thing to do about a post, if any: Hold post when it is Stale, Restore post when it is held. */
+function PostAction({ row, badge, csrf }: { row: TimelineRow; badge: Badge; csrf: string }) {
+  if (badge === 'Stale') {
+    return (
+      <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`} {...BUSY}>
+        <input type="hidden" name="csrf" value={csrf} />
+        <button type="submit" class="primary">
+          <Icon name="pause-circle" />
+          Hold post
+        </button>
+      </form>
+    );
+  }
+  if (badge !== 'Held') return null;
+  return (
+    <form method="post" action={`/holds/${row.hold!.id}/restore`} {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <button type="submit" class="primary">
+        <Icon name="arrow-counter-clockwise" />
+        Restore post
+      </button>
+    </form>
+  );
+}
+
+/** The channel: its logo, and its name with the service in words. */
+const Channel = ({ row }: { row: TimelineRow }) => (
+  <span class="channel">
+    <Brand service={row.service} />
+    <span>
+      {row.channelName} on {serviceName(row.service)}
+      {row.channelDisconnected ? ' (disconnected)' : ''}
+    </span>
+  </span>
+);
+
+function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now: Date; open: boolean }) {
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
   const staleUrls = (row.links ?? []).filter((l) => !l.ignored && l.verdict?.verdict === 'stale').flatMap((l) => [l.displayUrl, ...(l.resolvedUrl ? [l.resolvedUrl] : [])]);
@@ -278,63 +467,56 @@ function PostRow({ row, csrf, now }: { row: TimelineRow; csrf: string; now: Date
   const move = moveClass(row, now);
   const next = stakes(row, badge, now);
   const shopLink = row.sample ? row.links?.[0]?.displayUrl : undefined;
+  const [chip, icon] = BADGE_CHIP[badge];
+  const soon = badge !== 'Held' && Date.parse(row.dueAt) - now.getTime() < DAY_MS;
   return (
-    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${move}`} style={`--vt: post-${row.postId.replace(/[^\w-]/g, '-')}`}>
-      <p class="time">{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</p>
+    <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${move}`} style={`--vt: post-${safeId(row.postId)}`}>
+      <p class="time">
+        <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</time>
+        {soon && <span class="until">{dueIn(now, row.dueAt)}</span>}
+      </p>
       <div class="copy">
         <Excerpt parts={parts} />
         <p class="byline">
-          <span>
-            {row.channelName} on {serviceName(row.service)}
-            {row.channelDisconnected ? ' (disconnected)' : ''}
-          </span>
+          <Channel row={row} />
           {row.sample && <span class="tag">Sample</span>}
           {offPage.length > 0 && <span>Links: {offPage.join(', ')}</span>}
         </p>
+        {row.links && row.links.length > 0 && <EvidenceDrawer row={row} csrf={csrf} open={open} />}
       </div>
       <div class="note">
-        <p class="verdict">{curly(badgeText(row, badge))}</p>
+        <p class="verdict">
+          <span class={`chip ${chip}${move ? ' flap' : ''}`}>
+            <Icon name={icon} />
+            {curly(badgeText(row, badge))}
+          </span>
+        </p>
         {move === ' post-back' && (
           <p class="restored">
+            <Icon name="check-circle" />
             Restored
-            <Pencil mark="tick" />
           </p>
         )}
         {next && <p class="stakes">{curly(next)}</p>}
-        {row.links && row.links.length > 0 && <EvidenceDrawer postId={row.postId} links={row.links} csrf={csrf} />}
         {shopLink && badge !== 'Held' && (
           <p class="problem">
             <a href={shopLink} target="_blank" rel="noopener">
-              Open in the demo shop
+              <Icon name="storefront" />
+              Open demo shop
             </a>
           </p>
         )}
         {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
         {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
-          <p class="problem">Every link on this post is ignored, so Lastcall can’t tell when to restore it. Use Restore now.</p>
+          <p class="problem">Every link is ignored, so Lastcall can’t tell when to restore it.</p>
         )}
-        {badge === 'Held' && row.hold?.tagless && <p class="problem">Held without a tag: Buffer didn’t let Lastcall add one. It’s in your Buffer drafts.</p>}
+        {badge === 'Held' && row.hold?.tagless && <p class="problem">Held without a tag: Buffer didn’t let Lastcall add one.</p>}
         {error && (row.hold?.state === 'failed' || row.hold?.state === 'held') && (
           <p class="problem problem-bad">
             {row.hold.state === 'failed' ? 'Hold failed' : 'Restore failed'}: {error}
           </p>
         )}
-        {badge === 'Stale' && (
-          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`} {...BUSY}>
-            <input type="hidden" name="csrf" value={csrf} />
-            <button type="submit" class="primary">
-              Hold
-            </button>
-          </form>
-        )}
-        {badge === 'Held' && (
-          <form method="post" action={`/holds/${row.hold!.id}/restore`} {...BUSY}>
-            <input type="hidden" name="csrf" value={csrf} />
-            <button type="submit" class="primary">
-              Restore now
-            </button>
-          </form>
-        )}
+        <PostAction row={row} badge={badge} csrf={csrf} />
       </div>
     </li>
   );
@@ -426,19 +608,271 @@ function Skeleton() {
   );
 }
 
+/** A day shows this many links; the rest open as a list of the day's posts. */
+const DAY_CHIPS = 3;
+
+/** Where a calendar card sends you for the evidence: the list, with that row's evidence open. */
+const evidenceHref = (postId: string) => `/?evidence=${encodeURIComponent(postId)}#live-post-${postId}`;
+
+/** One post as a card over the calendar: when, its status, its words, its channel, and the one thing to do. */
+function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now: Date; id: string }) {
+  const badge = badgeFor(row);
+  const [chip, icon] = BADGE_CHIP[badge];
+  const due = new Date(row.dueAt);
+  return (
+    <div popover="auto" id={id} class="pop post-card" aria-label={`Post at ${formatter(row.timezone, HH_MM).format(due)}`}>
+      <div class="pc-head">
+        <p class="pc-when">
+          <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(due)}</time>
+          <span>{formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(due)}</span>
+        </p>
+        <span class={`chip ${chip}`}>
+          <Icon name={icon} />
+          {curly(badgeText(row, badge))}
+        </span>
+      </div>
+      <Excerpt parts={excerptParts(row.excerpt, row.hosts, [])} />
+      <p class="byline">
+        <Channel row={row} />
+      </p>
+      {stakes(row, badge, now) && <p class="stakes">{curly(stakes(row, badge, now)!)}</p>}
+      <div class="pc-actions">
+        <PostAction row={row} badge={badge} csrf={csrf} />
+        {row.links && row.links.length > 0 && (
+          <a class="button ghost" href={evidenceHref(row.postId)}>
+            Show evidence
+          </a>
+        )}
+        <button type="button" class="ghost pc-close" popovertarget={id} popovertargetaction="hide">
+          <Icon name="x" />
+          <span class="sr">Close post</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The next 30 days as a departures board: a split-flap date per day, today lit, weekends tinted, and a chip per link
+ * being shared. A chip opens its post as a card; "+N more" opens the whole day. Without popovers, chips are links to
+ * the list.
+ */
+function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: string }) {
+  const days = calendarDays(rows, now);
+  const byId = new Map(rows.map((r) => [r.postId, r]));
+  const weekday = formatter('UTC', { weekday: 'short' });
+  const month = formatter('UTC', { month: 'short' });
+  const longDate = formatter('UTC', { weekday: 'long', day: 'numeric', month: 'long' });
+  const noon = (day: string) => new Date(`${day}T12:00:00Z`);
+  const span = [...new Set([days[0]!, days[days.length - 1]!].map((d) => formatter('UTC', { month: 'long' }).format(noon(d.day))))].join(' – ');
+  const linkCount = days.reduce((n, d) => n + d.links.length, 0);
+  const postCount = new Set(days.flatMap((d) => d.links.map((l) => l.postId))).size;
+  return (
+    <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
+      <header class="cal-head">
+        <h2 id="cal-title">
+          {span} <span>{noon(days[days.length - 1]!.day).getUTCFullYear()}</span>
+        </h2>
+        <p class="cal-count">
+          <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'}
+        </p>
+      </header>
+      <ol class="cal">
+        {days.map((d, i) => {
+          const date = noon(d.day);
+          const first = i === 0 || d.day.endsWith('-01');
+          const weekend = [0, 6].includes(date.getUTCDay());
+          const more = d.links.length - DAY_CHIPS;
+          const dayPosts = [...new Set(d.links.map((l) => l.postId))].map((id) => byId.get(id)!);
+          const dayId = `pd-${d.day}`;
+          return (
+            <li class={`cal-day${d.today ? ' is-today' : ''}${weekend ? ' is-weekend' : ''}${d.links.length === 0 ? ' is-quiet' : ''}`}>
+              <p class="cal-date">
+                <span class="cal-wd">{d.today ? 'Today' : weekday.format(date)}</span>
+                <span class="cal-dn">{date.getUTCDate()}</span>
+                {first && <span class="cal-mon">{month.format(date)}</span>}
+              </p>
+              {d.links.length > 0 && (
+                <ul class="cal-links">
+                  {d.links.slice(0, DAY_CHIPS).map((l) => {
+                    const row = byId.get(l.postId)!;
+                    const [chip, icon] = BADGE_CHIP[l.badge];
+                    const name = `${l.time}, ${l.host}, ${curly(l.badge)}, ${row.channelName}`;
+                    const face = (
+                      <>
+                        <Brand service={row.service} />
+                        <time>{l.time}</time>
+                        <span class="cal-host">{l.host}</span>
+                        <Icon name={icon} />
+                      </>
+                    );
+                    return (
+                      <li>
+                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name}>
+                          {face}
+                        </button>
+                        <a class={`cal-chip cal-chip-link ${chip}`} href={evidenceHref(l.postId)} aria-label={name}>
+                          {face}
+                        </a>
+                      </li>
+                    );
+                  })}
+                  {more > 0 && (
+                    <li>
+                      <button type="button" class="cal-more" popovertarget={dayId} aria-label={`${more} more on ${longDate.format(date)}`}>
+                        +{more} more
+                      </button>
+                      <a class="cal-more cal-chip-link" href={`/#day-${d.day}`}>
+                        +{more} more
+                      </a>
+                    </li>
+                  )}
+                </ul>
+              )}
+              {dayPosts.map((row) => (
+                <PostCard row={row} csrf={csrf} now={now} id={`pc-${safeId(row.postId)}`} />
+              ))}
+              {more > 0 && (
+                <div popover="auto" id={dayId} class="pop day-card" aria-label={longDate.format(date)}>
+                  <div class="pc-head">
+                    <h3>{d.today ? 'Today' : longDate.format(date)}</h3>
+                    <button type="button" class="ghost pc-close" popovertarget={dayId} popovertargetaction="hide">
+                      <Icon name="x" />
+                      <span class="sr">Close day</span>
+                    </button>
+                  </div>
+                  <ul class="day-items">
+                    {dayPosts.map((row) => {
+                      const badge = badgeFor(row);
+                      const [chip, icon] = BADGE_CHIP[badge];
+                      return (
+                        <li>
+                          <button type="button" class={`day-item ${chip}`} popovertarget={`pc-${safeId(row.postId)}`}>
+                            <time>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</time>
+                            <span class="day-words">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
+                            <span class="day-meta">
+                              <Brand service={row.service} />
+                              <Icon name={icon} />
+                              {curly(badge)}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+            </li>
+          );
+        })}
+        {Array.from({ length: (7 - (days.length % 7)) % 7 }, () => (
+          <li class="cal-pad" aria-hidden="true" />
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** Sync and check times in words, with the exact UTC time a hover away. */
+function Times({ summary, now }: { summary: Summary; now: Date }) {
+  const { lastSyncAt, nextSyncAt, nextCheckAt } = summary;
+  const at = (label: string, when: Date, words: string) => (
+    <time datetime={when.toISOString()} title={`${label} ${utcTime(when)}`}>
+      {words}
+    </time>
+  );
+  return (
+    <p class="times">
+      <Icon name="clock" />
+      <span>{lastSyncAt ? <>Synced {at('Last sync', lastSyncAt, ago(now, lastSyncAt))}</> : 'Not synced yet'}</span>
+      {nextSyncAt && <span>Next sync {at('Next sync', nextSyncAt, dueIn(now, nextSyncAt.toISOString()))}</span>}
+      {nextCheckAt && <span>Next check {at('Next check', nextCheckAt, dueIn(now, nextCheckAt.toISOString()))}</span>}
+    </p>
+  );
+}
+
+/** Check links now: a POST while it may run; while it cools down, the wait instead. */
+function CheckNow({ csrf, waitMs }: { csrf: string; waitMs: number }) {
+  if (waitMs > 0) {
+    return (
+      <button type="button" class="small check-now" disabled>
+        <Icon name="clock" />
+        Check again in {Math.ceil(waitMs / 60_000)} min
+      </button>
+    );
+  }
+  return (
+    <form method="post" action="/check" class="check-now" {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <button type="submit" class="small">
+        <Icon name="arrows-clockwise" />
+        Check links now
+      </button>
+    </form>
+  );
+}
+
+/**
+ * The empty queue, drawn for Lastcall: a departures board with nothing on it. A clock, split-flap tiles waiting at
+ * 00:00, and in the last row the logo's lifted square, out of its dashed gap, ready for the first post.
+ */
+function EmptyBoard() {
+  const tiles = (y: number) =>
+    [16, 32, 52, 68].map((x) => (
+      <g class="ill-tile">
+        <rect x={x} y={y} width="14" height="20" rx="3" />
+        <path d={`M${x} ${y + 10}h14`} />
+      </g>
+    ));
+  return (
+    <svg class="ill board-ill" viewBox="0 0 240 150" aria-hidden="true">
+      <rect class="ill-card" x="4" y="4" width="232" height="142" rx="12" />
+      <circle class="ill-line" cx="24" cy="24" r="9" />
+      <path class="ill-hand" d="M24 24v-5.5" />
+      <path class="ill-line" d="M24 24h4" />
+      <rect class="ill-ink" x="40" y="20" width="44" height="8" rx="3" />
+      <path class="ill-perf" d="M16 42h208" />
+      {[54, 86, 118].map((y, i) => (
+        <g class={`ill-row ill-row-${i}`}>
+          {tiles(y)}
+          <circle class="ill-colon" cx="49" cy={y + 6} r="1.2" />
+          <circle class="ill-colon" cx="49" cy={y + 14} r="1.2" />
+          <rect class="ill-soft" x="92" y={y + 6} width={[84, 64, 74][i]} height="8" rx="3" />
+        </g>
+      ))}
+      <rect class="ill-ink" x="196" y="56" width="16" height="16" rx="4" />
+      <rect class="ill-ink" x="196" y="88" width="16" height="16" rx="4" />
+      <rect class="ill-gap" x="196.75" y="120.75" width="14.5" height="14.5" rx="3.5" />
+      <g class="ill-lift">
+        <rect x="208" y="104" width="16" height="16" rx="4" transform="rotate(12 216 112)" />
+      </g>
+    </svg>
+  );
+}
+
 export function TimelinePage(props: {
   email: string;
   groups: DayGroup[];
   summary: Summary;
   csrf: string;
   notice?: string;
+  /** For `?notice=checked`: how many links were checked. */
+  noticeCount?: number;
   shopHost?: string;
   now?: Date;
+  view?: 'list' | 'calendar';
+  /** The post whose evidence opens with the page (a calendar card's "Show evidence"). */
+  openEvidence?: string;
+  /** How long until Check links now may run again. */
+  checkWait?: number;
 }) {
   const { email, groups, summary, csrf } = props;
   const now = props.now ?? new Date();
+  const calendar = props.view === 'calendar';
   const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
-  const notice = known ? NOTICES[props.notice as NoticeCode] : undefined;
+  const count = props.noticeCount;
+  const notice = !known ? undefined : props.notice === 'checked' && count !== undefined ? `Checked ${count} ${count === 1 ? 'link' : 'links'}.` : NOTICES[props.notice as NoticeCode];
+  const bad = BAD_NOTICES.includes(props.notice as NoticeCode);
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
   const rows = groups.flatMap((g) => g.rows);
   const loading = summary.syncing === true && rows.length === 0;
@@ -448,103 +882,164 @@ export function TimelinePage(props: {
   // First checks land within minutes of a sync; a link that never gets one (at the check cap, say) stops the reloads.
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
-  const needs = groups.flatMap((g) => g.rows.filter((r) => badgeFor(r) === 'Stale').map((row) => ({ row })));
+  // The live reload keeps the page as it is: the same view, the same open evidence.
+  const refresh = `${LIVE_REFRESH}${calendar ? '&view=calendar' : ''}${props.openEvidence ? `&evidence=${encodeURIComponent(props.openEvidence)}` : ''}`;
+  const needs = rows.filter((r) => badgeFor(r) === 'Stale');
   const empty = 'Your queue has no upcoming posts';
   const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');
   return (
-    <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh: LIVE_REFRESH })}>
+    <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh })}>
       {notice && (
-        <p class={`notice${BAD_NOTICES.includes(props.notice as NoticeCode) ? ' notice-bad' : ''}`} role="status">
-          {curly(notice)}
+        <p class={`notice${bad ? ' notice-bad' : ''}`} role="status">
+          <Icon name={bad ? 'warning-circle' : 'check-circle'} />
+          <span>{curly(notice)}</span>
         </p>
       )}
-      {summary.lastSyncFailed && <p class="notice notice-bad">Last sync failed. This is what Lastcall saw before it.</p>}
+      {summary.lastSyncFailed && (
+        <p class="notice notice-bad">
+          <Icon name="warning-circle" />
+          <span>Last sync failed. This is what Lastcall saw before it.</span>
+        </p>
+      )}
       {summary.rateLimitedMinutes !== undefined && (
         <p class="notice notice-bad">
-          Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
+          <Icon name="hourglass-medium" />
+          <span>
+            Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
+          </span>
         </p>
       )}
-      {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
+      {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && (
+        <p class="notice notice-bad">
+          <Icon name="storefront" />
+          <span>{curly(DEMO_DOWN)}</span>
+        </p>
+      )}
       {frozen > 0 && (
-        <p class="notice">
-          {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Posts held for other reasons won’t restore on their own until you unfreeze. '}
-          <a href="/freeze">Unfreeze</a>
+        <p class="notice notice-frozen">
+          <Icon name="snowflake" />
+          <span>
+            {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Posts held for other reasons won’t restore on their own until you unfreeze. '}
+            <a href="/freeze">Unfreeze posts</a>
+          </span>
         </p>
       )}
-      <section id="live-board" class="board wide ruled">
-        <div class="board-copy">
+      <section id="live-board" class={`board${needs.length > 0 ? ' board-needs' : ''}`}>
+        <div class="board-head">
           <h1 class="headline" data-say>
             {curly(heading)}
           </h1>
-          {needs.length > 0 && (
-            <ul class="needs">
-              {needs.map(({ row }) => (
-                <li>
-                  <a href={`#live-post-${row.postId}`}>
-                    <span class="needs-when">{dueIn(now, row.dueAt)}</span>
-                    <span class="needs-what">{row.staleReason ?? 'stale'}</span>
-                    <span class="needs-post">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          )}
-          {rows.length > 0 && (
-            <div class="ruler" aria-hidden="true">
-              {rulerMarks(rows, now).map((mark) => (
-                <i class={`on-${mark.kind}`} style={`left: ${mark.at}%`} />
-              ))}
-              <span>Today</span>
-              <span>30 days</span>
-            </div>
-          )}
           {rows.length > 0 && (
             <p class="scan">
-              {scanSentence(scan)} {scan.withLinks > 0 && <a href="/coverage">See what Lastcall can read</a>}
+              {scanSentence(scan)}{' '}
+              {scan.withLinks > 0 && (
+                <a href="/insights" class="scan-link">
+                  See insights
+                </a>
+              )}
             </p>
           )}
-          {!loading && groups.length === 0 && (
-            <div class="empty">
-              <p>Posts you schedule for the next 30 days appear here.</p>
-              <a class="button primary" href="/try">
-                Try it with a sample post
+        </div>
+        {needs.length > 0 && (
+          <ul class="needs" aria-label="Posts that need you">
+            {needs.map((row) => (
+              <li>
+                <a href={`#live-post-${row.postId}`} class="need">
+                  <span class="needs-top">
+                    <span class="needs-when">
+                      <Icon name="warning-circle" />
+                      {dueIn(now, row.dueAt)}
+                    </span>
+                    <span class="needs-what">{row.staleReason ?? 'stale'}</span>
+                  </span>
+                  <span class="needs-post">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
+                  <span class="needs-go">
+                    <Brand service={row.service} />
+                    <span>{row.channelName}</span>
+                    <Icon name="arrow-right" />
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!loading && groups.length === 0 && (
+          <div class="tl-empty card">
+            <EmptyBoard />
+            <div class="empty-copy">
+              <p class="empty-lead">Posts you schedule for the next 30 days appear here.</p>
+              <p class="quiet">See the whole story on a sample post first.</p>
+              <a class="button primary big arrow" href="/try">
+                Create a sample post
               </a>
-              <Pencil mark="caret" />
             </div>
-          )}
-        </div>
-        <div class="board-note">
-          {rows.length > 0 && (
-            <ul class="tally">
-              {BADGES.filter((b) => summary.counts[b] > 0).map((b) => (
-                <li>
-                  {summary.counts[b]} {curly(b)}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p class="times">
-            <span>{summary.lastSyncAt ? `Last sync ${utcTime(summary.lastSyncAt)}` : 'Not synced yet'}</span>
-            {summary.nextSyncAt && <span>Next sync {utcTime(summary.nextSyncAt)}</span>}
-            {summary.nextCheckAt && <span>Next check {utcTime(summary.nextCheckAt)}</span>}
-          </p>
-        </div>
+          </div>
+        )}
+        {!loading && (
+          <div class={rows.length > 0 ? 'glance card' : 'glance glance-bare'}>
+            {rows.length > 0 && (
+              <ul class="tally" aria-label="Posts by status">
+                {BADGES.filter((b) => summary.counts[b] > 0).map((b) => {
+                  const [chip, icon] = BADGE_CHIP[b];
+                  return (
+                    <li class={`chip ${chip}`}>
+                      <Icon name={icon} />
+                      {summary.counts[b]} {curly(b)}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            <div class="glance-foot">
+              <Times summary={summary} now={now} />
+              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} />}
+            </div>
+          </div>
+        )}
       </section>
       {loading ? (
-        <section class="day wide ruled">
+        <section class="day">
           <Skeleton />
         </section>
       ) : (
-        groups.map((group) => (
-          <section class="day wide ruled">
-            <h2>{dayLabel(group, now)}</h2>
-            <ul class="posts">
-              {group.rows.map((row) => (
-                <PostRow row={row} csrf={csrf} now={now} />
-              ))}
-            </ul>
-          </section>
-        ))
+        rows.length > 0 && (
+          <>
+            <nav class="view-switch" aria-label="View">
+              <a href="/" {...(!calendar && { 'aria-current': 'page' })}>
+                <Icon name="list-bullets" />
+                List
+              </a>
+              <a href="/?view=calendar" {...(calendar && { 'aria-current': 'page' })}>
+                <Icon name="calendar-dots" />
+                Calendar
+              </a>
+            </nav>
+            {calendar ? (
+              <Calendar rows={rows} now={now} csrf={csrf} />
+            ) : (
+              groups.map((group) => {
+                const label = dayLabel(group, now);
+                const near = /^(Today|Tomorrow), /.exec(label);
+                return (
+                  <section class="day" id={`day-${group.day}`}>
+                    <h2 class="day-head">
+                      <span class="day-name">
+                        {near ? near[1] : label}
+                        {near && <span class="day-date"> {label.slice(near[0].length)}</span>}
+                      </span>
+                      <span class="day-count">{posts(group.rows.length)}</span>
+                    </h2>
+                    <ul class="posts">
+                      {group.rows.map((row) => (
+                        <PostRow row={row} csrf={csrf} now={now} open={props.openEvidence === row.postId} />
+                      ))}
+                    </ul>
+                  </section>
+                );
+              })
+            )}
+          </>
+        )
       )}
     </Layout>
   );
