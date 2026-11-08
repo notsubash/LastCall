@@ -15,8 +15,13 @@ tag ... 4 Mark in stock: the row settles, Fresh and Restored; the card travels b
 line closes and the board reads as it opened. Loop about 13 s. The Stale email from the first version was cut: four
 objects crowded the frame, and the Buffer panel tells the more important truth.
 
-Practice run: the same scene, real buttons. The next control rings, and a "Press this" hint points at it with a
-marching dotted arrow from its right side; the step rail and a one-line caption say what is happening.
+Practice run: the landing's own script (`play` in Story.tsx) at the landing's pace, but the visitor presses the two
+buttons. The demo cursor is the guide: it glides to the next button and rests there while the button wears a pink
+ring, and the story waits for the click; the step rail and caption say what and where. What a press changes flashes
+once where it lands (the post's row, the shop, the Buffer list), Buffer says what moved, and a Discord team alert
+drops in over the shop while the post is Stale. Reduced motion: the same steps as plain buttons. On a phone the
+practice stage is 860 px tall so Drafts is in view. (8 Nov: halos, a ghost hand, a hint pill and a spotlight, cut;
+then a still ring alone, which read as unguided.)
 
 Captured: 1440 wide (dark default and light), 390 compact, the practice still at 1440 and 390, the practice run
 stepped through by script at both widths, the landing at 1440 x 900, 1366 x 768 and 1280 x 800.

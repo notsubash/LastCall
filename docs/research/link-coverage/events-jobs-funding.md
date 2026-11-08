@@ -37,9 +37,9 @@ Tiers: 1 = official API or feed, 2 = JSON-LD, 3 = HTTP status or redirect, 4 = p
 | Greenhouse | `boards.greenhouse.io`, `job-boards.greenhouse.io/<board>/jobs/<id>`, `?gh_jid=` | closed | `boards-api.greenhouse.io/v1/boards/<b>/jobs/<id>` | 1 | 200 / bad 404 | none | **MVP** (as spec) | S |
 | Lever | `jobs.lever.co/<site>/<uuid>` (`jobs.eu.lever.co`) | closed | `api.lever.co/v0/postings/<site>/<id>` | 1 | 200 / bad 404; one 10 s timeout | none | **MVP** | S |
 | Ashby | `jobs.ashbyhq.com/<org>/<uuid>` | closed | posting-api job-board list | 1 | list 200; bad page 404 | none | **MVP** | S |
-| SmartRecruiters | `jobs.smartrecruiters.com/<company>/<id>[-slug]` | closed | `api.smartrecruiters.com/v1/companies/<c>/postings/<id>` (`active`) | 1 | 200 `active:true`; bad 404 | none needed in probe | **Final** | S |
+| SmartRecruiters | `jobs.smartrecruiters.com/<company>/<id>[-slug]` | closed | `api.smartrecruiters.com/v1/companies/<c>/postings/<id>` (`active`) | 1 | 200 `active:true`; bad 404 | none needed in probe | **Built** (Nov 8, decision log 5.81) | S |
 | Workable | `apply.workable.com/<acct>/j/<code>`, `apply.workable.com/j/<code>`, `<acct>.workable.com/jobs/<n>` | closed | `apply.workable.com/api/v1/accounts/<a>/jobs/<code>` (`state`) | 1 (undocumented) | 200 `state:published`; bad page redirects to `?not_found=true` | none | **Final** (redirect rule + API) | S |
-| Recruitee | `<co>.recruitee.com/o/<slug>` or custom domain `/o/<slug>` | closed | `<co>.recruitee.com/api/offers/` | 1 | 200; page redirects to custom domain; bad 404 | none | **Final** | S |
+| Recruitee | `<co>.recruitee.com/o/<slug>` or custom domain `/o/<slug>` | closed | `<co>.recruitee.com/api/offers/` | 1 | 200; page redirects to custom domain; bad 404 | none | **Built** for `*.recruitee.com/o/<slug>` (Nov 8, 5.81) | S |
 | Teamtailor | `<co>.teamtailor.com/jobs/<id>-<slug>` or custom domain | closed | HTTP 404; `jobs.rss` | 3 (1) | page 200 (small shell); bad 404; RSS 200 | API key for full API | **Final** (HTTP) | S |
 | Personio | `<co>.jobs.personio.de/job/<id>` (`.com`) | closed | `/xml` feed | 1 | XML 200; listed job page 404 (!) | none | **Stretch** (feed only, never page 404) | S |
 | Breezy HR | `<co>.breezy.hr/p/<id>-<slug>` | closed | `<co>.breezy.hr/json`; bad page redirects to root | 1 | 200; bad page redirects to board | none | **Stretch** | S |
