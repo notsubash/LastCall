@@ -6,14 +6,28 @@ Scheduled social posts point at things that can change before the post goes out:
 
 Built on the Buffer API for the Buffer Commit contest (2026).
 
-## Status
+## What's in the app
 
-These parts work today:
-- Buffer sign-in (OAuth + PKCE), with the token pair encrypted at rest.
-- A signed-in page that lists your organizations and channels.
-- One gateway that every Buffer API call goes through. It logs each request before sending it and refuses anything that could publish.
+Sign in with Buffer, and Lastcall reads your scheduled posts and checks the links in them. Everything below works today.
 
-Next up: token refresh, queue sync, link checks, and holding and restoring posts. The plan is in [docs/roadmap.md](docs/roadmap.md).
+| Page | What you do there |
+|---|---|
+| **Landing** (`/`, signed out) | Read the promise and watch a 12-second demo, played on the app's own screens and the real demo shop: a tee sells out, the post goes Stale, you hold it, the tee comes back, the post is restored |
+| **Timeline** (`/`) | See what needs you first, then every upcoming post as a List or a 30-day Calendar. Each post shows its time, words, channel and status (Fresh, Stale, Held, Can't check, Checking, Not checked yet, No link). Hold or restore a post, open its evidence, or check its links now |
+| **Try it** (`/try`) | Do a practice run in the page (nothing touches Buffer), then the real trial: a sample post 6 months ahead, linked to an item in the demo shop you can break and fix |
+| **Insights** (`/insights`) | See how much of your queue Lastcall can read, where your links point, your posting cadence, and what Lastcall caught and held in the last 30 days |
+| **Activity** (`/activity`) | A status page: 30 daily bars for each watched link, then the history of what Lastcall did, important entries first |
+| **Settings** (`/settings`) | Choose which Stale reasons hold a post automatically, how emails arrive, freeze or unfreeze a whole organization, and delete your data |
+
+Emails go out when a post goes Stale, is held or restored, or needs you. Each one leads with one action.
+
+### Design
+
+- **Black and white, one pink.** Dark is the default theme and light is one click away (kept in a cookie, no script). Pink marks what Lastcall does: the logo, primary actions, a held post. Status colours are separate and always come with an icon and a word: yellow is Stale, pink is Held, green is Fresh, grey is Can't check.
+- **A departures board for your queue.** Posts read like departures: a big time, the words, the status. A status that changes flips like a split-flap board, and a held post lifts out of the queue, leaving a dashed gap, the way the logo does.
+- **Icons:** [Phosphor](https://phosphoricons.com) duotone (MIT) and channel logos from [Simple Icons](https://simpleicons.org) (CC0), built into one cached sprite by `npx tsx scripts/icons.ts`.
+- **No script, except where it earns its place:** live pages refresh what changed, and the landing and Try pages load the demo (React and a copy of the Stageshow kit in `src/demo-stage/kit/`, compiled at build time to `src/web/static/demo.js`). Popovers and dialogs use the browser's own Popover API.
+- **Tokens and rules** live in [src/web/css/base.ts](src/web/css/base.ts). Each page adds its own rules in `src/web/css/<page>.ts`.
 
 ## Requirements
 
@@ -57,6 +71,9 @@ The app checks its config at boot and refuses to start if anything is missing or
 | `npx vitest run src/buffer/gateway.test.ts` | One test file (or add `-t "<test name>"`) | 0 |
 | `npm run typecheck` | `tsc --noEmit` over src, tests and scripts | 0 |
 | `npm run certs` | Makes the localhost certificate | 0 |
+| `npm run build:demo` | Rebuilds the landing and Try demo (`src/demo-stage/` → `src/web/static/`). Commit the output: the server image has no build step | 0 |
+| `npx tsx scripts/icons.ts` | Rebuilds the icon and channel-logo sprite (`src/web/icons.svg`) from `ICON_NAMES` and `BRANDS` | 0 |
+| `npx tsx scripts/preview.tsx <dir>` | Renders every page with sample data to `<dir>`, in dark and light, for design review | 0 |
 | `npm run dev` | Runs the app with reload on change, reading `.env` | 1 per sign-in, 2 per load of `/` (cached 5 min) |
 | `npm start` | Runs the app the way production does (`tsx src/server.ts`, no build step) | same as `dev` |
 | `npx tsx harness/corpus.ts` | Rebuilds `harness/corpus.json`: real public URLs with known truth (Shopify `products.json`, ATS job lists, `harness/own-items.json`). About 24 polite fetches | 0 |
@@ -206,7 +223,8 @@ src/
   auth/              seal.ts (AES-GCM) · pkce.ts · oauth.ts (authorize URL, code exchange)
   buffer/            gateway.ts (the only door to api.buffer.com) · guards.ts · documents.ts
   db/                db.ts (SQLite + migrations) · accounts.ts (users and grants)
-  web/               app.tsx (routes) · pages.tsx (JSX views)
+  web/               app.tsx (routes) · pages.tsx (layout, shared views) · one file per page · css/ (design system + page rules)
+  demo-stage/        the landing and Try demo (React + Stageshow kit), built into web/static/
 migrations/          numbered SQL, applied once at boot
 Dockerfile, compose.yaml, Caddyfile   production image, app + HTTPS proxy
 deploy/              cloud-init.yaml (first-boot server setup)
@@ -227,7 +245,7 @@ Rules that keep it safe (the full list is in [CLAUDE.md](CLAUDE.md#non-negotiabl
 | The browser warns about the certificate | Expected with the self-signed cert. Accept it once for `localhost:3443` |
 | Buffer says the redirect URI is invalid | `REDIRECT_URI` doesn't match the registered URI exactly (scheme, port, path, trailing slash) |
 | "Sign-in expired, try again" | You started sign-in more than 10 minutes ago, or on a different host from `REDIRECT_URI` |
-| "Your Buffer session expired" | The access token is past its expiry. Token refresh isn't built yet, so sign in again |
+| "Your Buffer session expired" | Buffer revoked the grant or the refresh failed for good. Sign in again |
 | Startup error naming a variable | That `.env` key is missing or invalid. Fix it and restart |
 | `bash: $'\r': command not found` from `npm run certs` | CRLF line endings. Re-checkout the file (`.gitattributes` pins LF for `*.sh`) |
 
