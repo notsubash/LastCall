@@ -587,6 +587,13 @@ export function createApp(deps: AppDeps): Hono {
     return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });
 
+  // Sign out: drop the session cookie and show the signed-out page. No CSRF token: the cookie is SameSite=Lax, so no
+  // other site's form can send it, and the worst a forged request could do is sign the visitor out.
+  app.post('/auth/logout', (c) => {
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.redirect('/', 303);
+  });
+
   app.route('/operator', createOperatorApp(deps));
 
   app.get('/auth/login', (c) => {

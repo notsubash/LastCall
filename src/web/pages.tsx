@@ -289,6 +289,12 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
                 )}
                 <ThemeChoice back={back} compact />
                 <ThemeSwitch back={back} />
+                <form class="sign-out" method="post" action="/auth/logout">
+                  <button type="submit" class="ghost small has-rail-tip" aria-label="Sign out" data-tip="Sign out" data-tip-side="right">
+                    <Icon name="sign-out" />
+                    <span class="rail-label">Sign out</span>
+                  </button>
+                </form>
                 <form class="rail-toggle" method="post" action="/rail">
                   <input type="hidden" name="back" value={back} />
                   <button type="submit" class="ghost small" aria-controls="rail" aria-expanded="true" data-tip="Fold or unfold the sidebar" data-tip-side="right">

@@ -496,6 +496,20 @@ describe('OAuth sign-in and pages', () => {
       expect(bufferCalls).toBe(callsBefore);
     });
 
+    it('Sign out sits in the rail, clears the session cookie and lands on the signed-out page, with no Buffer request', async () => {
+      const jar = await signIn();
+      expect(await (await home(jar.header())).text()).toContain('action="/auth/logout"');
+      const callsBefore = bufferCalls;
+
+      const res = await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header() } });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/');
+      expect(res.headers.get('set-cookie')).toMatch(/lc_session=;.*Max-Age=0/);
+      await expectSignedOut(await home());
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
     it('a grant that needs reconnecting → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const callsBefore = bufferCalls;

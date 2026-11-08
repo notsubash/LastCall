@@ -273,7 +273,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 }
 /* The rail folds to its icons (a cookie remembers it): labels go, each place keeps its tooltip. */
 body.app { transition: grid-template-columns 260ms var(--out); }
-.rail-toggle { display: contents; }
+.rail-toggle, .sign-out { display: contents; }
+.sign-out button { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
+:root[data-rail="collapsed"] .sign-out button { align-self: center; width: 40px; padding: 0; }
 .rail-toggle button { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
 .rail-toggle .i { transition: transform 260ms var(--out); }
 :root[data-rail="collapsed"] body.app { grid-template-columns: 4.5rem minmax(0, 1fr); }
@@ -320,6 +322,8 @@ body.app { transition: grid-template-columns 260ms var(--out); }
   .rail .brand .logo { width: 2rem; height: 2rem; }
   .rail-foot { flex-direction: row; align-items: center; margin: 0 0 0 auto; padding: 0; }
   .rail-foot .who, .rail-foot .seg, .rail-toggle { display: none; }
+  .sign-out button { width: 40px; padding: 0; }
+  :root[data-rail] .rail .sign-out .rail-label, .rail .sign-out .rail-label { display: none; }
   :root[data-rail="collapsed"] body.app { grid-template-columns: minmax(0, 1fr); }
   :root[data-rail="collapsed"] .rail .rail-label { display: inline; }
   .rail-foot .theme-switch { display: contents; }
