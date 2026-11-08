@@ -37,6 +37,8 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
     case 'greenhouse':
     case 'lever':
     case 'ashby':
+    case 'smartrecruiters':
+    case 'recruitee':
       return jobChain(deps, url);
     case 'page':
       return pageChain(deps, url);

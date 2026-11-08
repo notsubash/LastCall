@@ -1,8 +1,22 @@
 // Insights: numbers and pictures first, a short label under each. Three sections: the last 30 days, the next 30
 // days (cadence, channels, destinations), and what Lastcall can read. The artwork (.ill-*) lives in timeline.ts.
 export const COVERAGE = `.ins-section { margin-top: 2.5rem; }
+/* Filters: channels as chips with their logos, All first, scrolling sideways on a phone; the period as a two-way
+   switch at the end. The chosen chip is lit pink, never colour alone (aria-current and a filled tile). */
+.ins-filters { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem 1.5rem; margin: 0 0 2rem; padding: 0.75rem 0; border-block: 1px solid var(--line); }
+.ins-filter { display: flex; gap: 0.5rem; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.ins-chip { display: inline-flex; align-items: center; gap: 0.5rem; flex: none; min-height: 2.5rem; max-width: 16rem; padding: 0 0.875rem 0 0.75rem; border-radius: 999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); font-size: 0.875rem; font-weight: 600; text-decoration: none; transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease; }
+.ins-chip:hover { background: var(--hover); color: var(--fg); }
+.ins-chip .i, .ins-chip .brand-mark, .ins-chip .brand-tile { width: 1.125rem; height: 1.125rem; }
+.ins-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ins-chip[aria-current] { background: var(--accent-bg); color: var(--fg); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ins-period { flex: none; padding: 0.25rem; border-radius: 999px; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); gap: 0.25rem; }
+.ins-period a { display: inline-grid; place-items: center; min-height: 2rem; padding: 0 0.875rem; border-radius: 999px; color: var(--fg-2); font-size: 0.875rem; font-weight: 600; text-decoration: none; font-variant-numeric: tabular-nums; }
+.ins-period a:hover { color: var(--fg); }
+.ins-period a[aria-current] { background: var(--fg); color: var(--bg); }
 .ins-section:first-of-type { margin-top: 0; }
-.ins-section > h2 { margin-bottom: 1rem; font-size: 1.125rem; }
+.ins-section > h2, .ins-head h2 { margin-bottom: 1rem; font-size: 1.125rem; }
+.ins-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem 1rem; }
 .ins-n { font-size: 2rem; font-weight: 650; line-height: 1; letter-spacing: -0.03em; color: var(--fg); font-variant-numeric: tabular-nums; }
 
 .ins-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.75rem; margin: 0; }

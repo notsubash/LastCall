@@ -115,6 +115,18 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
   .reads-stale { grid-column: 2; justify-content: flex-start; }
 }
 
+/* The platforms by name: a quiet logo cloud in an even grid, every mark in a muted text colour at one visual weight,
+   its own colour on hover. One line under it names the platforms that have no mark. */
+.platforms { margin-top: 2.5rem; }
+.logo-cloud { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
+.logo-cloud li { display: grid; place-items: center; height: 5.5rem; margin: 0; box-shadow: 0.5px 0.5px 0 0.5px var(--line); color: var(--fg-3); transition: color 200ms ease, background-color 200ms ease; }
+.logo-cloud li + li { margin-top: 0; }
+.logo-cloud li:hover { color: var(--brand); background: var(--raised); }
+.logo-cloud svg { display: block; width: auto; max-width: 5.5rem; }
+.platforms-note { max-width: 44rem; margin: 1rem 0 0; font-size: 0.9375rem; line-height: 1.55; color: var(--fg-3); }
+@media (prefers-reduced-motion: reduce) { .logo-cloud li { transition: none; } }
+@media (max-width: 44rem) { .logo-cloud { grid-template-columns: repeat(3, minmax(0, 1fr)); } .logo-cloud li { height: 4.5rem; } }
+
 /* The vows: a crisp row, each an icon, a line and a reason. Then the one number Lastcall can show. */
 .vows { padding: 4.5rem 0 1rem; }
 .vow-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; margin: 2rem 0 0; padding: 0; list-style: none; border-block: 1px solid var(--line); }
@@ -139,7 +151,7 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .try-part-head p { margin: 0; color: var(--fg-2); }
 .safe { display: inline-flex; align-items: center; gap: 0.375rem; padding: 0.25rem 0.75rem 0.25rem 0.5rem; border-radius: 999px; background: var(--fresh-bg); color: var(--fresh); font-size: 0.875rem; font-weight: 600; --tint: var(--fresh); }
 
-/* The practice run: a step rail, a caption that says what to press, the scene (its hint points at the button), a reset. */
+/* The practice run: a step rail, a caption that says what to press and where, the scene, a reset. */
 .practice-frame { position: relative; }
 .practice-frame[data-live] .practice-still { display: none; }
 .practice-still { padding: 1.25rem 1.5rem; border: 1px dashed var(--line-2); border-radius: var(--r); color: var(--fg-2); }
@@ -151,10 +163,20 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .practice-steps li[data-done] { color: var(--fg-2); }
 .practice-steps li[data-done] .practice-n { background: var(--fg); color: var(--bg); box-shadow: none; }
 .practice-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; min-height: 2rem; margin: 0 0 1rem; font-size: 1.125rem; font-weight: 600; color: var(--fg); }
-.practice-turn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem 0.25rem 0.625rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.875rem; font-weight: 700; }
-.practice-turn::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; animation: turn-blink 1.1s ease-in-out infinite; }
-@keyframes turn-blink { 50% { opacity: 0.25; } }
-.practice-foot { display: flex; justify-content: flex-end; margin-top: 0.75rem; }
+/* After signing out: one calm line above the hero, that settles in. */
+.signed-out { margin: 0 0 1.5rem; animation: rise 420ms var(--out) 200ms both; }
+.practice-foot { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
+/* The Try page's map: its two parts as two cards up front, each a link down to its part. */
+.try-map { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.try-map li + li { margin-top: 0; }
+.try-map a { display: flex; align-items: center; gap: 0.875rem; height: 100%; padding: 0.875rem 1rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); text-decoration: none; transition: box-shadow 150ms ease; }
+.try-map a:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.try-map a > span:not(.step) { display: grid; gap: 0.125rem; flex: 1; }
+.try-map small { font-size: 0.8125rem; color: var(--fg-2); }
+.try-map .i { width: 1.125rem; height: 1.125rem; color: var(--accent); }
+.try-part { scroll-margin-top: 1.5rem; }
+#trial-title, #practice-title { scroll-margin-top: 1.5rem; }
+@media (max-width: 44rem) { .try-map { grid-template-columns: minmax(0, 1fr); } }
 
 /* The real trial: numbered steps; choices are cards (logo, name, detail); the chosen one has a pink edge. */
 .trial { display: grid; gap: 2rem; }
@@ -200,5 +222,46 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
   .how-art { max-width: 18rem; }
   .practice-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .closer { padding: 1.75rem 1.25rem; }
+}
+
+/* Docs (/docs): the page list sticks on the left, the article reads in a measure on the right; on a phone the list
+   becomes a row of chips above the article. Tables keep to the measure and scroll sideways on their own if they must. */
+.docs { display: grid; grid-template-columns: 14rem minmax(0, 1fr); gap: 3rem; align-items: start; padding: 2.5rem 0 4rem; }
+.docs-nav { position: sticky; top: 5rem; }
+.docs-nav-title { margin: 0 0 0.75rem; padding-left: 0.75rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
+.docs-nav ul { display: grid; gap: 0.125rem; margin: 0; padding: 0; list-style: none; }
+.docs-nav li + li { margin-top: 0; }
+.docs-nav a { display: flex; align-items: center; gap: 0.625rem; min-height: 2.5rem; padding: 0 0.75rem; border-radius: var(--r-sm); color: var(--fg-2); font-size: 0.9375rem; font-weight: 500; text-decoration: none; }
+.docs-nav a:hover { background: var(--hover); color: var(--fg); }
+.docs-nav a .i { width: 1.125rem; height: 1.125rem; flex: none; }
+.docs-nav a[aria-current] { background: var(--raised); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); --tint: var(--accent); }
+.docs-nav a[aria-current] .i { color: var(--accent); }
+.docs-body h1 { margin: 0; }
+.docs-lede { margin: 0.75rem 0 0; font-size: 1.1875rem; line-height: 1.5; color: var(--fg-2); }
+/* One measure for everything in an article: paragraphs, lists and tables share the same left and right edges. */
+.docs-body { max-width: 46rem; }
+.docs-body > p, .docs-body li { max-width: none; }
+.docs-body ol, .docs-body ul { padding-left: 1.25rem; }
+.docs-body li::marker { color: var(--fg-3); }
+.docs-body table { width: 100%; font-size: 0.9375rem; }
+.docs-body th { white-space: nowrap; }
+.docs-body td:first-child { white-space: nowrap; }
+.docs-service { display: flex; align-items: center; gap: 0.625rem; }
+.docs-service .chat-logo { width: 1.375rem; height: 1.375rem; }
+.docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
+.docs-pager a { display: grid; gap: 0.25rem; padding: 1rem 1.25rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font-weight: 600; text-decoration: none; }
+.docs-pager a:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.docs-pager a span { font-size: 0.8125rem; font-weight: 500; color: var(--fg-3); }
+.docs-next { grid-column: 2; text-align: right; }
+@media (max-width: 44rem) {
+  .docs-body td:first-child { white-space: normal; }
+}
+@media (max-width: 56rem) {
+  .docs { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 1.5rem; }
+  .docs-nav { position: static; }
+  .docs-nav-title { display: none; }
+  .docs-nav ul { display: flex; gap: 0.5rem; overflow-x: auto; scrollbar-width: none; }
+  .docs-nav a { flex: none; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); border-radius: 999px; }
+  .docs-nav a[aria-current] { box-shadow: inset 0 0 0 1.5px var(--accent); }
 }
 `;

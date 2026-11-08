@@ -4,7 +4,7 @@ import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
 import { Icon, type IconName } from './icons';
-import { BUSY, curly, Layout, utcTime } from './pages';
+import { BUSY, curly, DocLink, Layout, utcTime } from './pages';
 import { readsLabel, ReadsChip } from './coverage';
 import { Brand } from './brands';
 import { serviceName } from './service';
@@ -265,6 +265,8 @@ const SOURCE_NAME: Record<string, string> = {
   greenhouse: 'the job board',
   lever: 'the job board',
   ashby: 'the job board',
+  smartrecruiters: 'the job board',
+  recruitee: 'the job board',
   jsonld: 'the page’s structured data',
   'page-hints': 'the page’s text',
   http: 'the page',
@@ -434,6 +436,9 @@ function EvidenceDrawer({ row, csrf, open }: { row: TimelineRow; csrf: string; o
         ))}
         <OpenBuffer row={row} />
         {cut && <p class="ev-cut">Lastcall keeps only the first 80 characters of each post.</p>}
+        <p class="ev-docs">
+          <DocLink to="verdicts">How Lastcall decides</DocLink>
+        </p>
       </div>
     </details>
   );
@@ -478,11 +483,14 @@ function moveClass(row: TimelineRow, now: Date): string {
 const safeId = (id: string) => id.replace(/[^\w-]/g, '-');
 
 /** The one thing to do about a post, if any: Hold post when it is Stale, Restore post when it is held. */
-function PostAction({ row, badge, csrf }: { row: TimelineRow; badge: Badge; csrf: string }) {
+function PostAction({ row, badge, csrf, calendar }: { row: TimelineRow; badge: Badge; csrf: string; calendar?: boolean }) {
+  // From the calendar, the answer comes back to the calendar
+  const view = calendar && <input type="hidden" name="view" value="calendar" />;
   if (badge === 'Stale') {
     return (
       <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`} {...BUSY}>
         <input type="hidden" name="csrf" value={csrf} />
+        {view}
         <button type="submit" class="primary">
           <Icon name="pause-circle" />
           Hold post
@@ -494,6 +502,7 @@ function PostAction({ row, badge, csrf }: { row: TimelineRow; badge: Badge; csrf
   return (
     <form method="post" action={`/holds/${row.hold!.id}/restore`} {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
+      {view}
       <button type="submit" class="primary">
         <Icon name="arrow-counter-clockwise" />
         Restore post
@@ -724,7 +733,7 @@ function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now:
       </p>
       {stakes(row, badge, now) && <p class="stakes">{curly(stakes(row, badge, now)!)}</p>}
       <div class="pc-actions">
-        <PostAction row={row} badge={badge} csrf={csrf} />
+        <PostAction row={row} badge={badge} csrf={csrf} calendar />
         {row.links && row.links.length > 0 && (
           <a class="button ghost" href={evidenceHref(row.postId)}>
             Show evidence
@@ -879,7 +888,7 @@ function Times({ summary, now }: { summary: Summary; now: Date }) {
 }
 
 /** Check links now: a POST while it may run; while it cools down, the wait instead. */
-function CheckNow({ csrf, waitMs }: { csrf: string; waitMs: number }) {
+function CheckNow({ csrf, waitMs, calendar }: { csrf: string; waitMs: number; calendar: boolean }) {
   if (waitMs > 0) {
     return (
       <button type="button" class="small check-now" disabled>
@@ -891,6 +900,7 @@ function CheckNow({ csrf, waitMs }: { csrf: string; waitMs: number }) {
   return (
     <form method="post" action="/check" class="check-now" {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
+      {calendar && <input type="hidden" name="view" value="calendar" />}
       <button type="submit" class="small">
         <Icon name="arrows-clockwise" />
         Check links now
@@ -1087,7 +1097,7 @@ export function TimelinePage(props: {
             )}
             <div class="glance-foot">
               <Times summary={summary} now={now} />
-              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} />}
+              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} />}
             </div>
           </div>
         )}
@@ -1100,8 +1110,8 @@ export function TimelinePage(props: {
       ) : (
         rows.length > 0 && (
           <>
-            <nav class="view-switch" aria-label="View">
-              <a href="/" {...(!calendar && { 'aria-current': 'page' })}>
+            <nav class="view-switch" aria-label="View" data-keep-place="view">
+              <a href="/?view=list" {...(!calendar && { 'aria-current': 'page' })}>
                 <Icon name="list-bullets" />
                 List
               </a>

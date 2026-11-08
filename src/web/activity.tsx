@@ -74,7 +74,7 @@ const KIND_ICON: Record<string, IconName> = {
   check: 'magnifying-glass', verdict_changed: 'pulse', link_ignored: 'eye-slash',
   sync_started: 'arrows-clockwise', sync_finished: 'arrows-clockwise', reconciled: 'check',
   post_new: 'file-text', post_edited: 'file-text', post_links_changed: 'link', post_due_moved: 'clock', post_left_queue: 'file-text',
-  channel_disconnected: 'link-break', email_sent: 'envelope-simple', token_refreshed: 'lock-simple', grant_status: 'lock-simple',
+  channel_disconnected: 'link-break', email_sent: 'envelope-simple', chat_posted: 'paper-plane-tilt', token_refreshed: 'lock-simple', grant_status: 'lock-simple',
   sample_created: 'flask', tag_created: 'tag',
 };
 
@@ -123,6 +123,7 @@ const KEY_KINDS: Record<string, { tone: EntryTone; chip: string }> = {
   grant_status: { tone: 'stale', chip: 'Needs you' },
   channel_disconnected: { tone: 'stale', chip: 'Needs you' },
   email_sent: { tone: 'accent', chip: 'Emailed' },
+  chat_posted: { tone: 'accent', chip: 'Posted' },
 };
 /** Worth seeing but not a status: your own choices and Lastcall's follow-ups. */
 const PLAIN_KINDS = new Set(['link_ignored', 'sample_created', 'reconciled', 'tag_created']);
@@ -361,7 +362,7 @@ export function ActivityPage({ links, rows, now, showAll = false }: { links: Wat
         <div class="section-head">
           <h2 id="history-head">History</h2>
           {rows.length > 0 && (
-            <nav class="view-switch" aria-label="History view">
+            <nav class="view-switch" aria-label="History view" data-keep-place="history">
               <a href="/activity" aria-current={showAll ? undefined : 'true'}>Show important only</a>
               <a href="/activity?show=all" aria-current={showAll ? 'true' : undefined}>Show everything</a>
             </nav>

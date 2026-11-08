@@ -20,7 +20,8 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity } from '../db/activity';
-import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rules';
+import { digestTimeZone, listRules, setDigestTimeZone, setRule, setWebhook, webhookSealed } from '../db/rules';
+import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
@@ -32,7 +33,9 @@ import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
 import { ActivityPage, windowStart } from './activity';
-import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill } from './coverage';
+import { DOC_SLUGS, DocsPage } from './docs';
+import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
+import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill, type InsightsFilter, type Period } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -46,6 +49,9 @@ import {
   ServerErrorPage,
   SignInAgainPage,
   RAIL_COOKIE,
+  type NavKey,
+  type Shell,
+  VIEW_COOKIE,
   THEME_COOKIE,
   waitMinutes,
 } from './pages';
@@ -53,7 +59,7 @@ import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
 import { SignedOutPage } from './home';
 import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
-import { HUSH_HOURS, REASONS, ruleField, SettingsPage } from './settings';
+import { HUSH_HOURS, REASONS, ruleField, SettingsPage, type WebhookView } from './settings';
 import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 import { TryPage } from './try';
 
@@ -137,6 +143,8 @@ export function createApp(deps: AppDeps): Hono {
   // "Check links now": when each user last asked, in memory. A restart forgets it, which costs at most one early check.
   const checkedNowAt = new Map<number, number>();
   const swappedAt = new Map<number, number>();
+  /** When each user last sent a chat webhook a test message (ADR-0012). */
+  const testedAt = new Map<number, number>();
 
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
@@ -160,20 +168,31 @@ export function createApp(deps: AppDeps): Hono {
     const html = (await c.res.text()).replace('<html lang="en">', `<html lang="en"${attrs}>`);
     c.res = new Response(html, c.res);
   });
+  /**
+   * Where a theme or rail switch without script sends you back: the very page you were on (its Referer on this host,
+   * query and all, so the calendar stays the calendar), else the form's `back`, else the timeline. A path on this site
+   * only: one leading slash, then visible ASCII. Browsers drop tabs and newlines from URLs, so "/\t/evil.example"
+   * would otherwise reach //evil.example.
+   */
+  const wayBack = async (c: Context): Promise<string> => {
+    const local = (path: unknown): path is string => typeof path === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(path);
+    try {
+      const from = new URL(c.req.header('referer') ?? '');
+      if (from.host === c.req.header('host') && local(from.pathname + from.search)) return from.pathname + from.search;
+    } catch {}
+    const back = (await c.req.parseBody())['back'];
+    return local(back) ? back : '/';
+  };
   // Without script, the rail's button posts here; with it, the page folds the rail itself and sets the same cookie.
   app.post('/rail', async (c) => {
-    const form = await c.req.parseBody();
-    const back = typeof form['back'] === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(form['back']) ? form['back'] : '/';
+    const back = await wayBack(c);
     if (getCookie(c, RAIL_COOKIE) === 'collapsed') deleteCookie(c, RAIL_COOKIE, { path: '/' });
     else setCookie(c, RAIL_COOKIE, 'collapsed', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
     return c.redirect(back, 303);
   });
   app.post('/theme', async (c) => {
-    const form = await c.req.parseBody();
-    const theme = form['theme'];
-    // A path on this site only: one leading slash, then visible ASCII. Browsers drop tabs and newlines from URLs, so
-    // "/\t/evil.example" would otherwise reach //evil.example.
-    const back = typeof form['back'] === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(form['back']) ? form['back'] : '/';
+    const back = await wayBack(c);
+    const theme = (await c.req.parseBody())['theme'];
     if (theme === 'light') setCookie(c, THEME_COOKIE, theme, { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
     else deleteCookie(c, THEME_COOKIE, { path: '/' });
     return c.redirect(back, 303);
@@ -196,13 +215,27 @@ export function createApp(deps: AppDeps): Hono {
     if (!font) return c.notFound();
     return c.body(new Uint8Array(font), 200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' });
   });
-  app.get('/privacy', (c) => c.html(<PrivacyPage />));
-  app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
+  /** A public page's frame: inside the app's rail when signed in, so a help page never swaps the whole screen. */
+  const shellFor = async (c: Context, nav: NavKey): Promise<Shell | undefined> => {
+    const session = await readSession(c, deps);
+    return session ? { nav, email: session.user.email } : undefined;
+  };
+  const optional = (shell: Shell | undefined) => (shell ? { shell } : {});
+  app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/cookies', async (c) => c.html(<CookiesPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/docs', (c) => c.redirect(`/docs/${DOC_SLUGS[0]}`, 302));
+  app.get('/docs/:slug', async (c) =>
+    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
+  );
 
   app.get('/', async (c) => {
     const { db, now } = deps;
     const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
+    if (!session) return c.html(<SignedOutPage signedOut={c.req.query('signed_out') === '1'} />);
     const { user, grant } = session;
     if (grant.status === 'needs_reconnect') return c.html(<SignInAgainPage />);
 
@@ -221,6 +254,11 @@ export function createApp(deps: AppDeps): Hono {
       }
     }
 
+    // The view you picked is remembered, so the rail's Timeline (and every redirect to /) opens it again
+    const asked = c.req.query('view');
+    if (asked === 'calendar') setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    if (asked === 'list') deleteCookie(c, VIEW_COOKIE, { path: '/' });
+    const view = asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar') ? 'calendar' : 'list';
     const rows = withRestoreWait(db, user.id, listTimeline(db, user.id), now());
     const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
     for (const row of rows) counts[badgeFor(row)] += 1;
@@ -242,7 +280,7 @@ export function createApp(deps: AppDeps): Hono {
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
         {...(/^\d{1,5}$/.test(c.req.query('n') ?? '') && { noticeCount: Number(c.req.query('n')) })}
-        view={c.req.query('view') === 'calendar' ? 'calendar' : 'list'}
+        view={view}
         {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
         checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
       />,
@@ -262,19 +300,25 @@ export function createApp(deps: AppDeps): Hono {
     if (!session) return c.html(<SignedOutPage />);
     const userId = session.user.id;
     const now = deps.now();
-    const rows = listTimeline(deps.db, userId);
-    const watched = linkHistory(deps.db, userId, windowStart(now));
+    // Filters: one channel or all, the next and last 7 or 30 days. An unknown channel or period is the default.
+    const channels = (deps.db.prepare('SELECT id, name, service FROM channels WHERE user_id = ? ORDER BY name, id').all(userId) as InsightsFilter['channels']);
+    const channel = channels.find((ch) => ch.id === c.req.query('channel'))?.id;
+    const days: Period = c.req.query('days') === '7' ? 7 : 30;
+    const since = windowStart(now, days);
+    const rows = listTimeline(deps.db, userId, channel);
+    const watched = linkHistory(deps.db, userId, since, channel);
     return c.html(
       <InsightsPage
         report={coverageReport(rows)}
-        queue={queueInsights(rows, now)}
-        stats={holdStats(deps.db, userId, windowStart(now))}
+        queue={queueInsights(rows, now, days)}
+        stats={holdStats(deps.db, userId, since, channel)}
         health={linkHealth(watched)}
-        healthDays={healthDays(watched, now)}
+        healthDays={healthDays(watched, now, days)}
         checks={watched.reduce((n, l) => n + l.checks.length, 0)}
-        schedule={scheduleFill(channelSchedules(deps.db, userId), now)}
-        loading={rows.length === 0 && isSyncing(userId)}
+        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now)}
+        loading={rows.length === 0 && isSyncing(userId) && channel === undefined}
         now={now}
+        filter={{ channels, ...(channel && { channel }), days }}
       />,
     );
   });
@@ -306,6 +350,9 @@ export function createApp(deps: AppDeps): Hono {
     }
   };
 
+  /** A timeline form sent from the calendar says so, and its answer comes back to the calendar. */
+  const viewQuery = async (c: Context) => ((await c.req.parseBody())['view'] === 'calendar' ? 'view=calendar&' : '');
+
   /** Runs a hold or restore and redirects with its notice to the post it acted on; an unknown post or hold is a 404. */
   const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>, postId: (userId: number) => string | undefined) => {
     const session = await formSession(c);
@@ -314,7 +361,7 @@ export function createApp(deps: AppDeps): Hono {
     if (notice instanceof Response) return notice;
     if (notice === 'not_found') return c.notFound();
     const post = postId(session.user.id);
-    return c.redirect(`/?notice=${notice}${post ? `#live-post-${post}` : ''}`, 303);
+    return c.redirect(`/?${await viewQuery(c)}notice=${notice}${post ? `#live-post-${post}` : ''}`, 303);
   };
 
   // Checks the user's own links now instead of at their next due time, at most once every 5 minutes per user. The
@@ -325,13 +372,14 @@ export function createApp(deps: AppDeps): Hono {
     if (session instanceof Response) return session;
     const { db, now } = deps;
     const userId = session.user.id;
-    if (checkWaitMs(checkedNowAt.get(userId), now()) > 0) return c.redirect('/?notice=check_wait', 303);
+    const view = await viewQuery(c);
+    if (checkWaitMs(checkedNowAt.get(userId), now()) > 0) return c.redirect(`/?${view}notice=check_wait`, 303);
     checkedNowAt.set(userId, now().getTime());
     const keys = userLinkKeys(db, userId);
     await checkLinksNow({ db, fetchPage: deps.fetchPage, now }, keys, userId);
     const mine = new Set(keys.flatMap((key) => queuedPostsWithLink(db, key).filter((p) => p.userId === userId).map((p) => p.postId)));
     if (mine.size > 0) await runAutoActions({ ...holdDeps, autoHoldAllowed: gateOpen }, mine, userId);
-    return c.redirect(`/?notice=checked&n=${keys.length}`, 303);
+    return c.redirect(`/?${view}notice=checked&n=${keys.length}`, 303);
   });
 
   app.post('/posts/:id/hold', (c) =>
@@ -448,10 +496,11 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect(FREEZE_SECTION, 303);
   });
 
-  app.get('/settings', async (c) => {
-    const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
-    const { user } = session;
+  /** The settings page for this user: `saved` names the form just saved, `chatError` why a webhook wasn't kept. */
+  const settingsPage = (
+    user: { id: number; email: string; sessionEpoch: number },
+    { saved, alerts, chatError }: { saved?: string | undefined; alerts?: string | undefined; chatError?: string } = {},
+  ) => {
     const { db, now } = deps;
     const digest = digestTimeZone(db, user.id);
     // The Hush section: each organization with what a hush of each window would hold, and the run if there is one. No Buffer requests.
@@ -463,9 +512,9 @@ export function createApp(deps: AppDeps): Hono {
       frozen: frozenHoldIds(db, user.id, org.id).length,
     }));
     const run = currentRun(db, user.id);
-    const saved = c.req.query('saved');
+    const hook = webhookSealed(db, user.id);
     const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
-    return c.html(
+    return (
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
@@ -473,11 +522,20 @@ export function createApp(deps: AppDeps): Hono {
         {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         {...((saved === 'holds' || saved === 'emails') && { saved })}
+        {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && { alertsSaved: alerts })}
         orgs={orgs}
         {...(run && { run })}
         email={user.email}
-      />,
+        {...(hook && { webhook: readableWebhook(hook) })}
+        {...(chatError && { chatError })}
+      />
     );
+  };
+
+  app.get('/settings', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(settingsPage(session.user, { saved: c.req.query('saved'), alerts: c.req.query('alerts') }));
   });
 
   app.post('/settings', async (c) => {
@@ -490,6 +548,71 @@ export function createApp(deps: AppDeps): Hono {
       for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
     return c.redirect('/settings?saved=holds#holds', 303);
+  });
+
+  /** The saved webhook as Settings shows it. One that can't be decrypted (a rotated key) still shows, so it can be removed. */
+  const readableWebhook = (sealed: string): WebhookView => {
+    try {
+      const url = open(sealed, deps.config.tokenKey);
+      return { kind: webhookKind(url), label: maskWebhook(url) };
+    } catch {
+      return { kind: undefined, label: 'Lastcall can’t read this webhook any more. Disconnect it, then connect it again.' };
+    }
+  };
+
+  /**
+   * ADR-0012: sends one test message, at most one per user every 30 seconds, so the form can't be used to flood
+   * someone's channel. Undefined when it arrived, else why not. The address is never logged.
+   */
+  const testWebhook = async (userId: number, url: string): Promise<{ why: string; status: 400 | 429 } | undefined> => {
+    if (deps.now().getTime() - (testedAt.get(userId) ?? 0) < SWAP_EVERY_MS) return { why: 'Lastcall just sent a test. Try again in 30 seconds.', status: 429 };
+    testedAt.set(userId, deps.now().getTime());
+    try {
+      await postWebhook(deps.fetch, url, { title: 'Lastcall is connected', lines: ['Changes to your scheduled posts will show up here.'], url: `${deps.config.appBaseUrl}/` });
+      return undefined;
+    } catch (err) {
+      console.error(`Team alert test failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      const service = webhookKind(url) === 'slack' ? 'Slack' : 'Discord';
+      return { why: `${service} didn’t take the test message. Check the URL and that the webhook still exists.`, status: 400 };
+    }
+  };
+
+  // A team-alert webhook is kept only after a test message reaches it; then only its masked name is ever shown.
+  app.post('/settings/webhook', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { user } = session;
+    const form = await c.req.parseBody();
+    const url = typeof form.url === 'string' ? form.url.trim() : '';
+    if (!webhookKind(url)) return c.html(settingsPage(user, { chatError: 'Paste a Discord or Slack webhook URL: https://discord.com/api/webhooks/… or https://hooks.slack.com/services/…' }), 400);
+    const failed = await testWebhook(user.id, url);
+    if (failed) return c.html(settingsPage(user, { chatError: failed.why }), failed.status);
+    setWebhook(deps.db, user.id, seal(url, deps.config.tokenKey), deps.now());
+    return c.redirect('/settings?alerts=connected#chat', 303);
+  });
+
+  app.post('/settings/webhook/test', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { user } = session;
+    const sealed = webhookSealed(deps.db, user.id);
+    let url: string | undefined;
+    try {
+      url = sealed ? open(sealed, deps.config.tokenKey) : undefined;
+    } catch {
+      url = undefined;
+    }
+    if (!url) return c.redirect('/settings#chat', 303);
+    const failed = await testWebhook(user.id, url);
+    if (failed) return c.html(settingsPage(user, { chatError: failed.why }), failed.status);
+    return c.redirect('/settings?alerts=tested#chat', 303);
+  });
+
+  app.post('/settings/webhook/remove', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    setWebhook(deps.db, session.user.id, null, deps.now());
+    return c.redirect('/settings?alerts=removed#chat', 303);
   });
 
   // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.
@@ -595,7 +718,7 @@ export function createApp(deps: AppDeps): Hono {
   // other site's form can send it, and the worst a forged request could do is sign the visitor out.
   app.post('/auth/logout', (c) => {
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.redirect('/', 303);
+    return c.redirect('/?signed_out=1', 303);
   });
 
   app.route('/operator', createOperatorApp(deps));

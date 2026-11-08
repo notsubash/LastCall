@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { siGreenhouse, siMastodon, siThreads, siYoutube } from 'simple-icons';
 import { Button } from './kit/controls/Button';
-import { MacPointingHand } from './kit/cursors';
 import type { Layout } from './kit/looks';
 import { Roll } from './kit/motion/Roll';
 import { Swap } from './kit/motion/Swap';
 import { Bar, Window } from './kit/window';
 import { ICONS, type IconName } from './icons';
+import { DISCORD_MARK } from '../web/chatLogos';
 import './scene.css';
 
 // One scene, two uses: the signed-out page's demo plays it with a cursor (Story.tsx), and the Try page's practice run
@@ -20,14 +20,38 @@ export type Status = 'fresh' | 'stale' | 'held' | 'restored';
  * The tee's story, plus the other posts on the board: `scanned` of them have their first check (0 to 3), and the
  * Greenhouse job can close (`jobClosed`) and be held by the user's rule without a click (`jobHeld`).
  */
-export type SceneState = { soldOut: boolean; status: Status; scanned: number; jobClosed: boolean; jobHeld: boolean };
+export type SceneState = {
+  soldOut: boolean;
+  status: Status;
+  scanned: number;
+  jobClosed: boolean;
+  jobHeld: boolean;
+  /** The practice run's button to press next: the guide cursor rests on it, and it wears a ring. */
+  next?: 'toggle' | 'hold' | undefined;
+  /** What the last step changed, place by place (see Notes). */
+  notes: Notes;
+  /** The team alert in Discord, shown while the tee's post is Stale (ADR-0012). */
+  alert: boolean;
+  /**
+   * The demo's shop feed: what just happened in the shop, done by its customers and staff, never by Lastcall. The
+   * practice run shows its Demo control there instead, because there you play the shop.
+   */
+  shopFeed: Feed;
+};
+/** What the shop feed says: the stock as the board opens, a customer buying the last tee, the shop restocking. */
+export type Feed = 'open' | 'sold' | 'restocked';
+const FEED: Record<Feed, [IconName, string]> = {
+  open: ['shopping-bag', 'Open for orders · 1 tee left'],
+  sold: ['shopping-bag', 'Order #1042: a customer bought the last tee'],
+  restocked: ['package', 'The shop restocked 12 tees'],
+};
 
 /** Every post checked and Fresh: the practice run's start, and where the demo returns. */
-export const FRESH: SceneState = { soldOut: false, status: 'fresh', scanned: 3, jobClosed: false, jobHeld: false };
+export const FRESH: SceneState = { soldOut: false, status: 'fresh', scanned: 3, jobClosed: false, jobHeld: false, notes: {}, alert: false, shopFeed: 'open' };
 /** The demo's first frame: the other posts not yet read. */
 export const START: SceneState = { ...FRESH, scanned: 0 };
 /** The payoff, which reduced motion, thumbnails and screenshots show: the tee held by hand, the job held by a rule. */
-export const HELD: SceneState = { soldOut: true, status: 'held', scanned: 3, jobClosed: true, jobHeld: true };
+export const HELD: SceneState = { ...FRESH, soldOut: true, status: 'held', jobClosed: true, jobHeld: true, shopFeed: 'sold' };
 
 const WORDS = 'Lastcall Tees are back, one size only.';
 const URL = 'lastcall-shop.subash-pandey.com/products/lastcall-tee';
@@ -105,8 +129,19 @@ const RAIL: [IconName, string][] = [
   ['gear-six', 'Settings'],
 ];
 
-/** What the practice run hands the scene: the buttons' actions, the one to press next and its hint. */
-export type Press = { onHold?: () => void; onToggle?: () => void; next?: 'toggle' | 'hold'; hint?: string };
+/**
+ * What the last press changed, place by place. The post's row and the shop flash once (their chip and stamp already
+ * say what changed); Buffer, where the effect is easiest to miss, also gets a line beside the list the post moved to.
+ * Each value is that change's name, so a new change plays again.
+ */
+export type Notes = Partial<Record<'board' | 'shop' | 'buffer', string>>;
+/** What the practice run hands the scene: what its real buttons do. Which one is next is the scene's own state. */
+export type Press = { onHold?: () => void; onToggle?: () => void };
+
+/** A press changed this place: its edge flashes pink once and fades (the "yellow fade"). */
+function Flash({ on }: { on: string | undefined }) {
+  return on ? <span key={on} className="lc-flash" aria-hidden="true" /> : null;
+}
 
 export function Glyph({ name, className }: { name: IconName; className?: string }) {
   return <span className={`lc-i${className ? ` ${className}` : ''}`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: ICONS[name] }} />;
@@ -144,10 +179,10 @@ function Chip({ status, face }: { status?: Status; face?: [string, IconName, str
 
 /**
  * A kit Button the cursor can press, or, in the practice run, a real <button> around it. The kit's look stays; the
- * real button carries the focus and the click. While it is the next thing to press, two halos pulse out of it and a
- * pink hint with a click glyph nudges toward it, so nobody misses whose turn it is.
+ * real button carries the focus and the click. The next thing to press wears a still pink ring; the caption above
+ * the stage says what and where.
  */
-function Action({ target, onPress, next, hint, children, ...look }: { target: string; onPress?: (() => void) | undefined; next?: boolean; hint?: string | undefined; children: ReactNode } & Parameters<typeof Button>[0]) {
+function Action({ target, onPress, next, children, ...look }: { target: string; onPress?: (() => void) | undefined; next?: boolean; children: ReactNode } & Parameters<typeof Button>[0]) {
   const face = (
     <Button {...look} data-target={target} {...(onPress && { role: 'presentation' })}>
       {children}
@@ -159,23 +194,6 @@ function Action({ target, onPress, next, hint, children, ...look }: { target: st
       <button type="button" className="lc-press" onClick={onPress}>
         {face}
       </button>
-      {next && (
-        // A ghost of the kit's pointing hand glides onto the button and taps it, again and again: "press here".
-        <span className="lc-ghost" aria-hidden="true">
-          <span className="lc-ghost-tap" />
-          <MacPointingHand />
-        </span>
-      )}
-      <span className="lc-hint" data-show={(next && hint) || undefined} aria-hidden="true">
-        <svg className="lc-hint-arrow" viewBox="0 0 40 20">
-          <path className="lc-hint-path" d="M38 10H8" />
-          <path className="lc-hint-head" d="M12 4L5 10L12 16" />
-        </svg>
-        <span className="lc-hint-label">
-          <Glyph name="cursor-click" />
-          {hint}
-        </span>
-      </span>
     </span>
   );
 }
@@ -187,6 +205,7 @@ function Rows({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
   return (
     <div className="lc-posts">
       <div className="lc-slot" data-held={held || undefined}>
+        <Flash on={s.notes.board} />
         <div className="lc-post lc-story" data-status={s.status}>
           <span className="lc-time">
             <span className="lc-hhmm">14:30</span>
@@ -227,8 +246,7 @@ function Rows({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
                   size="large"
                   icon={<Glyph name="pause-circle" />}
                   onPress={stale ? press.onHold : undefined}
-                  next={press.next === 'hold'}
-                  hint={press.next === 'hold' ? press.hint : undefined}
+                  next={s.next === 'hold'}
                 >
                   Hold post
                 </Action>
@@ -367,26 +385,33 @@ function Shop({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
           Sold out
         </span>
       </span>
-      <span className="lc-control">
-        <span className="lc-control-line">
-          <span>Demo control.</span>
+      {press.onToggle ? (
+        <span className="lc-control">
+          <span className="lc-control-line">
+            <span>Demo control.</span>
+          </span>
+          <Action target="toggle" className="lc-toggle" onPress={press.onToggle} next={s.next === 'toggle'}>
+            {s.soldOut ? 'Mark in stock' : 'Mark sold out'}
+          </Action>
         </span>
-        <Action
-          target="toggle"
-          className="lc-toggle"
-          onPress={press.onToggle}
-          next={press.next === 'toggle'}
-          hint={press.next === 'toggle' ? press.hint : undefined}
-        >
-          {s.soldOut ? 'Mark in stock' : 'Mark sold out'}
-        </Action>
-      </span>
+      ) : (
+        // The demo: the stock changes because the shop's own customers and staff changed it
+        <span className="lc-control lc-feed">
+          <Swap id={s.shopFeed} duration={420}>
+            <span className="lc-feed-line">
+              <Glyph name={FEED[s.shopFeed][0]} />
+              {FEED[s.shopFeed][1]}
+            </span>
+          </Swap>
+        </span>
+      )}
     </div>
   );
   if (layout === 'compact') {
     return (
       <div className="lc-panel lc-shop">
         <span className="lc-panel-head lc-shop-head">Demo shop</span>
+        <Flash on={s.notes.shop} />
         {store}
       </div>
     );
@@ -394,6 +419,7 @@ function Shop({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
   return (
     <Window title="Demo shop" className="lc-shop">
       {store}
+      <Flash on={s.notes.shop} />
     </Window>
   );
 }
@@ -425,9 +451,22 @@ function Card({ time, words, held, tag, moved }: { time: string; words: string; 
   );
 }
 
+/** What the last press did in Buffer, beside the list the post moved to, and that list flashes once. */
+function Moved({ note }: { note: string | undefined }) {
+  if (!note) return null;
+  return (
+    <>
+      <Flash on={note} />
+      <span key={note} className="lc-change">
+        {note}
+      </span>
+    </>
+  );
+}
+
 /** The user's Buffer queue, simplified: a hold carries a post to Drafts with a held: tag, leaving a dashed gap in the
  * queue; a restore carries it back into its slot. The tee is held by hand, the job by the user's rule. */
-function Buffer({ s }: { s: SceneState }) {
+function Buffer({ s, note }: { s: SceneState; note?: string | undefined }) {
   const teeMoved = useMoved(s.status === 'held');
   const jobMoved = useMoved(s.jobHeld);
   const posts = [
@@ -441,7 +480,10 @@ function Buffer({ s }: { s: SceneState }) {
       </span>
       <div className="lc-lists">
         <div className="lc-list">
-          <span className="lc-list-name">Queue</span>
+          <span className="lc-list-name">
+            Queue
+            {!posts[0]!.held && <Moved note={note} />}
+          </span>
           {posts.map((p) => (
             <span key={p.key} className="lc-card-slot">
               {p.held ? <span className="lc-card-gap" /> : <Card {...p} />}
@@ -449,10 +491,46 @@ function Buffer({ s }: { s: SceneState }) {
           ))}
         </div>
         <div className="lc-list">
-          <span className="lc-list-name">Drafts</span>
+          <span className="lc-list-name">
+            Drafts
+            {posts[0]!.held && <Moved note={note} />}
+          </span>
           {posts.map((p) => (p.held ? <span key={p.key} className="lc-card-slot">{<Card {...p} />}</span> : null))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * A team alert (ADR-0012), as Discord shows a webhook message: the channel, Lastcall as the sender with its APP tag,
+ * the email's subject in bold, the post and when it publishes. It slides in when the post turns Stale.
+ */
+function TeamAlert({ show }: { show: boolean }) {
+  return (
+    <div className="lc-alert" data-show={show || undefined} aria-hidden="true">
+      <span className="lc-alert-where">
+        <svg className="lc-alert-app" viewBox="0 0 24 24" aria-hidden="true">
+          <path fill={DISCORD_MARK.color} d={DISCORD_MARK.path} />
+        </svg>
+        Discord <span className="lc-alert-channel"># shop-team</span>
+      </span>
+      <span className="lc-alert-body">
+        <span className="lc-alert-avatar">
+          <Logo />
+        </span>
+        <span className="lc-alert-text">
+          <span className="lc-alert-who">
+            Lastcall <span className="lc-alert-bot">APP</span>
+          </span>
+          <b>Stale: sold out · lastcallshop.bsky.social</b>
+          <span>“Lastcall Tees are back, one size only.” Publishes today at 14:30.</span>
+        </span>
+      </span>
+      <span className="lc-alert-mail">
+        <Glyph name="envelope-simple" />
+        Also in your inbox
+      </span>
     </div>
   );
 }
@@ -462,7 +540,8 @@ export function Scene({ s, layout, press = {} }: { s: SceneState; layout: Layout
     <>
       <Board s={s} layout={layout} press={press} />
       <Shop s={s} layout={layout} press={press} />
-      <Buffer s={s} />
+      <Buffer s={s} note={s.notes.buffer} />
+      <TeamAlert show={s.alert} />
     </>
   );
   // On a phone the three places stack as one surface, each with its own labelled band

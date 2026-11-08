@@ -504,9 +504,11 @@ describe('OAuth sign-in and pages', () => {
       const res = await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header() } });
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/');
+      expect(res.headers.get('location')).toBe('/?signed_out=1');
       expect(res.headers.get('set-cookie')).toMatch(/lc_session=;.*Max-Age=0/);
       await expectSignedOut(await home());
+      // The landing says it happened, and that nothing was lost
+      expect(await (await app.request(`${BASE}/?signed_out=1`)).text()).toContain('You’re signed out. Your settings and held posts are kept.');
       expect(bufferCalls).toBe(callsBefore);
     });
 
@@ -625,6 +627,9 @@ describe('timeline, hold and restore', () => {
   let gateOpen: boolean;
   let freezeRuns: Promise<void>[];
   let fetched: string[];
+  /** Messages posted to a Discord webhook, and the status the fake answers with. */
+  let chat: { url: string; body: Record<string, unknown> }[];
+  let chatStatus: number;
 
   const ledger = () => count(db, 'buffer_requests');
   const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
@@ -680,7 +685,14 @@ describe('timeline, hold and restore', () => {
     };
     gateOpen = false;
     freezeRuns = [];
-    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen, onFreezeRun: (job) => freezeRuns.push(job) });
+    chat = [];
+    chatStatus = 204;
+    const routed = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!String(url).startsWith('https://discord.com/')) return buffer.fetch(url, init);
+      chat.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(null, { status: chatStatus });
+    }) as typeof fetch;
+    app = createApp({ config, db, fetch: routed, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen, onFreezeRun: (job) => freezeRuns.push(job) });
     cookie = await sessionCookie(userId);
   });
   afterEach(() => db.close());
@@ -835,6 +847,36 @@ describe('timeline, hold and restore', () => {
     expect(old.headers.get('location')).toBe('/insights');
   });
 
+  it('docs and info pages keep the app’s rail when signed in, with Docs lit, instead of the signed-out masthead', async () => {
+    await home();
+    const docs = await (await home('/docs/holds')).text();
+    expect(docs).toContain('<aside class="rail" id="rail">');
+    const docsLink = (html: string) => /<a class="button ghost small rail-docs[^>]*>/.exec(html)![0];
+    expect(docsLink(docs)).toContain('aria-current="page"');
+    expect(docs).not.toContain('class="button solid small" href="/auth/login"');
+    const privacy = await (await home('/privacy')).text();
+    expect(privacy).toContain('<aside class="rail" id="rail">');
+    expect(docsLink(privacy)).not.toContain('aria-current');
+  });
+
+  it('Insights filters by channel and period, as links that work without script; an unknown channel shows all', async () => {
+    buffer.state.channels.push({ ...channel, id: 'chan_two', name: 'two.bsky.social' });
+    await home();
+    const all = await (await home('/insights')).text();
+    expect(all).toMatch(/<nav[^>]*class="ins-filters"[^>]*data-keep-place/);
+    expect(all).toMatch(/href="\/insights" aria-current="true"[^>]*>[\s\S]*?All channels/);
+    expect(all).toContain('href="/insights?channel=chan_two"');
+    expect(all).toContain('Lastcall can read 1 of 1 link.');
+
+    const two = await (await home('/insights?channel=chan_two&days=7')).text();
+    expect(two).toMatch(/href="\/insights\?channel=chan_two&amp;days=7" aria-current="true"/);
+    expect(two).toContain('Your next 7 days on two.bsky.social, and what Lastcall did in the last 7.');
+    expect(two).toContain('No links in your queue yet.');
+    expect(two).toContain('href="/insights"');
+
+    expect(await (await home('/insights?channel=nope&days=12')).text()).toContain('Lastcall can read 1 of 1 link.');
+  });
+
   describe('check links now', () => {
     const OTHER_URL = 'https://other.example.org/products/mug';
     const seedOtherUser = () => {
@@ -858,6 +900,13 @@ describe('timeline, hold and restore', () => {
       expect(fetched.every((url) => url.includes('shop.example.com'))).toBe(true);
       expect(ledger()).toBe(before);
       expect(await (await home('/?notice=checked&n=1')).text()).toContain('Checked 1 link.');
+    });
+
+    it('from the calendar, comes back to the calendar', async () => {
+      await home();
+      expect(await (await home('/?view=calendar')).text()).toMatch(/action="\/check"[\s\S]*?name="view" value="calendar"/);
+      const res = await submit('/check', { csrf: csrf(), view: 'calendar' });
+      expect(res.headers.get('location')).toBe('/?view=calendar&notice=checked&n=1');
     });
 
     it('runs at most once every 5 minutes per user, and the button shows the wait', async () => {
@@ -1122,6 +1171,65 @@ describe('timeline, hold and restore', () => {
       expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: null });
     });
 
+    describe('chat alerts (ADR-0012)', () => {
+      const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
+      const stored = () => (db.prepare('SELECT webhook_sealed FROM users WHERE id = ?').get(userId) as { webhook_sealed: string | null }).webhook_sealed;
+
+      it('saving a Discord webhook sends a test message first, then keeps it sealed and shows it masked', async () => {
+        const res = await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe('/settings?alerts=connected#chat');
+        expect(chat).toHaveLength(1);
+        expect(chat[0]!.body.content).toContain('Lastcall is connected');
+        expect(stored()).toMatch(/^v1./);
+        expect(stored()).not.toContain('secret-token');
+        expect(open(stored()!, config.tokenKey)).toBe(HOOK);
+        const html = await (await home('/settings?alerts=connected')).text();
+        expect(html).toContain('Connected. Check the channel for the test message.');
+        expect(html).toContain('Discord webhook …3456');
+        expect(html).not.toContain('secret-token');
+      });
+
+      it('Send a test posts to the saved webhook, and a webhook that can no longer be read still shows so it can be removed', async () => {
+        await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+        clock = new Date(clock.getTime() + 31_000);
+        const res = await submit('/settings/webhook/test', { csrf: csrf() });
+        expect(res.headers.get('location')).toBe('/settings?alerts=tested#chat');
+        expect(chat).toHaveLength(2);
+        db.prepare('UPDATE users SET webhook_sealed = ? WHERE id = ?').run('v1.AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA', userId);
+        const page = await home('/settings');
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain('Lastcall can’t read this webhook any more');
+      });
+
+      it('refuses anything but a Discord or Slack webhook, with no request sent', async () => {
+        const res = await submit('/settings/webhook', { csrf: csrf(), url: 'https://evil.example/api/webhooks/1/x' });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('Paste a Discord or Slack webhook');
+        expect(chat).toEqual([]);
+        expect(stored()).toBeNull();
+      });
+
+      it("keeps nothing when the test message doesn't arrive", async () => {
+        chatStatus = 404;
+        const res = await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('Discord didn’t take the test message');
+        expect(stored()).toBeNull();
+      });
+
+      it('sends at most one test every 30 seconds, and Remove forgets it; CSRF is required', async () => {
+        await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+        expect((await submit('/settings/webhook', { csrf: csrf(), url: HOOK })).status).toBe(429);
+        expect(chat).toHaveLength(1);
+        expect((await submit('/settings/webhook/remove', {})).status).toBe(403);
+        const removed = await submit('/settings/webhook/remove', { csrf: csrf() });
+        expect(removed.headers.get('location')).toBe('/settings?alerts=removed#chat');
+        expect(stored()).toBeNull();
+      });
+    });
+
     it('FR-G3 an unknown zone is refused, and CSRF is required', async () => {
       expect((await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Mars/Olympus' })).status).toBe(400);
       expect((await submit('/settings/email', { digest: '1', timezone: 'UTC' })).status).toBe(403);
@@ -1189,6 +1297,33 @@ describe('timeline, hold and restore', () => {
     expect(restored.status).toBe(303);
     expect(restored.headers.get('location')).toMatch(/^\/\?notice=restored#live-post-[\w-]+$/);
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+  });
+
+  it('remembers the view you picked: back on the Timeline from another page, the calendar stays the calendar', async () => {
+    await home();
+    const pick = await home('/?view=calendar');
+    const remembered = pick.headers.getSetCookie().find((c) => c.startsWith('lc_view='))!;
+    expect(remembered).toMatch(/^lc_view=calendar;.*Max-Age=31536000/);
+    const opened = await app.request(`${BASE}/`, { headers: { cookie: `${cookie}; lc_view=calendar` } });
+    expect(await opened.text()).toMatch(/href="\/\?view=calendar" aria-current="page"/);
+    // Picking the list forgets it
+    const list = await home('/?view=list');
+    expect(list.headers.getSetCookie().find((c) => c.startsWith('lc_view='))).toMatch(/Max-Age=0/);
+    expect(await list.text()).toMatch(/href="\/\?view=list" aria-current="page"/);
+  });
+
+  it('an action taken on the calendar comes back to the calendar', async () => {
+    await home();
+    seedStale();
+    const page = await (await home('/?view=calendar')).text();
+    expect(page).toMatch(/action="\/posts\/post_stale\/hold"[\s\S]*?name="view" value="calendar"/);
+
+    const held = await submit('/posts/post_stale/hold', { csrf: csrf(), view: 'calendar' });
+    expect(held.headers.get('location')).toMatch(/^\/\?view=calendar&notice=held#live-post-[\w-]+$/);
+    // Anything but the calendar is the list, as before
+    const holdId = /action="\/holds\/(\d+)\/restore"/.exec(await (await home()).text())![1]!;
+    const restored = await submit(`/holds/${holdId}/restore`, { csrf: csrf(), view: '//evil.example' });
+    expect(restored.headers.get('location')).toMatch(/^\/\?notice=restored#/);
   });
 
   describe('disconnect and delete my data (FR-A5, P3-10)', () => {
@@ -1494,6 +1629,39 @@ async function sessionCookie(userId: number): Promise<string> {
   return (await signer.request('/')).headers.getSetCookie()[0]!.split(';')[0]!;
 }
 
+describe('about and policies', () => {
+  it('serves About, Terms, Cookies and AI transparency, linked from the footer; the cookie list matches the cookies the app sets', async () => {
+    const app = createApp({ config } as AppDeps);
+    for (const [path, heading] of [['/about', 'About Lastcall'], ['/terms', 'Terms of use'], ['/cookies', 'Cookies'], ['/ai-transparency', 'AI transparency']]) {
+      const res = await app.request(path!);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(`<h1>${heading}</h1>`);
+    }
+    const footer = await (await app.request('/privacy')).text();
+    for (const path of ['/about', '/terms', '/cookies', '/ai-transparency']) expect(footer).toContain(`href="${path}"`);
+    const cookies = await (await app.request('/cookies')).text();
+    for (const name of ['lc_session', 'lc_oauth', 'lc_theme', 'lc_rail', 'lc_view']) expect(cookies).toContain(`<code>${name}</code>`);
+    const source = readFileSync(new URL('./app.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./pages.tsx', import.meta.url), 'utf8');
+    const named = [...source.matchAll(/COOKIE = '(lc_[a-z]+)'/g)].map((m) => m[1]);
+    for (const name of named) expect(cookies).toContain(`<code>${name}</code>`);
+  });
+});
+
+describe('docs', () => {
+  it('/docs opens the first page; each page lists every page and links the next; an unknown page is a 404', async () => {
+    const app = createApp({ config } as AppDeps);
+    expect((await app.request('/docs')).headers.get('location')).toBe('/docs/getting-started');
+    const page = await app.request('/docs/team-alerts');
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('<h1>Team alerts</h1>');
+    expect(html).toContain('href="/docs/team-alerts" aria-current="page"');
+    expect(html).toContain('href="/docs/coverage"');
+    expect((await app.request('/docs/nope')).status).toBe(404);
+    expect(await (await app.request('/privacy')).text()).toContain('href="/docs/getting-started"');
+  });
+});
+
 describe('theme', () => {
   it('is dark by default; picking light is kept in a cookie and stamped on every page, and picking dark clears it', async () => {
     const app = createApp({ config } as AppDeps);
@@ -1509,6 +1677,18 @@ describe('theme', () => {
 
     const dark = await app.request('/theme', { method: 'POST', body: new URLSearchParams({ theme: 'dark' }) });
     expect(dark.headers.getSetCookie()[0]).toMatch(/^lc_theme=;.*Max-Age=0/);
+  });
+
+  it('without script, sends you back to the very page you were on, query and all', async () => {
+    const app = createApp({ config } as AppDeps);
+    const from = (referer: string, back = '/') =>
+      app.request('/theme', { method: 'POST', headers: { host: 'localhost', referer }, body: new URLSearchParams({ theme: 'light', back }) });
+    expect((await from('https://localhost/?view=calendar')).headers.get('location')).toBe('/?view=calendar');
+    expect((await from('https://localhost/activity?show=all', '/activity')).headers.get('location')).toBe('/activity?show=all');
+    // Another site's page is never a way back
+    expect((await from('https://evil.example/x', '/privacy')).headers.get('location')).toBe('/privacy');
+    const rail = await app.request('/rail', { method: 'POST', headers: { host: 'localhost', referer: 'https://localhost/?view=calendar' }, body: new URLSearchParams({ back: '/' }) });
+    expect(rail.headers.get('location')).toBe('/?view=calendar');
   });
 
   it('only sends you back within Lastcall', async () => {

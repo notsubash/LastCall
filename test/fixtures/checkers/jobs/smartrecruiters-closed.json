@@ -1,0 +1,6 @@
+{
+  "source": "https://api.smartrecruiters.com/v1/companies/smartrecruiters/postings/744000158320111 (the open capture with active set to false: no closed posting was found to capture)",
+  "capturedAt": "2026-11-08T12:00:00.000Z",
+  "status": 200,
+  "body": "{\"id\":\"744000158320111\",\"name\":\"Senior / Lead Engineering Operations Manager\",\"company\":{\"name\":\"SmartRecruiters Inc\",\"identifier\":\"smartrecruiters\"},\"releasedDate\":\"2026-10-28T15:14:43.941Z\",\"postingUrl\":\"https://jobs.smartrecruiters.com/smartrecruiters/744000158320111-senior-lead-engineering-operations-manager\",\"active\":false,\"visibility\":\"PUBLIC\"}"
+}

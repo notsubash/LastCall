@@ -49,46 +49,46 @@
   .ss-button[data-variant="primary"][data-hover] { background: var(--accent-2); }
   .ss-button .lc-i { width: var(--ss-button-icon); height: var(--ss-button-icon); }
 
-  /* The practice run's real buttons: no look of their own, a focus ring. The next one to press rings, and a hint
-     points at it with a dotted arrow. */
+  /* The practice run's real buttons: no look of their own, a focus ring. The next one to press wears a still pink
+     ring: no arrows, no pulsing, nothing dimmed, so what changes elsewhere stays in view. */
   .lc-target { position: relative; display: inline-flex; }
   .lc-press { all: unset; display: inline-flex; border-radius: 8px; cursor: pointer; }
   .lc-press:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .lc-press:active .ss-button { transform: scale(0.97); }
-  .lc-target[data-next] .ss-button { animation: lc-ring 1600ms ease-out infinite; }
-  /* Two halos pulse out of the next button, so the eye finds it before the words. */
-  .lc-target[data-next]::before, .lc-target[data-next]::after { content: ""; position: absolute; inset: -3px; z-index: 4; border: 2px solid var(--accent); border-radius: 11px; pointer-events: none; animation: lc-halo 1600ms cubic-bezier(0.2, 0.6, 0.3, 1) infinite; }
-  .lc-target[data-next]::after { animation-delay: 800ms; }
-  /* The ghost hand: glides in from below right, taps (a press and a ripple), lifts, and comes back. */
-  .lc-ghost { position: absolute; left: 50%; top: 55%; z-index: 6; width: 26px; height: 26px; margin: -3px 0 0 -10px; pointer-events: none; filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.45)); animation: lc-ghost 2200ms cubic-bezier(0.3, 0.7, 0.2, 1) infinite; }
-  .lc-ghost svg { display: block; }
-  .lc-ghost-tap { position: absolute; left: 10px; top: 3px; width: 36px; height: 36px; margin: -18px 0 0 -18px; border-radius: 50%; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); opacity: 0; animation: lc-ghost-tap 2200ms ease-out infinite; }
-  /* The spotlight: while a step waits on the visitor, every other surface dims and the button's own window darkens
-     around it, so the eye has one place to go. Static, so it holds with motion off too. */
-  &.lc-practice :is(.ss-window, .lc-panel) { transition: filter 400ms ease; }
-  &.lc-practice:has(.lc-target[data-next]) :is(.ss-window, .lc-panel):not(:has(.lc-target[data-next])) { filter: brightness(0.32) saturate(0.4); }
-  .lc-target[data-next] { z-index: 7; }
-  .lc-target[data-next] .lc-press { box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.55); animation: lc-pop 650ms cubic-bezier(0.3, 1.6, 0.5, 1) both; }
-  /* Always on: a solid pink ring, so the next button stands out even with motion off. */
-  .lc-target[data-next] .ss-button { outline: 2.5px solid var(--accent); outline-offset: 3px; }
-  .lc-hint {
-    position: absolute;
-    left: calc(100% + 4px);
-    top: 50%;
-    z-index: 5;
-    display: flex;
-    align-items: center;
-    pointer-events: none;
-    opacity: 0;
-    translate: 8px -50%;
-    transition: opacity 240ms ease, translate 360ms cubic-bezier(0.25, 0.8, 0.25, 1);
-  }
-  .lc-hint[data-show] { opacity: 1; translate: 0 -50%; transition-delay: 200ms; animation: lc-nudge 1100ms ease-in-out 600ms infinite; }
-  .lc-hint-label { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 7px 9px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font: 700 13.5px/1.2 var(--ss-font); white-space: nowrap; box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent), 0 8px 24px -6px color-mix(in srgb, var(--accent) 70%, transparent); }
-  .lc-hint-label .lc-i { width: 16px; height: 16px; }
-  .lc-hint-arrow { display: block; flex: none; width: 40px; height: 20px; overflow: visible; }
-  .lc-hint-path, .lc-hint-head { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
-  .lc-hint-path { stroke-dasharray: 0 6; animation: lc-march 900ms linear infinite; }
+  .lc-target[data-next] .ss-button { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); outline-offset: 3px; animation: lc-wake 520ms cubic-bezier(0.3, 1.5, 0.5, 1); }
+  /* The departures-board chase: a light runs round the next button's edge, pink with a white hot spot, like the bulbs
+     round a station board. Drawn as a conic ring masked to its border, turning on a registered angle. */
+  .lc-target[data-next]::before { content: ""; position: absolute; inset: -6px; z-index: 3; padding: 3px; border-radius: 12px; pointer-events: none; filter: drop-shadow(0 0 5px var(--accent));
+    background: conic-gradient(from var(--lc-chase), transparent 0 52%, color-mix(in srgb, var(--accent) 60%, transparent) 70%, var(--accent) 84%, #fff 90%, var(--accent) 94%, transparent 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    animation: lc-chase 1700ms linear infinite; }
+
+  /* What a press changed: the post's row, the shop and the Buffer list it moved to flash pink once and fade (the
+     "yellow fade"). Beside that Buffer list, a line says what moved, until the next press. */
+  .lc-flash { position: absolute; inset: 0; z-index: 8; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--accent); pointer-events: none; opacity: 0; animation: lc-flash 1800ms ease-out; }
+  .lc-slot > .lc-flash { inset: -4px; border-radius: 12px; }
+  .lc-list { position: relative; }
+  .lc-list-name { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .lc-change { min-width: 0; overflow: hidden; font-weight: 650; color: var(--accent); white-space: nowrap; text-overflow: ellipsis; animation: lc-fade-in 320ms ease-out; }
+
+  /* A team alert (ADR-0012): a Discord message, top right, over the shop while the post is Stale. It drops in like a
+     notification and lifts away when the post is held. Discord's own dark look in both themes, as it would appear. */
+  .lc-alert { position: absolute; top: 20px; right: 20px; z-index: 12; display: flex; flex-direction: column; gap: 8px; width: 330px; padding: 10px 12px 12px; border-radius: 12px; background: #313338; color: #dbdee1; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.06), 0 18px 40px -10px rgb(0 0 0 / 0.6); font-family: var(--ss-font); opacity: 0; translate: 0 -14px; scale: 0.97; pointer-events: none; transition: opacity 260ms ease, translate 420ms cubic-bezier(0.22, 1, 0.36, 1), scale 420ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .lc-alert[data-show] { opacity: 1; translate: 0 0; scale: 1; }
+  .lc-alert-where { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: #b5bac1; }
+  .lc-alert-app { width: 14px; height: 14px; flex: none; }
+  .lc-alert-channel { color: #949ba4; font-weight: 500; }
+  .lc-alert-body { display: flex; gap: 10px; }
+  .lc-alert-avatar { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border-radius: 50%; background: #0a0a0a; }
+  .lc-alert-avatar .lc-logo { width: 22px; height: 22px; color: #fafafa; }
+  .lc-alert-avatar .lc-logo-gap { stroke: #5c5c5c; }
+  .lc-alert-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; font-size: 12px; line-height: 1.4; }
+  .lc-alert-text b { color: #f2f3f5; font-weight: 700; }
+  .lc-alert-who { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: #f2f3f5; }
+  .lc-alert-bot { padding: 0 4px; border-radius: 3px; background: #5865f2; color: #fff; font-size: 9.5px; font-weight: 700; line-height: 15px; }
+  .lc-alert-mail { display: inline-flex; align-items: center; gap: 5px; align-self: flex-end; margin: -2px 0 -2px; padding: 2px 8px 2px 6px; border-radius: 999px; background: rgb(255 255 255 / 0.06); color: #b5bac1; font-size: 10.5px; font-weight: 600; }
+  .lc-alert-mail .lc-i { width: 12px; height: 12px; }
+  .lc-c .lc-alert, .lc-stack .lc-alert { top: 330px; left: 10px; right: 10px; width: auto; }
 
   /* ---- Panels: a labelled surface for each place ---- */
 
@@ -170,8 +170,6 @@
   .lc-stakes .ss-swap { display: block; }
   .lc-acts { grid-template-areas: "a"; }
   .lc-acts > .lc-act { grid-area: a; padding: 10px 0 2px; opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s 200ms; }
-  /* The hint hangs outside the button, so the line that holds it lets it show */
-  .lc-acts > .lc-act:has(.lc-hint[data-show]) { overflow: visible; }
   .lc-acts > .lc-act[data-show] { opacity: 1; visibility: visible; transition: opacity 240ms ease 120ms, visibility 0s; }
 
   /* Status chips: an icon and a word in the status colour, never colour alone. A change turns over like a flap on a
@@ -232,6 +230,11 @@
   .lc-control { display: flex; flex: none; align-items: center; gap: 12px; padding: 10px 14px; background: #15181a; color: #f2f3f1; font: 12px/1.4 system-ui, sans-serif; }
   .lc-control .ss-button { --ss-button-height: 30px; border-radius: 2px; background: #f2f3f1; color: #15181a; box-shadow: none; font-family: system-ui, sans-serif; font-size: 12px; }
   .lc-control .ss-button[data-hover] { background: #fff; }
+  /* The demo's shop feed: what the shop's customers and staff just did, one line that turns over. */
+  .lc-feed { min-height: 50px; }
+  .lc-feed .ss-swap { display: block; }
+  .lc-feed-line { display: inline-flex; align-items: center; gap: 8px; color: #f2f3f1; font-weight: 600; }
+  .lc-feed-line .lc-i { width: 16px; height: 16px; color: #ff85c1; }
 
   /* ---- The user's Buffer queue, simplified: Queue and Drafts. Holding carries the post across. ---- */
 
@@ -265,7 +268,7 @@
   border-radius: 16px;
 
   .lc-stack { position: absolute; top: var(--gutter); left: var(--gutter); width: 326px; height: 820px; display: flex; flex-direction: column; overflow: hidden; border-radius: 14px; background: var(--surface); box-shadow: 0 0 0 1px var(--line-2), var(--e-raised, none); }
-  .lc-stack > .lc-panel { position: static; flex: none; width: auto; height: auto; border-radius: 0; box-shadow: none; overflow: visible; }
+  .lc-stack > .lc-panel { position: relative; inset: auto; flex: none; width: auto; height: auto; border-radius: 0; box-shadow: none; overflow: visible; }
   .lc-stack > .lc-panel + .lc-panel { border-top: 1px solid var(--line-2); }
   .lc-stack > .lc-buffer { flex: 1; }
   .lc-panel-head { height: 40px; }
@@ -295,21 +298,17 @@
 
 @keyframes lc-flap-out { from { transform: none; opacity: 1; } to { transform: rotateX(90deg); opacity: 0.3; } }
 @keyframes lc-flap-in { 0%, 45% { transform: rotateX(-90deg); opacity: 0; } 46% { opacity: 1; } 100% { transform: none; opacity: 1; } }
-@keyframes lc-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 70%, transparent); } 70%, 100% { box-shadow: 0 0 0 10px color-mix(in srgb, var(--accent) 0%, transparent); } }
-@keyframes lc-march { to { stroke-dashoffset: -12; } }
-@keyframes lc-pop { from { transform: scale(0.85); } 60% { transform: scale(1.12); } to { transform: none; } }
-@keyframes lc-halo { from { opacity: 0.9; transform: scale(1); } to { opacity: 0; transform: scale(1.35, 1.8); } }
-@keyframes lc-ghost { 0% { opacity: 0; transform: translate(34px, 30px); } 18% { opacity: 1; } 40% { transform: none; } 46% { transform: scale(0.86); } 54% { transform: none; } 80% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translate(10px, 12px); } }
-@keyframes lc-ghost-tap { 0%, 44% { opacity: 0; transform: scale(0.2); } 47% { opacity: 1; } 75%, 100% { opacity: 0; transform: scale(1.3); } }
-@keyframes lc-nudge { 0%, 100% { transform: none; } 50% { transform: translateX(-7px); } }
+@property --lc-chase { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes lc-chase { to { --lc-chase: 360deg; } }
+@keyframes lc-wake { from { scale: 0.92; } 60% { scale: 1.06; } to { scale: 1; } }
+@keyframes lc-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes lc-to-drafts { from { translate: 0 -96px; } 50% { scale: 1.03; rotate: 1deg; } }
 @keyframes lc-to-queue { from { translate: 0 96px; } 50% { scale: 1.03; rotate: -1deg; } }
 @keyframes lc-fade-in { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .lc-demo .lc-target[data-next] .ss-button { animation: none; box-shadow: 0 0 0 3px var(--accent); }
-  .lc-demo .lc-hint-path, .lc-demo .lc-hint[data-show] { animation: none; }
-  .lc-demo .lc-target[data-next]::before, .lc-demo .lc-target[data-next]::after { animation: none; opacity: 0; }
-  /* Motion off: the hand rests on the button, still, so it still says "press here". */
-  .lc-demo .lc-ghost { animation: none; opacity: 1; }
-  .lc-demo .lc-ghost-tap { display: none; }
+  /* Motion off: no flash; the note alone says what changed. */
+  .lc-demo .lc-flash { animation: none; }
+  .lc-demo .lc-target[data-next]::before { animation: none; background: var(--accent); }
+  .lc-demo .lc-target[data-next] .ss-button { animation: none; }
+  .lc-demo .lc-change { animation: none; }
 }

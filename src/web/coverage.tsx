@@ -6,7 +6,7 @@ import type { HoldStats } from '../db/insights';
 import type { ChannelSchedule, TimelineRow } from '../db/queue';
 import { Brand, SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
-import { curly, Layout } from './pages';
+import { curly, DocLink, Layout } from './pages';
 import { badgeFor, BADGE_CHIP, type Badge } from './timeline';
 
 // Insights: the next 30 days of the queue, the last 30 days of Lastcall's work, and the coverage report (FR-H4, W5.6):
@@ -42,6 +42,8 @@ const PLATFORMS: Partial<Record<string, [string, string | undefined, IconName]>>
   greenhouse: ['Greenhouse', 'greenhouse', 'briefcase'],
   lever: ['Lever', undefined, 'briefcase'],
   ashby: ['Ashby', undefined, 'briefcase'],
+  smartrecruiters: ['SmartRecruiters', undefined, 'briefcase'],
+  recruitee: ['Recruitee', undefined, 'briefcase'],
   'youtube-oembed': ['YouTube', 'youtube', 'play'],
 };
 
@@ -177,6 +179,8 @@ export function ReadsChip({ reads }: { reads: string }) {
 
 const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 30;
+/** Insights' period filter: how many days ahead and back each section covers. */
+export type Period = 7 | 30;
 const SCHEDULE_DAYS = 7;
 /** A day shows this many posts as squares; the rest are counted. */
 const DAY_SQUARES = 8;
@@ -210,10 +214,10 @@ function inZone(tz: string, options: Intl.DateTimeFormatOptions, locale: string)
 const dayKey = (at: Date, tz: string) => inZone(tz, { year: 'numeric', month: '2-digit', day: '2-digit' }, 'en-CA').format(at);
 const hhmm = (at: Date, tz: string) => inZone(tz, { hour: '2-digit', minute: '2-digit' }, 'en-GB').format(at);
 
-/** The next 30 days of the queue, post by post, with each post's status. Ignored links don't count. */
-export function queueInsights(rows: TimelineRow[], now: Date): QueueInsights {
+/** The next `window` days (30 unless filtered) of the queue, post by post, with each post's status. Ignored links don't count. */
+export function queueInsights(rows: TimelineRow[], now: Date, window: number = WINDOW_DAYS): QueueInsights {
   const zone = rows[0]?.timezone ?? 'UTC';
-  const days = Array.from({ length: WINDOW_DAYS }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), posts: [] as PostSquare[] }));
+  const days = Array.from({ length: window }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), posts: [] as PostSquare[] }));
   const index = new Map(days.map((d, i) => [d.date, i]));
   const badges: QueueInsights['badges'] = {};
   const soon: QueueInsights['soon'] = [];
@@ -302,10 +306,10 @@ export function linkHealth(links: WatchedLink[]): { fresh: number; days: number 
 /** One day of link health: how many watched links ended it Fresh, Stale or Can't check (UTC). */
 export type HealthDay = { date: string; fresh: number; stale: number; cantCheck: number };
 
-/** The last 30 days, oldest first, ending today. */
-export function healthDays(links: WatchedLink[], now: Date): HealthDay[] {
-  const days: HealthDay[] = Array.from({ length: WINDOW_DAYS }, (_, i) => ({
-    date: new Date(now.getTime() - (WINDOW_DAYS - 1 - i) * DAY_MS).toISOString().slice(0, 10),
+/** The last `window` days (30 unless filtered), oldest first, ending today. */
+export function healthDays(links: WatchedLink[], now: Date, window: number = WINDOW_DAYS): HealthDay[] {
+  const days: HealthDay[] = Array.from({ length: window }, (_, i) => ({
+    date: new Date(now.getTime() - (window - 1 - i) * DAY_MS).toISOString().slice(0, 10),
     fresh: 0,
     stale: 0,
     cantCheck: 0,
@@ -632,6 +636,48 @@ function InsightsLoading() {
   );
 }
 
+/** The channel and period the page is filtered to, and the channels to choose from. */
+export type InsightsFilter = { channels: { id: string; name: string; service: string }[]; channel?: string; days: Period };
+
+/** A filter link: the page with this channel and period, the defaults (all channels, 30 days) left out of the URL. */
+const filterHref = (channel: string | undefined, days: Period) => {
+  const q = new URLSearchParams();
+  if (channel) q.set('channel', channel);
+  if (days !== WINDOW_DAYS) q.set('days', String(days));
+  return `/insights${q.size ? `?${q}` : ''}`;
+};
+
+/**
+ * The filter bar: channels as chips with their logos (All first), then the period as a two-way switch. Plain links,
+ * so it works without script; the page keeps your place when one reloads it (data-keep-place).
+ */
+function Filters({ filter }: { filter: InsightsFilter }) {
+  const { channels, channel, days } = filter;
+  return (
+    <nav class="ins-filters" aria-label="Filter insights" data-keep-place="insights">
+      <div class="ins-filter" role="group" aria-label="Channel">
+        <a href={filterHref(undefined, days)} aria-current={channel === undefined ? 'true' : undefined} class="ins-chip">
+          <Icon name="list-bullets" />
+          All channels
+        </a>
+        {channels.map((c) => (
+          <a href={filterHref(c.id, days)} aria-current={channel === c.id ? 'true' : undefined} class="ins-chip">
+            <Brand service={c.service} />
+            <span class="ins-chip-name">{c.name}</span>
+          </a>
+        ))}
+      </div>
+      <div class="ins-filter ins-period" role="group" aria-label="Period">
+        {([7, 30] as const).map((n) => (
+          <a href={filterHref(channel, n)} aria-current={days === n ? 'true' : undefined}>
+            {n} days
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 export function InsightsPage(props: {
   report: Coverage;
   queue: QueueInsights;
@@ -644,7 +690,11 @@ export function InsightsPage(props: {
   /** The first sync is still running and nothing is cached yet. */
   loading?: boolean;
   now: Date;
+  /** Without it, the page shows every channel over 30 days and no filter bar. */
+  filter?: InsightsFilter;
 }) {
+  const days = props.filter?.days ?? WINDOW_DAYS;
+  const on = props.filter?.channels.find((c) => c.id === props.filter?.channel)?.name;
   const { report, queue, stats, health } = props;
   const { total, readable } = report;
   const tiers = [
@@ -661,10 +711,11 @@ export function InsightsPage(props: {
     <header class="page-head">
       <div>
         <h1>Insights</h1>
-        <p>Your next 30 days, and what Lastcall did in the last 30.</p>
+        <p>{`Your next ${days} days${on ? ` on ${on}` : ''}, and what Lastcall did in the last ${days}.`}</p>
       </div>
     </header>
   );
+  const filters = props.filter && props.filter.channels.length > 0 && <Filters filter={props.filter} />;
   if (props.loading) {
     return (
       <Layout title="Insights · Lastcall" nav="insights" reload={3}>
@@ -676,9 +727,10 @@ export function InsightsPage(props: {
   return (
     <Layout title="Insights · Lastcall" nav="insights">
       {head}
+      {filters}
 
       <section class="ins-section" aria-labelledby="ins-next">
-        <h2 id="ins-next">Next 30 days, post by post</h2>
+        <h2 id="ins-next">{`Next ${days} days, post by post`}</h2>
         {queue.posts === 0 ? (
           <div class="card ins-empty">
             <InsightsArt />
@@ -698,7 +750,7 @@ export function InsightsPage(props: {
       </section>
 
       <section class="ins-section" aria-labelledby="ins-last">
-        <h2 id="ins-last">Last 30 days</h2>
+        <h2 id="ins-last">{`Last ${days} days`}</h2>
         <div class="ins-grid">
           <div class="card ins-did">
             <h3>What Lastcall did</h3>
@@ -724,7 +776,10 @@ export function InsightsPage(props: {
       </section>
 
       <section class="ins-section" aria-labelledby="ins-read">
-        <h2 id="ins-read">What Lastcall can read</h2>
+        <div class="ins-head">
+          <h2 id="ins-read">What Lastcall can read</h2>
+          <DocLink to="coverage">Platforms and coverage</DocLink>
+        </div>
         {total === 0 ? (
           <p class="quiet">No links in your queue yet.</p>
         ) : (

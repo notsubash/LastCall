@@ -8,8 +8,8 @@ export const SETTINGS = `
 .set-tabs a { position: relative; flex: none; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 40px; padding: 0 0.875rem; border-radius: var(--r-sm); color: var(--fg-2); font-size: 0.9375rem; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; }
 .set-tabs a .i { width: 1.125rem; height: 1.125rem; }
 .set-tabs a::after { content: ""; position: absolute; left: 0.875rem; right: 0.875rem; bottom: -0.5625rem; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); transform: scaleX(0); transition: transform 280ms var(--out); }
-.settings:has(#holds:target) [href="#holds"], .settings:has(#emails:target) [href="#emails"], .settings:has(#freeze:target) [href="#freeze"], .settings:has(#account:target) [href="#account"] { color: var(--fg); --tint: var(--accent); --tint-o: 0.9; }
-.settings:has(#holds:target) [href="#holds"]::after, .settings:has(#emails:target) [href="#emails"]::after, .settings:has(#freeze:target) [href="#freeze"]::after, .settings:has(#account:target) [href="#account"]::after { transform: none; }
+.settings:has(#holds:target) [href="#holds"], .settings:has(#emails:target) [href="#emails"], .settings:has(#chat:target) [href="#chat"], .settings:has(#freeze:target) [href="#freeze"], .settings:has(#account:target) [href="#account"] { color: var(--fg); --tint: var(--accent); --tint-o: 0.9; }
+.settings:has(#holds:target) [href="#holds"]::after, .settings:has(#emails:target) [href="#emails"]::after, .settings:has(#chat:target) [href="#chat"]::after, .settings:has(#freeze:target) [href="#freeze"]::after, .settings:has(#account:target) [href="#account"]::after { transform: none; }
 .set-body { display: grid; gap: 1.5rem; min-width: 0; }
 .set-card { scroll-margin-top: 5rem; overflow: hidden; }
 .set-card:target { animation: lit 1400ms var(--out); }
@@ -20,6 +20,7 @@ export const SETTINGS = `
 .set-head h2 .tile .i { width: 1.125rem; height: 1.125rem; }
 .set-head h2 + p { margin-top: 0.5rem; }
 .set-head p { margin: 0.375rem 0 0; color: var(--fg-2); font-size: 0.9375rem; }
+.set-head .doc-link { margin-top: 0.625rem; }
 .set-head-art { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding-right: 1.5rem; }
 .set-head-art .fig { flex: none; margin: 1.5rem 0 1.25rem; }
 .set-cap { margin: 0; max-width: none; padding: 0.75rem 1.5rem 0.25rem; border-top: 1px solid var(--line); font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
@@ -46,6 +47,38 @@ export const SETTINGS = `
 .set-digest .zone { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.625rem 0 0.125rem 2.125rem; font-size: 0.875rem; color: var(--fg-2); }
 .set-digest .zone select { flex: 1 1 14rem; max-width: 20rem; }
 .set-digest:has(input:not(:checked)) .zone { opacity: 0.6; }
+
+/* Team alerts (ADR-0012). Not connected: where to get a webhook in each service, side by side with its logo; the
+   address field, which shows the logo it recognises; what the channel will see. Connected: one row, its logo, masked
+   name and a Connected chip, then Send a test and Disconnect. */
+.set-card > .notice { margin: 0 1.5rem 1.125rem; }
+.alerts-how { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.75rem; padding: 0 1.5rem 1.25rem; }
+.alerts-service { padding: 0.875rem 1rem 1rem; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.alerts-service-name { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.5rem; font-weight: 600; color: var(--fg); }
+.alerts-service ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; font-size: 0.875rem; line-height: 1.45; color: var(--fg-2); }
+.chat-logo { width: 1.25rem; height: 1.25rem; flex: none; }
+.set-field { display: grid; gap: 0.5rem; padding: 1.125rem 1.5rem 1.25rem; border-top: 1px solid var(--line); }
+.alerts-input { position: relative; display: flex; }
+.alerts-input input { flex: 1; min-width: 0; padding-left: 2.5rem; font-family: var(--mono); font-size: 0.875rem; }
+.alerts-input-logo { position: absolute; left: 0.75rem; top: 50%; translate: 0 -50%; display: grid; pointer-events: none; color: var(--fg-3); }
+.alerts-input-logo > span { grid-area: 1 / 1; display: grid; place-items: center; opacity: 0; scale: 0.6; transition: opacity 160ms ease, scale 260ms var(--spring); }
+.alerts-input-logo .i { width: 1.125rem; height: 1.125rem; }
+.alerts-input[data-kind=""] [data-for=""], .alerts-input[data-kind="discord"] [data-for="discord"], .alerts-input[data-kind="slack"] [data-for="slack"] { opacity: 1; scale: 1; }
+.alerts-preview { margin: 0; padding: 0 1.5rem 1.5rem; }
+.alerts-preview figcaption { margin-bottom: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
+/* Discord's own dark message look, in both themes, as the channel would show it. */
+.alerts-msg { display: flex; gap: 0.75rem; padding: 0.875rem 1rem; border-radius: var(--r-sm); background: #313338; color: #dbdee1; font-size: 0.875rem; line-height: 1.45; }
+.alerts-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #0a0a0a; color: #fafafa; }
+.alerts-avatar .logo { width: 1.75rem; height: 1.75rem; }
+.alerts-msg-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.alerts-msg-text b { color: #f2f3f5; }
+.alerts-who { display: flex; align-items: center; gap: 0.375rem; font-weight: 600; color: #f2f3f5; }
+.alerts-bot { padding: 0 0.3rem; border-radius: 3px; background: #5865f2; color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 1.1rem; }
+.alerts-ev { color: #949ba4; font-size: 0.8125rem; }
+.alerts-on { border-top: 0; }
+.alerts-logo { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.alerts-logo .chat-logo { width: 1.375rem; height: 1.375rem; }
+.set-act form { display: contents; }
 
 /* The foot: a note on the left, then the secondary action, "Saved" and the primary button on the right. */
 .set-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.75rem; margin: 0; padding: 1rem 1.5rem; border-top: 1px solid var(--line); background: var(--raised); }

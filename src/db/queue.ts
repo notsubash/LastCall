@@ -98,11 +98,11 @@ export function ignoreLink(db: Database, userId: number, postId: string, matchKe
 /** A channel as Insights shows it: its Buffer posting schedule and when its queued, scheduled posts are due. */
 export type ChannelSchedule = { name: string; service: string; timeZone: string; disconnected: boolean; schedule: ScheduleDay[]; dueAts: Date[] };
 
-/** Every channel of the user's, by name, with its posting schedule (read at sync, so no extra Buffer request). */
-export function channelSchedules(db: Database, userId: number): ChannelSchedule[] {
+/** Every channel of the user's (or just `channelId`), by name, with its posting schedule (read at sync, so no extra Buffer request). */
+export function channelSchedules(db: Database, userId: number, channelId?: string): ChannelSchedule[] {
   const channels = db
-    .prepare('SELECT id, name, service, timezone, is_disconnected, posting_schedule FROM channels WHERE user_id = ? ORDER BY name, id')
-    .all(userId) as { id: string; name: string; service: string; timezone: string | null; is_disconnected: number; posting_schedule: string | null }[];
+    .prepare('SELECT id, name, service, timezone, is_disconnected, posting_schedule FROM channels WHERE user_id = ? AND (? IS NULL OR id = ?) ORDER BY name, id')
+    .all(userId, channelId ?? null, channelId ?? null) as { id: string; name: string; service: string; timezone: string | null; is_disconnected: number; posting_schedule: string | null }[];
   const due = db.prepare(
     `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND status = 'scheduled' AND left_queue_at IS NULL AND due_at IS NOT NULL ORDER BY due_at`,
   );
@@ -289,16 +289,17 @@ export type TimelineRow = {
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
-export function listTimeline(db: Database, userId: number): TimelineRow[] {
+/** The user's queue as the Timeline shows it; with `channelId`, that channel's posts only (Insights' filter). */
+export function listTimeline(db: Database, userId: number, channelId?: string): TimelineRow[] {
   const posts = db
     .prepare(
       `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected,
          EXISTS (SELECT 1 FROM sample_posts s WHERE s.user_id = p.user_id AND s.post_id = p.id) AS sample
        FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
-       WHERE p.user_id = ? AND p.left_queue_at IS NULL
+       WHERE p.user_id = ? AND p.left_queue_at IS NULL AND (? IS NULL OR p.channel_id = ?)
        ORDER BY p.due_at, p.id`,
     )
-    .all(userId) as {
+    .all(userId, channelId ?? null, channelId ?? null) as {
     id: string;
     due_at: string;
     text_excerpt: string;

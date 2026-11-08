@@ -1,0 +1,6 @@
+{
+  "source": "https://api.smartrecruiters.com/v1/companies/smartrecruiters/postings/744000000000001 (another company's posting)",
+  "capturedAt": "2026-11-08T12:00:00.000Z",
+  "status": 400,
+  "body": "{\"id\":\"ad8ac394-c646-4b0c-92a6-6934d804874f\",\"httpCode\":400,\"code\":\"ILLEGAL_ARGUMENT\",\"message\":\"[MDC: ppa-76cda7f5-f97f-46bc-bc4e-38d79cff3d3e] Response code: 400. Reason: Provided companyIdentifier (smartrecruiters) does not match companyIdentifier (PilotCompany) from publication.\"}"
+}

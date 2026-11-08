@@ -1,6 +1,7 @@
 import { raw } from 'hono/html';
 import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo';
 import { Icon, type IconName } from './icons';
+import { PLATFORM_LOGOS } from './platformLogos';
 import { Layout } from './pages';
 
 // The signed-out page: the promise, the demo of the whole story (built from src/demo-stage), how it works in three
@@ -128,7 +129,7 @@ function HoldArt() {
 
 const STEPS: { title: string; body: string; art: () => unknown }[] = [
   { title: 'Watch', body: 'Lastcall reads every link in your scheduled posts.', art: WatchArt },
-  { title: 'Notice', body: 'When a link stops being true, the post turns Stale.', art: NoticeArt },
+  { title: 'Notice', body: 'When a link stops being true, the post turns Stale, and you hear about it by email, Discord or Slack.', art: NoticeArt },
   { title: 'Hold and restore', body: 'By hand or automatically, the post waits in Buffer drafts, then returns at its time.', art: HoldArt },
 ];
 
@@ -136,12 +137,39 @@ const STEPS: { title: string; body: string; art: () => unknown }[] = [
 /** One tile per row, every row the same: a kind-of-thing icon in its own colour; the names say which platforms. */
 const READS: { icon: IconName; color: string; name: string; how: string; stale: string[] }[] = [
   { icon: 'shopping-bag', color: '#7ab55c', name: 'Shopify and WooCommerce shops', how: 'The store’s own product feed', stale: ['Sold out', 'Gone'] },
-  { icon: 'briefcase', color: '#4f6bff', name: 'Greenhouse, Lever and Ashby jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
+  { icon: 'briefcase', color: '#4f6bff', name: 'Greenhouse, Lever, Ashby, SmartRecruiters and Recruitee jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
   { icon: 'video-camera', color: '#ff3b3b', name: 'YouTube videos', how: 'YouTube’s public embed check', stale: ['Video removed'] },
   { icon: 'ticket', color: '#f05537', name: 'Eventbrite, Luma, Meetup and other event pages', how: 'Event data on the page (schema.org)', stale: ['Cancelled', 'Sold out'] },
   { icon: 'file-text', color: '#9b6bff', name: 'Any page with product or job data', how: 'Structured data on the page', stale: ['Sold out', 'Closed'] },
   { icon: 'monitor', color: '#14b8d4', name: 'Every other web page', how: 'Whether the page still answers', stale: ['Page gone', 'Moved'] },
 ];
+
+/** Each mark at the same visual area, so a wordmark (Zoom) and a square mark (Shopify) weigh the same; capped in height. */
+function logoHeight(box: string): number {
+  const [, , w, h] = box.split(' ').map(Number) as [number, number, number, number];
+  return Math.min(28, Math.round(Math.sqrt(26 * 26 * (h / w))));
+}
+
+/**
+ * The platforms by name, as a quiet logo cloud: each mark in the text colour, its own colour on hover, at one visual
+ * weight. Platforms with no mark are named in one line under it, never drawn.
+ */
+function Platforms() {
+  return (
+    <div class="platforms">
+      <ul class="logo-cloud" aria-label="Platforms Lastcall reads by name">
+        {PLATFORM_LOGOS.map((l) => (
+          <li style={`--brand: ${l.color === 'currentColor' ? 'var(--fg)' : l.color}`} data-tip={l.name}>
+            <svg viewBox={l.box} style={`height: ${logoHeight(l.box)}px`} role="img" aria-label={l.name} focusable="false">
+              <path fill="currentColor" d={l.path} />
+            </svg>
+          </li>
+        ))}
+      </ul>
+      <p class="platforms-note">Also the Lever, Ashby, SmartRecruiters and Recruitee job boards, Luma, Dice and Tito events, and any page that describes its own product, event or job.</p>
+    </div>
+  );
+}
 
 function Reads() {
   return (
@@ -181,6 +209,7 @@ function Reads() {
           </span>
         </li>
       </ul>
+      <Platforms />
     </section>
   );
 }
@@ -191,9 +220,16 @@ const VOWS: [IconName, string, string][] = [
   ['question', 'Never acts on a guess', 'If Lastcall can’t read a page, it leaves the post alone.'],
 ];
 
-export function SignedOutPage() {
+/** The landing. `signedOut`: you just signed out, so it says so, and that nothing was lost. */
+export function SignedOutPage({ signedOut }: { signedOut?: boolean } = {}) {
   return (
     <Layout title="Lastcall">
+      {signedOut && (
+        <p class="notice signed-out" role="status">
+          <Icon name="check-circle" />
+          <span>You’re signed out. Your settings and held posts are kept.</span>
+        </p>
+      )}
       <section class="hero" aria-labelledby="promise">
         <h1 class="promise" id="promise">
           Everything in your queue is <em class="true">still true</em> when it publishes.

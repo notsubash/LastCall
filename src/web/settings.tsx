@@ -4,7 +4,8 @@ import type { Reason } from '../core/evidence';
 import type { Rule } from '../core/policy/rules';
 import { BoardArt } from './art';
 import { Icon, type IconName } from './icons';
-import { BUSY, Layout } from './pages';
+import { ChatLogo } from './brands';
+import { BUSY, DocLink, Layout, Mark } from './pages';
 
 /** Every Stale reason, in the order the settings page lists them: the reason, its label, what its switch does, its icon. */
 export const REASONS: [Reason, string, string, IconName][] = [
@@ -36,6 +37,7 @@ export type Saved = 'holds' | 'emails';
 const SECTIONS: [string, string, IconName][] = [
   ['holds', 'Holds', 'pause-circle'],
   ['emails', 'Emails', 'envelope-simple'],
+  ['chat', 'Team alerts', 'broadcast'],
   ['freeze', 'Hush', 'hush'],
   ['account', 'Account', 'shield-check'],
 ];
@@ -93,6 +95,7 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
     <section id="holds" class="card set-card" aria-labelledby="holds-title">
       <Head id="holds" title="When a link goes stale" icon="pause-circle">
         <p>Off: Lastcall emails you. On: it holds the post as a draft and puts it back when the link is fresh.</p>
+        <DocLink to="holds">How holds and restores work</DocLink>
       </Head>
       {!gateOpen && (
         <p class="notice set-gate" role="status">
@@ -192,6 +195,153 @@ function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZo
   );
 }
 
+/** A team-alert webhook as Settings shows it: its service, if known, and a masked name. */
+export type WebhookView = { kind: 'discord' | 'slack' | undefined; label: string };
+
+const SERVICE: Record<'discord' | 'slack', { name: string; steps: string[] }> = {
+  discord: {
+    name: 'Discord',
+    steps: ['Open the channel’s settings (the cog beside its name).', 'Integrations, then Webhooks, then New Webhook.', 'Copy Webhook URL, and paste it here.'],
+  },
+  slack: {
+    name: 'Slack',
+    steps: ['At api.slack.com/apps, create an app for your workspace.', 'Turn on Incoming Webhooks, then Add New Webhook and pick a channel.', 'Copy the webhook URL, and paste it here.'],
+  },
+};
+
+const ALERTS_SAID = { connected: 'Connected. Check the channel for the test message.', tested: 'Test message sent.', removed: 'Disconnected.' };
+
+/**
+ * ADR-0012, Team alerts: the changes Lastcall emails about, also posted to a Discord or Slack channel. Connecting
+ * sends a test message first and keeps the address only if it arrives; once connected only a masked name shows. With
+ * script, the field shows the logo of the service it recognises as you paste.
+ */
+function TeamAlerts({ webhook, error, csrf, saved }: { webhook?: WebhookView; error?: string; csrf: string; saved?: keyof typeof ALERTS_SAID }) {
+  return (
+    <section id="chat" class="card set-card alerts" aria-labelledby="chat-title">
+      <Head id="chat" title="Team alerts" icon="broadcast">
+        <p>Tell your team in Discord or Slack the moment a post needs someone, not just your inbox.</p>
+        <DocLink to="team-alerts">Setting up team alerts</DocLink>
+      </Head>
+      {error && (
+        <p class="notice notice-bad" role="alert">
+          <Icon name="warning-circle" />
+          <span>{error}</span>
+        </p>
+      )}
+      {saved && (
+        <p class="notice" role="status">
+          <Icon name="check-circle" />
+          <span>{ALERTS_SAID[saved]}</span>
+        </p>
+      )}
+      {webhook ? (
+        <>
+          <div class="set-row alerts-on">
+            <span class="tile alerts-logo">{webhook.kind ? <ChatLogo kind={webhook.kind} /> : <Icon name="warning-circle" />}</span>
+            <div class="set-text">
+              <p class="set-name">{webhook.kind ? SERVICE[webhook.kind].name : 'Webhook'}</p>
+              <span class="set-desc">{webhook.label}</span>
+            </div>
+            {webhook.kind && (
+              <span class="chip is-fresh">
+                <Icon name="check-circle" />
+                Connected
+              </span>
+            )}
+          </div>
+          <div class="set-foot">
+            <p class="set-note">Posts when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
+            <div class="set-act">
+              {webhook.kind && (
+                <form method="post" action="/settings/webhook/test" {...BUSY}>
+                  <input type="hidden" name="csrf" value={csrf} />
+                  <button type="submit" class="ghost">
+                    <Icon name="paper-plane-tilt" />
+                    Send a test
+                  </button>
+                </form>
+              )}
+              <form method="post" action="/settings/webhook/remove">
+                <input type="hidden" name="csrf" value={csrf} />
+                <button type="submit" class="ghost">
+                  <Icon name="trash" />
+                  Disconnect
+                </button>
+              </form>
+            </div>
+          </div>
+        </>
+      ) : (
+        <form method="post" action="/settings/webhook" {...BUSY}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <div class="alerts-how">
+            {(['discord', 'slack'] as const).map((kind) => (
+              <div class="alerts-service">
+                <p class="alerts-service-name">
+                  <ChatLogo kind={kind} />
+                  {SERVICE[kind].name}
+                </p>
+                <ol>
+                  {SERVICE[kind].steps.map((step) => (
+                    <li>{step}</li>
+                  ))}
+                </ol>
+              </div>
+            ))}
+          </div>
+          <div class="set-field">
+            <label class="set-name" for="webhook-url">
+              Webhook URL
+            </label>
+            <div class="alerts-input" data-kind="">
+              <span class="alerts-input-logo" aria-hidden="true">
+                <span data-for="discord">
+                  <ChatLogo kind="discord" />
+                </span>
+                <span data-for="slack">
+                  <ChatLogo kind="slack" />
+                </span>
+                <span data-for="">
+                  <Icon name="link" />
+                </span>
+              </span>
+              <input id="webhook-url" name="url" type="url" inputmode="url" required autocomplete="off" spellcheck={false} placeholder="https://discord.com/api/webhooks/…" aria-describedby="webhook-kept" />
+            </div>
+            <p class="set-desc" id="webhook-kept">
+              Lastcall sends one test message before it keeps the URL, then keeps it encrypted.
+            </p>
+          </div>
+          <figure class="alerts-preview">
+            <figcaption>What your channel sees</figcaption>
+            <div class="alerts-msg" aria-hidden="true">
+              <span class="alerts-avatar">
+                <Mark />
+              </span>
+              <span class="alerts-msg-text">
+                <span class="alerts-who">
+                  Lastcall <span class="alerts-bot">APP</span>
+                </span>
+                <b>Stale: sold out · yourshop.bsky.social</b>
+                <span>“Last few tees left, grab yours.” Publishes Fri 14 Nov, 14:30.</span>
+                <span class="alerts-ev">Shopify feed: available: false · checked 13:05</span>
+              </span>
+            </div>
+          </figure>
+          <div class="set-foot">
+            <div class="set-act">
+              <button type="submit" class="primary">
+                <Icon name="broadcast" />
+                Connect
+              </button>
+            </div>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 /** FR-F6, shown as Hush: hold an organization's next 24 hours, 72 hours or everything at once, for the moments a queue should stop. */
 function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf: string }) {
   const running = run?.finished === false;
@@ -262,6 +412,7 @@ function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf:
           <p>
             Bad news, an outage, the wrong mood? Stop the queue in one press. Unhush puts every post back at its time.
           </p>
+          <DocLink to="holds#hush">How Hush works</DocLink>
         </Head>
         <BoardArt />
       </div>
@@ -363,6 +514,11 @@ export function SettingsPage(props: {
   orgs: FreezeOrg[];
   run?: FreezeRun;
   email?: string;
+  /** The team-alert webhook, masked ("Discord webhook …3456"), if one is set. */
+  webhook?: WebhookView;
+  /** What the team-alert form just did. */
+  alertsSaved?: keyof typeof ALERTS_SAID;
+  chatError?: string;
 }) {
   const running = props.run?.finished === false;
   return (
@@ -389,6 +545,12 @@ export function SettingsPage(props: {
             defaultTimeZone={props.defaultTimeZone}
             csrf={props.csrf}
             saved={props.saved === 'emails'}
+          />
+          <TeamAlerts
+            {...(props.webhook !== undefined && { webhook: props.webhook })}
+            {...(props.chatError !== undefined && { error: props.chatError })}
+            {...(props.alertsSaved !== undefined && { saved: props.alertsSaved })}
+            csrf={props.csrf}
           />
           <Freeze orgs={props.orgs} csrf={props.csrf} {...(props.run && { run: props.run })} />
           <Account {...(props.email !== undefined && { email: props.email })} />

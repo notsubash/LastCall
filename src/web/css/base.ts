@@ -68,7 +68,7 @@ body:has(.post-out) .brand .lift { animation: hop 900ms var(--spring) 200ms 2; }
 
 /* Signed out: a masthead. Signed in: a rail that never moves, like a desk drawer; the page beside it changes. */
 html { scrollbar-gutter: stable; }
-.masthead { position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.6) blur(12px); -webkit-backdrop-filter: saturate(1.6) blur(12px); border-bottom: 1px solid var(--line); }
+.masthead { view-transition-name: masthead; position: sticky; top: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: saturate(1.6) blur(12px); -webkit-backdrop-filter: saturate(1.6) blur(12px); border-bottom: 1px solid var(--line); }
 .masthead-in, main, .foot-in { width: 100%; max-width: var(--max); margin: 0 auto; padding-inline: var(--pad); }
 .masthead-in { display: flex; align-items: center; gap: 2rem; min-height: var(--head); }
 .brand { display: inline-flex; align-items: center; gap: 0.625rem; min-height: 44px; font: 700 1.3125rem/1 var(--sans); letter-spacing: -0.035em; color: var(--fg); text-decoration: none; }
@@ -161,6 +161,8 @@ input[type="checkbox"]:checked { background: var(--accent); }
 input[type="checkbox"]:checked::after { transform: translateX(1rem); }
 input:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { appearance: auto; } }
+input[type="url"] { box-sizing: border-box; min-height: 40px; padding: 0 0.75rem; font: inherit; font-size: 0.9375rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
+input[type="url"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 select { min-height: 40px; max-width: 100%; padding: 0 2rem 0 0.75rem; font: inherit; font-size: 0.9375rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
 
 /* Surfaces. One depth cue each: a hairline in both themes, a shadow only for what floats. */
@@ -210,6 +212,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 
 /* Prose pages: privacy, about the checker. */
 .prose { max-width: 44rem; }
+.policy { padding-block: 1rem 2rem; }
+.policy .docs-lede { margin-top: 0.75rem; font-size: 1.1875rem; color: var(--fg-2); }
+.policy-updated { margin-top: 3rem; font-size: 0.875rem; color: var(--fg-3); }
 .prose h2 { margin-top: 2.5rem; }
 .prose li + li { margin-top: 0.375rem; }
 
@@ -256,6 +261,15 @@ progress::-moz-progress-bar { background: var(--accent); }
 ::view-transition-old(root) { animation: 160ms ease both fade-out; }
 ::view-transition-new(root) { animation: 180ms ease both fade; }
 ::view-transition-group(rail), ::view-transition-old(rail), ::view-transition-new(rail) { animation: none; }
+/* Signing out or in: the rail and the masthead never just vanish. The one leaving slides away, the one arriving slides
+   in, while the page fades between them. Between two pages that both have the rail, it holds still, as above. */
+::view-transition-old(rail):only-child { animation: 260ms var(--travel) both rail-out; }
+::view-transition-new(rail):only-child { animation: 320ms var(--out) both rail-in; }
+::view-transition-old(masthead):only-child { animation: 180ms ease both fade-out; }
+::view-transition-new(masthead):only-child { animation: 320ms var(--out) 80ms both masthead-in; }
+@keyframes rail-out { to { opacity: 0; transform: translateX(-24px); } }
+@keyframes rail-in { from { opacity: 0; transform: translateX(-24px); } }
+@keyframes masthead-in { from { opacity: 0; transform: translateY(-12px); } }
 @keyframes fade-out { to { opacity: 0; } }
 @keyframes fade-up { from { opacity: 0; transform: translateY(6px); } }
 ::view-transition-group(nav-rule) { animation-duration: 360ms; animation-timing-function: var(--spring); }
@@ -274,6 +288,12 @@ progress::-moz-progress-bar { background: var(--accent); }
 /* The rail folds to its icons (a cookie remembers it): labels go, each place keeps its tooltip. */
 body.app { transition: grid-template-columns 260ms var(--out); }
 .rail-toggle, .sign-out { display: contents; }
+.rail-docs { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
+:root[data-rail="collapsed"] .rail-docs { align-self: center; width: 40px; padding: 0; }
+/* A link into the docs from the page it explains: small, quiet, with a book. */
+.doc-link { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; font-weight: 600; color: var(--fg-2); text-decoration: none; --tint: var(--accent); }
+.doc-link .i { width: 1rem; height: 1rem; color: var(--accent); }
+.doc-link:hover { color: var(--fg); text-decoration: underline; text-underline-offset: 3px; }
 .sign-out button { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
 :root[data-rail="collapsed"] .sign-out button { align-self: center; width: 40px; padding: 0; }
 .rail-toggle button { align-self: flex-start; gap: 0.5rem; color: var(--fg-2); }
@@ -309,7 +329,6 @@ body.app { transition: grid-template-columns 260ms var(--out); }
 .going { position: fixed; top: 0; left: 0; right: 0; z-index: 101; height: 2px; background: var(--accent); transform-origin: left; transform: scaleX(0); opacity: 0; pointer-events: none; }
 :root[data-going] .going { opacity: 1; animation: going 8s cubic-bezier(0.1, 0.7, 0.1, 1) 150ms both; }
 @keyframes going { from { transform: scaleX(0); } 20% { transform: scaleX(0.6); } to { transform: scaleX(0.95); } }
-@view-transition { navigation: auto; }
 
 @media (max-width: 60rem) {
   :root { --pad: 1rem; --head: 3.5rem; }
@@ -322,8 +341,8 @@ body.app { transition: grid-template-columns 260ms var(--out); }
   .rail .brand .logo { width: 2rem; height: 2rem; }
   .rail-foot { flex-direction: row; align-items: center; margin: 0 0 0 auto; padding: 0; }
   .rail-foot .who, .rail-foot .seg, .rail-toggle { display: none; }
-  .sign-out button { width: 40px; padding: 0; }
-  :root[data-rail] .rail .sign-out .rail-label, .rail .sign-out .rail-label { display: none; }
+  .sign-out button, .rail-docs { width: 40px; padding: 0; }
+  :root[data-rail] .rail .sign-out .rail-label, .rail .sign-out .rail-label, .rail .rail-docs .rail-label { display: none; }
   :root[data-rail="collapsed"] body.app { grid-template-columns: minmax(0, 1fr); }
   :root[data-rail="collapsed"] .rail .rail-label { display: inline; }
   .rail-foot .theme-switch { display: contents; }

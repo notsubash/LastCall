@@ -43,17 +43,17 @@ export type WatchedLink = { matchKey: string; posts: number; current?: LinkCheck
  * The user's watched links with every verdict since `since`, oldest first, and the current verdict (which may be
  * older). Verdicts are shared; the links are chosen through the user's own post_links and posts only.
  */
-export function linkHistory(db: Database, userId: number, since: Date): WatchedLink[] {
+export function linkHistory(db: Database, userId: number, since: Date, channelId?: string): WatchedLink[] {
   const links = db
     .prepare(
       `SELECT pl.match_key, count(DISTINCT pl.post_id) AS posts
        FROM post_links pl
        JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
        JOIN links l ON l.match_key = pl.match_key
-       WHERE pl.user_id = ? AND p.left_queue_at IS NULL AND pl.ignored = 0 AND l.checker_id <> 'unrouted'
+       WHERE pl.user_id = ? AND p.left_queue_at IS NULL AND pl.ignored = 0 AND l.checker_id <> 'unrouted' AND (? IS NULL OR p.channel_id = ?)
        GROUP BY pl.match_key ORDER BY pl.match_key`,
     )
-    .all(userId) as { match_key: string; posts: number }[];
+    .all(userId, channelId ?? null, channelId ?? null) as { match_key: string; posts: number }[];
   const inWindow = db.prepare('SELECT verdict, reason, decided_at FROM verdicts WHERE match_key = ? AND decided_at >= ? ORDER BY decided_at, id');
   const latest = db.prepare('SELECT verdict, reason, decided_at FROM verdicts WHERE match_key = ? ORDER BY decided_at DESC, id DESC LIMIT 1');
   type Row = { verdict: VerdictValue; reason: string | null; decided_at: string };

@@ -6,7 +6,7 @@ export type ExtractedLink = { url: string; source: 'text' | 'metadata' };
 export type CheckerId = 'shopify-feed' | 'youtube-oembed' | JobSource | 'woocommerce' | 'page' | 'shortener' | 'walled' | 'unrouted';
 
 /** Checkers that read a platform's own feed, so they answer for stock or status before any check has run. */
-export const FEED_CHECKERS: CheckerId[] = ['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby'];
+export const FEED_CHECKERS: CheckerId[] = ['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'recruitee'];
 
 /** A URL is not glued to a preceding word character, `.` or `/` (so `Visithttps://` and `x.www.` do not match). */
 const TEXT_URL = /(?<![\w./])(?:https?:\/\/|www\.)\S+/gi;

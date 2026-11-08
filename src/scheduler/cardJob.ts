@@ -8,7 +8,7 @@ import type { FetchOptions, FetchResult } from '../fetcher/fetcher';
 const RECHECK_MS = 6 * 3_600_000;
 const LINKS_PER_CALL = 3;
 /** Checkers whose link is a web page with a card to read. Walled hosts, YouTube, shorteners and unrouted links have none. */
-const CARD_CHECKERS = ['page', 'shopify-feed', 'woocommerce', 'greenhouse', 'lever', 'ashby'];
+const CARD_CHECKERS = ['page', 'shopify-feed', 'woocommerce', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'recruitee'];
 
 type CardDeps = { db: Database; fetchPage: (url: string, options?: FetchOptions) => Promise<FetchResult>; now: () => Date };
 type DueLink = { match_key: string; display_url: string; card_problem: string | null };

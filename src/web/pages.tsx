@@ -6,7 +6,12 @@ import { LIVE_SCRIPT } from './live';
 import { STYLE } from './style';
 
 /** The signed-in pages, for the masthead's current marker. */
-export type NavKey = 'timeline' | 'try' | 'insights' | 'activity' | 'settings' | 'operator';
+export type NavKey = 'timeline' | 'try' | 'insights' | 'activity' | 'settings' | 'operator' | 'docs' | 'info';
+/**
+ * How a public page (docs, privacy, terms) is framed: signed in, inside the app's rail (`docs` lights its Docs link,
+ * `info` lights nothing), so leaving the app for a help page never swaps the whole frame; signed out, the masthead.
+ */
+export type Shell = { nav?: NavKey; email?: string };
 
 const NAV: [NavKey, string, string, IconName][] = [
   ['timeline', '/', 'Timeline', 'calendar-dots'],
@@ -39,6 +44,8 @@ const FAVICON = `data:image/svg+xml,${encodeURIComponent(
 
 /** The rail's state, kept in a cookie and stamped on <html> as data-rail="collapsed" by app.tsx, so it never flashes. */
 export const RAIL_COOKIE = 'lc_rail';
+/** The Timeline's view (list or calendar), remembered once picked; app.tsx owns it. */
+export const VIEW_COOKIE = 'lc_view';
 
 /**
  * One tooltip for the whole app: any element with `data-tip` (and an optional second line, `data-tip-sub`) shows it on
@@ -88,6 +95,38 @@ export const UI_SCRIPT = `(() => {
     document.cookie = '${'lc_rail'}=' + (folded ? 'collapsed' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (folded ? 31536000 : 0);
     e.target.querySelector('button').setAttribute('aria-expanded', String(!folded));
   });
+  // The theme switches in place and remembers it for a year. No reload, so the page keeps its view, its scroll, an
+  // open drawer and a practice run half done. The masthead hides the button you pressed, so focus moves to its twin.
+  document.querySelectorAll('form[action="/theme"]').forEach((form) => form.addEventListener('submit', (e) => {
+    const value = e.submitter?.value;
+    if (value !== 'light' && value !== 'dark') return;
+    e.preventDefault();
+    const html = document.documentElement;
+    if (value === 'light') html.dataset.theme = 'light'; else delete html.dataset.theme;
+    document.cookie = '${'lc_theme'}=' + (value === 'light' ? 'light' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (value === 'light' ? 31536000 : 0);
+    if (form.classList.contains('theme-switch')) form.querySelector('button:not([value="' + value + '"])')?.focus();
+  }));
+  // Team alerts: the address field shows the logo of the service it recognises, as you paste
+  const hook = document.querySelector('.alerts-input');
+  hook?.querySelector('input').addEventListener('input', (e) => {
+    const url = e.target.value.trim();
+    const discord = ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'].some((h) => url.startsWith('https://' + h + '/api/webhooks/'));
+    hook.dataset.kind = discord ? 'discord' : url.startsWith('https://hooks.slack.com/services/') ? 'slack' : '';
+  });
+  // A switch that reloads the page (List / Calendar, a filter) keeps your place: the switch lands where it was on
+  // screen, instead of the page jumping back to the top.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('[data-keep-place] a[href^="/"]');
+    if (!a) return;
+    const top = a.closest('[data-keep-place]').getBoundingClientRect().top;
+    try { sessionStorage.setItem('lc-place', JSON.stringify({ to: a.pathname + a.search, id: a.closest('[data-keep-place]').dataset.keepPlace, top })); } catch {}
+  });
+  try {
+    const place = JSON.parse(sessionStorage.getItem('lc-place') || 'null');
+    sessionStorage.removeItem('lc-place');
+    const el = place && place.to === location.pathname + location.search && document.querySelector('[data-keep-place="' + place.id + '"]');
+    if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - place.top, behavior: 'instant' });
+  } catch {}
   // A page that takes a moment shows a thin pink line rather than nothing
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href^="/"]');
@@ -96,6 +135,16 @@ export const UI_SCRIPT = `(() => {
   });
   addEventListener('pageshow', () => delete document.documentElement.dataset.going);
 })();`;
+
+/** A quiet link to the docs page that explains what's in front of you: "How holds work", "How Lastcall decides". */
+export function DocLink({ to, children }: { to: string; children: Child }) {
+  return (
+    <a class="doc-link" href={`/docs/${to}`}>
+      <Icon name="book-open-text" />
+      {children}
+    </a>
+  );
+}
 
 /** The theme a visitor picked, kept in a cookie; app.tsx stamps it on <html> and owns POST /theme. */
 export type Theme = 'light' | 'dark';
@@ -145,10 +194,19 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
           <p>Built on the Buffer API. Not made by Buffer.</p>
           <ul>
             <li>
+              <a href="/docs/getting-started">Docs</a>
+            </li>
+            <li>
+              <a href="/about">About</a>
+            </li>
+            <li>
+              <a href="/terms">Terms</a>
+            </li>
+            <li>
               <a href="/privacy">Privacy</a>
             </li>
             <li>
-              <a href="/about-checker">About the checker</a>
+              <a href="/cookies">Cookies</a>
             </li>
           </ul>
         </div>
@@ -171,6 +229,12 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
               <a href="/#how">How it works</a>
             </li>
             <li>
+              <a href="/docs/getting-started">Docs</a>
+            </li>
+            <li>
+              <a href="/about">About</a>
+            </li>
+            <li>
               <a href="/auth/login">Sign in with Buffer</a>
             </li>
           </ul>
@@ -183,6 +247,20 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             </li>
             <li>
               <a href="/about-checker">About the checker</a>
+            </li>
+            <li>
+              <a href="/ai-transparency">AI transparency</a>
+            </li>
+          </ul>
+        </nav>
+        <nav class="foot-col" aria-label="Policies">
+          <h2>Policies</h2>
+          <ul>
+            <li>
+              <a href="/terms">Terms</a>
+            </li>
+            <li>
+              <a href="/cookies">Cookies</a>
             </li>
           </ul>
         </nav>
@@ -287,6 +365,10 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
                     {email}
                   </p>
                 )}
+                <a class="button ghost small rail-docs has-rail-tip" href="/docs/getting-started" aria-label="Docs" data-tip="Docs" data-tip-side="right" {...(nav === 'docs' && { 'aria-current': 'page' })}>
+                  <Icon name="book-open-text" />
+                  <span class="rail-label">Docs</span>
+                </a>
                 <ThemeChoice back={back} compact />
                 <ThemeSwitch back={back} />
                 <form class="sign-out" method="post" action="/auth/logout">
@@ -593,9 +675,9 @@ export function utcTime(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-export function PrivacyPage() {
+export function PrivacyPage({ shell }: { shell?: Shell }) {
   return (
-    <Layout title="Lastcall privacy">
+    <Layout title="Lastcall privacy" {...shell}>
       <div class="prose">
       <p class="eyebrow">
         <Icon name="lock-simple" />
@@ -614,9 +696,23 @@ export function PrivacyPage() {
         <li>The addresses of the images and videos on those posts.</li>
         <li>The results of checking those links and addresses.</li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
+        <li>
+          If you set one, your Discord or Slack webhook, encrypted. Each change is posted there with the post’s first 80
+          characters, its channel and time, and what Lastcall read.
+        </li>
       </ul>
       <h2>Why</h2>
       <p>To show your queue, check the links in your scheduled posts, and hold or restore posts when you ask.</p>
+      <h2>Who handles it</h2>
+      <ul>
+        <li>Buffer, to read your queue and hold or restore posts, with the access you grant.</li>
+        <li>Hetzner, whose server runs Lastcall and stores the data above.</li>
+        <li>Resend, which delivers Lastcall’s emails to you.</li>
+        <li>Discord or Slack, only if you connect team alerts: each change is posted to the channel you chose.</li>
+      </ul>
+      <p>
+        Lastcall’s cookies are listed on <a href="/cookies">Cookies</a>. No AI service sees your data: see <a href="/ai-transparency">AI transparency</a>.
+      </p>
       <h2>What Lastcall doesn’t do</h2>
       <p>Nothing is sold. No trackers, no analytics.</p>
       <h2>Deleting your data</h2>
@@ -630,9 +726,9 @@ export function PrivacyPage() {
   );
 }
 
-export function AboutCheckerPage() {
+export function AboutCheckerPage({ shell }: { shell?: Shell }) {
   return (
-    <Layout title="About the Lastcall checker">
+    <Layout title="About the Lastcall checker" {...shell}>
       <div class="prose">
       <p class="eyebrow">
         <Icon name="magnifying-glass" />

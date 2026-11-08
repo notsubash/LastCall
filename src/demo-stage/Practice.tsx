@@ -1,81 +1,147 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { Act } from './kit/act';
 import type { Theme } from './kit/looks';
+import { useReducedMotion } from './kit/reduced-motion';
 import { Stage } from './kit/stage';
-import { FRESH, Scene, type SceneState } from './Scene';
-import { COMPACT, WIDE } from './Story';
+import { FRESH, Scene, type Notes, type SceneState } from './Scene';
+import { COMPACT, play, REST, WIDE, type Press, type Target } from './Story';
 
-// The Try page's practice run: the same scene as the demo, but the visitor presses the buttons. Everything happens in
-// this page; nothing touches Buffer. Lastcall's real check takes a moment, so the post turns a beat after the shop.
+// The Try page's practice run: the landing demo's own story, at its pace, but you press the buttons. The demo's cursor
+// is the guide: it glides to the next button and rests on it, the button wears a pink ring, and the story waits for
+// your click. Then it plays on as the demo does: Lastcall reads the shop, a team alert lands in Discord, the post moves
+// in Buffer, a rule holds a closed job. Nothing touches Buffer. With reduced motion there is no cursor to follow, so the
+// same steps are plain buttons and lines (Manual).
 
-const CHECK_MS = 700;
+const STEPS = ['Sell out the tee', 'Hold the post', 'Restock the tee', 'Done'];
+/** On a phone the practice stage shows the whole stack, down to Buffer's Drafts, where a hold lands. */
+const TALL = { ...COMPACT, height: 860 };
 
-type Step = { n: number; title: string; caption: string; hint?: string };
-const STEPS: Step[] = [
-  { n: 1, title: 'Sell out the tee', caption: 'The last tee just sold. Mark it sold out in the shop.', hint: 'Press this' },
-  { n: 2, title: 'Hold the post', caption: 'The post is Stale: it links to a sold-out tee.', hint: 'Press this' },
-  { n: 3, title: 'Restock the tee', caption: 'Held. In Buffer, the post moved to Drafts.', hint: 'Press this' },
-  { n: 4, title: 'Done', caption: 'Back in stock, back in your queue at 14:30.' },
-];
+function Rail({ step, line }: { step: number; line: string }) {
+  return (
+    <>
+      <ol className="practice-steps">
+        {STEPS.map((title, i) => {
+          const n = i + 1;
+          return (
+            <li key={n} data-done={n < step || (n === 4 && step === 4) || undefined} aria-current={n === step ? 'step' : undefined}>
+              <span className="practice-n">{n}</span>
+              {title}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="practice-caption" aria-live="polite">
+        {line}
+      </p>
+    </>
+  );
+}
 
-function stepOf(s: SceneState): Step {
-  if (s.status === 'restored') return STEPS[3]!;
-  if (s.status === 'held') return STEPS[2]!;
-  if (s.soldOut) return STEPS[1]!;
-  return STEPS[0]!;
+/** The guided run: the demo's script, with each press handed to you. */
+function Guided({ theme, onDone }: { theme: Theme; onDone: () => void }) {
+  const [said, setSaid] = useState<[number, string]>([1, 'In the demo shop, press Mark sold out.']);
+  const pressed = useRef<Target | undefined>();
+  const done = useRef(onDone);
+  done.current = onDone;
+  const script = useMemo(() => {
+    // The cursor shows the way, then the story waits until you press that button (a click on another does nothing)
+    const guide: Press = async (a, target) => {
+      pressed.current = undefined;
+      await a.move({ at: target, x: 0.8, y: 0.62 });
+      await a.set({ next: target });
+      // While it waits, the cursor taps the button every couple of seconds, so the button visibly presses in: "like this"
+      for (let waited = 0; pressed.current !== target; waited += 100) {
+        await a.wait(100);
+        if (waited > 0 && waited % 2200 === 0 && pressed.current !== target) await a.click();
+      }
+      await a.set({ next: undefined });
+    };
+    return async (a: Act<SceneState>) => {
+      await a.wait(400);
+      await play(a, guide, (step, line) => {
+        setSaid([step, line]);
+        if (step === 4) done.current();
+      });
+    };
+  }, []);
+  return (
+    <>
+      <Rail step={said[0]} line={said[1]} />
+      <Stage
+        width={WIDE.width}
+        height={WIDE.height}
+        compact={TALL}
+        initial={FRESH}
+        script={script}
+        play="once"
+        theme={theme}
+        cursor={{ at: REST, idle: false }}
+        className="lc-demo lc-practice"
+      >
+        {(s, _rect, layout) => (
+          <>
+            <Scene s={s} layout={layout} press={{ onToggle: () => (pressed.current = 'toggle'), onHold: () => (pressed.current = 'hold') }} />
+            <span data-target="rest" className="lc-rest" style={{ left: REST[layout].x, top: REST[layout].y }} />
+          </>
+        )}
+      </Stage>
+    </>
+  );
+}
+
+/** Reduced motion: the same steps as plain buttons, each change shown at once. */
+function Manual({ theme, onDone }: { theme: Theme; onDone: () => void }) {
+  const [s, setS] = useState<SceneState>({ ...FRESH, next: 'toggle' });
+  const set = (patch: Partial<SceneState>, notes: Notes) => setS((now) => ({ ...now, ...patch, notes }));
+  const step = s.status === 'restored' ? 4 : s.status === 'held' ? 3 : s.soldOut ? 2 : 1;
+  const line = [
+    'In the demo shop, press Mark sold out.',
+    'The post is Stale, and your team got a message in Discord. Press Hold post.',
+    'Held. In Buffer, the post is now a draft. Press Mark in stock.',
+    'Back in stock. Lastcall put the post back in your Buffer queue at 14:30.',
+  ][step - 1]!;
+  useEffect(() => {
+    if (step === 4) onDone();
+  }, [step, onDone]);
+  const onToggle = () => {
+    if (s.next !== 'toggle') return;
+    if (!s.soldOut) set({ soldOut: true, status: 'stale', alert: true, next: 'hold' }, { shop: 'sold out', board: 'stale' });
+    else set({ soldOut: false, status: 'restored', next: undefined }, { board: 'restored', buffer: 'Back at 14:30' });
+  };
+  const onHold = () => set({ status: 'held', alert: false, next: 'toggle' }, { board: 'held', buffer: 'Moved here, tagged held: sold out' });
+  return (
+    <>
+      <Rail step={step} line={line} />
+      <Stage width={WIDE.width} height={WIDE.height} compact={TALL} initial={s} poster={s} theme={theme} className="lc-demo lc-practice">
+        {(_, __, layout) => <Scene s={s} layout={layout} press={{ onToggle, onHold }} />}
+      </Stage>
+    </>
+  );
 }
 
 export function Practice({ theme }: { theme: Theme }) {
-  const [s, setS] = useState<SceneState>(FRESH);
-  const [checking, setChecking] = useState(false);
-  const timer = useRef<ReturnType<typeof setTimeout>>();
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const later = (patch: Partial<SceneState>) => {
-    setChecking(true);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      setS((now) => ({ ...now, ...patch }));
-      setChecking(false);
-    }, CHECK_MS);
+  const reduced = useReducedMotion();
+  const [run, setRun] = useState(0);
+  const [finished, setFinished] = useState(false);
+  const again = () => {
+    setFinished(false);
+    setRun((n) => n + 1);
   };
-  const onToggle = () => {
-    if (!s.soldOut) {
-      setS({ ...s, soldOut: true });
-      later({ status: 'stale' });
-    } else {
-      setS({ ...s, soldOut: false });
-      // Back in stock: a held post is restored; a Stale one is simply Fresh again
-      later({ status: s.status === 'held' ? 'restored' : 'fresh' });
-    }
-  };
-  const onHold = () => setS({ ...s, status: 'held' });
-  const reset = () => {
-    clearTimeout(timer.current);
-    setChecking(false);
-    setS(FRESH);
-  };
-  const step = stepOf(s);
-  const next = checking ? undefined : step.n === 1 || step.n === 3 ? 'toggle' : step.n === 2 ? 'hold' : undefined;
+  const onDone = useMemo(() => () => setFinished(true), []);
+  const Run = reduced ? Manual : Guided;
   return (
     <div className="practice-run">
-      <ol className="practice-steps">
-        {STEPS.map((x) => (
-          <li key={x.n} data-done={x.n < step.n || (x.n === 4 && step.n === 4) || undefined} aria-current={x.n === step.n ? 'step' : undefined}>
-            <span className="practice-n">{x.n}</span>
-            {x.title}
-          </li>
-        ))}
-      </ol>
-      <p className="practice-caption" aria-live="polite">
-        {next && <span className="practice-turn">Your turn</span>}
-        {checking ? 'Lastcall is reading the shop…' : step.caption}
-      </p>
-      <Stage width={WIDE.width} height={WIDE.height} compact={COMPACT} initial={FRESH} poster={FRESH} theme={theme} className="lc-demo lc-practice">
-        {(_, __, layout) => <Scene s={s} layout={layout} press={{ onToggle, onHold, ...(next && { next, ...(step.hint && { hint: step.hint }) }) }} />}
-      </Stage>
+      <Run key={run} theme={theme} onDone={onDone} />
       <div className="practice-foot">
-        <button type="button" className="ghost" onClick={reset} disabled={s === FRESH}>
-          Reset practice run
+        <button type="button" className="ghost" onClick={again}>
+          {finished ? 'Play it again' : 'Start over'}
         </button>
+        {/* Done: the next step is the real trial below, so say so, and take you there */}
+        {finished && (
+          <a className="button primary" href="#trial-title">
+            Now try it on a real post
+          </a>
+        )}
       </div>
     </div>
   );

@@ -271,8 +271,7 @@ ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
 .swap label .i { color: var(--held); }
 .swap-why { margin: 0; font-size: 0.875rem; color: var(--fg-2); }
 .swap-row { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.25rem; }
-.swap-row input { flex: 1 1 16rem; min-width: 0; min-height: 40px; padding: 0 0.75rem; border: 1px solid var(--line-2); border-radius: var(--r-sm); background: var(--surface); color: var(--fg); font: inherit; }
-.swap-row input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.swap-row input { flex: 1 1 16rem; min-width: 0; }
 
 /* Skeletons: the page's own shapes, shimmering, while the first sync runs. */
 .sk { display: block; border-radius: var(--r); background: linear-gradient(90deg, var(--subtle) 30%, var(--hover) 50%, var(--subtle) 70%) 0 0 / 300% 100%; animation: shimmer 1600ms ease-in-out calc(var(--i, 0) * 140ms) infinite; }
@@ -342,4 +341,5 @@ button.cal-chip:active, .day-item:active { transform: scale(0.98); }
   .view-switch { display: flex; }
   .view-switch a { flex: 1; justify-content: center; }
 }
+.ev-docs { margin: 0.75rem 0 0; }
 `;

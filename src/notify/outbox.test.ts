@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
 import { createMemoryMailer } from '../../test/support/memoryMailer';
-import { digestDay, enqueue, sendDigests, sendPending } from './outbox';
+import { seal } from '../auth/seal';
+import { setDigestTimeZone, setWebhook } from '../db/rules';
+import { digestDay, enqueue, sendChat, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -274,5 +276,104 @@ describe('email outbox (P3-08)', () => {
       await sendDigests(at(EIGHT));
       expect(listActivity(db, 1, 5).map((r) => r.message)).toContain('Emailed you: Lastcall digest: 1 change');
     });
+  });
+});
+
+describe('chat alerts (ADR-0012)', () => {
+  const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
+  const KEY32 = Buffer.alloc(32, 7);
+  let db: Database;
+  let posted: { url: string; body: Record<string, unknown> }[];
+  let failWith: number | undefined;
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    posted.push({ url, body: JSON.parse(String(init.body)) });
+    return new Response(null, { status: failWith ?? 204 });
+  }) as unknown as typeof fetch;
+  const deps = () => ({ db, fetch: fakeFetch, tokenKey: KEY32, appBaseUrl: APP, now: () => NOW });
+  const row = (key: string) => db.prepare('SELECT posted_at, post_attempts FROM notifications WHERE dedupe_key = ?').get(key);
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    posted = [];
+    failWith = undefined;
+    db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (1, 'a', 'a@example.com', ?)`).run(NOW.toISOString());
+    db.prepare(
+      `INSERT INTO channels (user_id, id, org_id, name, service, timezone, fetched_at)
+       VALUES (1, 'c1', 'o1', 'fake.bsky.social', 'bluesky', 'America/New_York', ?)`,
+    ).run(NOW.toISOString());
+    db.prepare(
+      `INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, text_excerpt, text_hash, updated_at)
+       VALUES (1, 'p1', 'o1', 'c1', 'scheduled', '2026-11-02T03:30:00.000Z', 'Last few tees left', 'h', ?)`,
+    ).run(NOW.toISOString());
+  });
+  afterEach(() => db.close());
+
+  it('posts nothing for a user without a webhook', async () => {
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    expect(await sendChat(deps())).toBe(0);
+    expect(posted).toEqual([]);
+  });
+
+  it("posts the change with the email's words to the user's webhook at once, digest or not, then marks it and logs it", async () => {
+    setWebhook(db, 1, seal(HOOK, KEY32), NOW);
+    setDigestTimeZone(db, 1, 'Europe/London');
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY, reason: 'sold out' }, NOW);
+
+    expect(await sendChat(deps())).toBe(1);
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.url).toBe(HOOK);
+    const content = posted[0]!.body.content as string;
+    expect(content).toContain('**Stale: sold out · fake.bsky.social**');
+    expect(content).toContain('Last few tees left');
+    expect(content).toContain('Sun 1 Nov, 22:30');
+    expect(row('stale:p1:1')).toMatchObject({ posted_at: NOW.toISOString() });
+    const logged = listActivity(db, 1, 10).map((a) => a.message).join(' ');
+    expect(logged).toContain('Posted to Discord: Stale: sold out');
+    expect(logged).not.toContain('secret-token');
+    // Once only
+    expect(await sendChat(deps())).toBe(0);
+  });
+
+  it('a new webhook starts with the next change: nothing already queued is replayed', async () => {
+    enqueue(db, 1, 'stale', 'stale:p1:old', 'p1', { matchKey: KEY }, NOW);
+    setWebhook(db, 1, seal(HOOK, KEY32), NOW);
+    expect(await sendChat(deps())).toBe(0);
+  });
+
+  it('a webhook removed while a batch is posting gets nothing more', async () => {
+    setWebhook(db, 1, seal(HOOK, KEY32), NOW);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    enqueue(db, 1, 'stale', 'stale:p1:2', 'p1', { matchKey: KEY }, NOW);
+    const removeAfterFirst = (async (url: string, init: RequestInit) => {
+      posted.push({ url, body: JSON.parse(String(init.body)) });
+      setWebhook(db, 1, null, NOW);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    expect(await sendChat({ ...deps(), fetch: removeAfterFirst })).toBe(1);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("posts at most 5 of one user's changes per run, so one busy or broken webhook can't hold up everyone else", async () => {
+    setWebhook(db, 1, seal(HOOK, KEY32), NOW);
+    db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (2, 'b', 'b@example.com', ?)`).run(NOW.toISOString());
+    setWebhook(db, 2, seal('https://discord.com/api/webhooks/2/other', KEY32), NOW);
+    for (let i = 0; i < 8; i++) enqueue(db, 1, 'reconnect', `r:1:${i}`, null, {}, NOW);
+    enqueue(db, 2, 'reconnect', 'r:2:0', null, {}, NOW);
+    expect(await sendChat(deps())).toBe(6);
+    expect(posted.filter((p) => p.url.endsWith('/other'))).toHaveLength(1);
+  });
+
+  it('a failed post is retried, up to 5 tries, and never logs the address', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setWebhook(db, 1, seal(HOOK, KEY32), NOW);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    failWith = 429;
+    for (let i = 0; i < 7; i++) await sendChat(deps());
+    expect(posted).toHaveLength(5);
+    expect(row('stale:p1:1')).toMatchObject({ posted_at: null, post_attempts: 5 });
+    expect(log.mock.calls.flat().join(' ')).toContain('Discord HTTP 429');
+    expect(log.mock.calls.flat().join(' ')).not.toContain('secret-token');
+    log.mockRestore();
   });
 });

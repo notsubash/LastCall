@@ -1,0 +1,6 @@
+{
+  "source": "https://tellent.recruitee.com/api/offers/",
+  "capturedAt": "2026-11-08T12:00:00.000Z",
+  "status": 200,
+  "body": "{\"offers\":[]}"
+}

@@ -1,0 +1,433 @@
+import type { Child } from 'hono/jsx';
+import { ChatLogo } from './brands';
+import { Icon, type IconName } from './icons';
+import { Layout, type Shell } from './pages';
+
+// Lastcall's docs (/docs): how the product behaves, written for the people who use it and the people who judge it.
+// Every statement here is something the code does today; where a rule has a number, the number is the code's. Sources:
+// the spec (§8 verdicts, FR-F holds), ADR-0004, 0006, 0007, 0008, 0009, 0010, 0012, and src/config.ts.
+
+type Doc = { slug: string; title: string; icon: IconName; lede: string; body: () => Child };
+
+const DOCS: Doc[] = [
+  {
+    slug: 'getting-started',
+    title: 'Getting started',
+    icon: 'sign-in',
+    lede: 'Connect Buffer, see your queue, and watch Lastcall check its first links. It takes about two minutes.',
+    body: () => (
+      <>
+        <h2>Connect your Buffer account</h2>
+        <ol>
+          <li>
+            Choose <b>Sign in with Buffer</b> and approve access. Lastcall asks Buffer for the permissions it needs to read your queue and to move a post to drafts and back.
+          </li>
+          <li>Lastcall reads your scheduled posts for the next 30 days, across every organization and channel you have.</li>
+          <li>It finds every link in each post’s text and starts checking them. Most first checks finish within a few minutes.</li>
+        </ol>
+        <h2>Read the Timeline</h2>
+        <p>The Timeline lists every upcoming post by day. Each post carries one badge:</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Badge</th>
+              <th>What it means</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Fresh</td>
+              <td>Every link on the post was read and is still true.</td>
+            </tr>
+            <tr>
+              <td>Stale</td>
+              <td>A link stopped being true: sold out, job closed, event cancelled, page gone, video removed. The badge names the reason.</td>
+            </tr>
+            <tr>
+              <td>Held</td>
+              <td>The post is in your Buffer drafts, waiting for its link to be true again.</td>
+            </tr>
+            <tr>
+              <td>Can’t check</td>
+              <td>The site didn’t let Lastcall read it. Lastcall never acts on these.</td>
+            </tr>
+            <tr>
+              <td>Checking</td>
+              <td>A first sighting needs confirming, or a check is under way.</td>
+            </tr>
+            <tr>
+              <td>No link</td>
+              <td>Nothing to check.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          Switch between the list and a 30-day calendar with <b>List</b> and <b>Calendar</b>. Lastcall remembers your choice. <b>Show evidence</b> on any post shows exactly what was
+          read, from where, and when.
+        </p>
+        <h2>Try it without risk</h2>
+        <p>
+          <b>Try it</b> starts with a practice run that never touches Buffer. Then it can create a real sample post, scheduled six months ahead, linked to Lastcall’s demo shop. Mark the
+          demo item sold out and watch the post go Stale, then Held. <b>Delete sample posts</b> removes them from Buffer when you’re done.
+        </p>
+        <h2>Choose what happens automatically</h2>
+        <p>
+          By default Lastcall only tells you: a Stale post is flagged and emailed, and nothing changes in Buffer. In <b>Settings</b>, turn on <b>Hold automatically</b> for any reason
+          you trust, such as sold out. See <a href="/docs/holds">Holds and restores</a>.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'verdicts',
+    title: 'How Lastcall decides',
+    icon: 'magnifying-glass',
+    lede: 'Every badge comes from fixed rules applied in a fixed order. No AI, no scores, no guesses: the same evidence always gives the same verdict.',
+    body: () => (
+      <>
+        <h2>Evidence comes in tiers</h2>
+        <p>Lastcall reads each link from the strongest source its site offers. A stronger tier always outranks a weaker one.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Tier</th>
+              <th>Source</th>
+              <th>Example</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>1</td>
+              <td>The platform’s own feed or API</td>
+              <td>
+                Shopify’s <code>/products/…js</code> says <code>available: false</code>
+              </td>
+            </tr>
+            <tr>
+              <td>2</td>
+              <td>Structured data on the page (schema.org)</td>
+              <td>
+                An offer marked <code>OutOfStock</code>, an event marked <code>EventCancelled</code>
+              </td>
+            </tr>
+            <tr>
+              <td>3</td>
+              <td>The page’s HTTP answer</td>
+              <td>404 or 410, or a product page that now lands on the shop’s home page</td>
+            </tr>
+            <tr>
+              <td>4</td>
+              <td>Hints in the page text</td>
+              <td>“Sold out” in the copy. Used only to confirm, never to act.</td>
+            </tr>
+          </tbody>
+        </table>
+        <h2>The rules, in order</h2>
+        <p>The first rule that matches decides the verdict.</p>
+        <ol>
+          <li>The platform says unavailable or gone: <b>Stale</b>.</li>
+          <li>The platform says available: <b>Fresh</b>, even if weaker sources disagree. The disagreement is recorded.</li>
+          <li>Structured data agrees with itself that the item is unavailable, and there is no platform evidence: <b>Stale</b>.</li>
+          <li>Structured data agrees with itself that it is available: <b>Fresh</b>.</li>
+          <li>Structured data contradicts itself: <b>Can’t check</b>.</li>
+          <li>
+            The page is gone or moved, <b>seen twice at least 10 minutes apart</b>: <b>Stale</b>. After the first sighting the post shows <b>Checking</b>, and nothing happens.
+          </li>
+          <li>The page loads but says nothing about stock or status: Fresh, shown as “page loads”. A page that loads can still be sold out, so this never restores a sold-out hold.</li>
+          <li>Anything else (a timeout, a server error, a block, a challenge page): <b>Can’t check</b>.</li>
+        </ol>
+        <p>Postponed, rescheduled and moved-online events stay Fresh, with a notice. They never cause a hold.</p>
+        <h2>When a verdict leads to action</h2>
+        <ul>
+          <li>Only a Stale verdict on the latest check can lead to a hold. Can’t check never does.</li>
+          <li>A Stale verdict from tier 1 or 2 acts at once. A tier-3 Stale has already been confirmed by rule 6.</li>
+          <li>Links are checked every 15 minutes, and every 5 minutes in a post’s last 20 minutes before it publishes, so a change just before a post goes out is still caught.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    slug: 'holds',
+    title: 'Holds and restores',
+    icon: 'pause-circle',
+    lede: 'A hold moves a post to your Buffer drafts and tags it. A restore puts it back at its original time. Neither ever publishes anything.',
+    body: () => (
+      <>
+        <h2>What a hold changes</h2>
+        <p>A hold makes exactly one edit in Buffer, and changes only three things:</p>
+        <ul>
+          <li>The post becomes a draft, so it won’t publish.</li>
+          <li>
+            It gets a tag naming the reason: <code>held: sold out</code>, <code>held: job closed</code>, <code>held: event cancelled</code>, <code>held: page gone</code>,{' '}
+            <code>held: video removed</code> or <code>held: frozen</code>.
+          </li>
+          <li>Lastcall records its original time, so it can put it back.</li>
+        </ul>
+        <p>Your words, images and link card are never changed. Lastcall re-reads the post just before each edit and sends its text back exactly as it found it.</p>
+        <h2>Hold by hand or by rule</h2>
+        <p>
+          <b>Hold post</b> on a Stale post holds it now. In <b>Settings</b>, <b>Hold automatically</b> does the same for every post with that reason. Each reason has its own switch,
+          and all are off until you turn them on. Automatic holds are offered only while Lastcall’s accuracy check shows no false Stale verdicts.
+        </p>
+        <h2 id="restore">When a post comes back</h2>
+        <p>Lastcall restores a held post when every link on it is Fresh on two checks at least 5 minutes apart, from a source as strong as the one that caused the hold:</p>
+        <ul>
+          <li>Held for sold out, job closed, event cancelled or video removed: it needs the platform or the page’s structured data to say so. “Page loads” is not enough.</li>
+          <li>Held for page gone or page moved: any source will do, including the page loading again.</li>
+        </ul>
+        <p>
+          It goes back at its original time. If that time has passed, or is less than 10 minutes away, it takes the next free slot in the channel’s posting schedule instead. Lastcall
+          never publishes a post straight away. You can also choose <b>Restore post</b> at any time.
+        </p>
+        <h2>If you change the post yourself</h2>
+        <p>
+          Before restoring, Lastcall reads the post again. If you have published it, scheduled it, removed its <code>held:</code> tag or deleted it, Lastcall lets it go, leaves it
+          as you left it, and notes “changed by you in Buffer” in Activity.
+        </p>
+        <h2>Swap in a working link</h2>
+        <p>
+          When a held post has one Stale link, <b>Swap in another link</b> replaces it. Lastcall checks the new link first and continues only if it is Fresh. Then it changes every copy
+          of the old link in the post’s words, and nothing else, and restores the post.
+        </p>
+        <h2 id="hush">Hush a whole organization</h2>
+        <p>
+          <b>Hush</b>, in Settings, holds every post an organization has scheduled in the next 24 hours, the next 72 hours or all 30 days, for the moments a whole queue should stop.
+          <b> Unhush</b> puts them back in order, skipping any post you changed by hand.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'team-alerts',
+    title: 'Team alerts',
+    icon: 'broadcast',
+    lede: 'Send each change to a Discord or Slack channel as it happens, so whoever is on shift sees it, not just the account owner’s inbox.',
+    body: () => (
+      <>
+        <h2>What gets posted</h2>
+        <p>The same changes Lastcall emails about, in the same words:</p>
+        <ul>
+          <li>A post turned Stale.</li>
+          <li>A post was held, or restored.</li>
+          <li>A post couldn’t be restored, with the reason.</li>
+          <li>Lastcall needs you to sign in again.</li>
+        </ul>
+        <p>
+          Each message names the post’s channel and time, its first 80 characters, and the evidence in one line, with a link back to Lastcall. Alerts go out at once, even if your
+          emails come as a daily digest.
+        </p>
+        <h2 class="docs-service">
+          <ChatLogo kind="discord" />
+          Connect Discord
+        </h2>
+        <ol>
+          <li>Open the channel’s settings (the cog beside its name).</li>
+          <li>
+            Choose <b>Integrations</b>, then <b>Webhooks</b>, then <b>New Webhook</b>.
+          </li>
+          <li>
+            Choose <b>Copy Webhook URL</b>.
+          </li>
+          <li>
+            In Lastcall, open <b>Settings</b>, then <b>Team alerts</b>. Paste the URL and choose <b>Connect</b>.
+          </li>
+        </ol>
+        <h2 class="docs-service">
+          <ChatLogo kind="slack" />
+          Connect Slack
+        </h2>
+        <ol>
+          <li>
+            At <code>api.slack.com/apps</code>, create an app for your workspace.
+          </li>
+          <li>
+            Turn on <b>Incoming Webhooks</b>, choose <b>Add New Webhook to Workspace</b>, and pick a channel.
+          </li>
+          <li>Copy the webhook URL.</li>
+          <li>
+            In Lastcall, open <b>Settings</b>, then <b>Team alerts</b>. Paste the URL and choose <b>Connect</b>.
+          </li>
+        </ol>
+        <h2>How the address is kept</h2>
+        <ul>
+          <li>Lastcall sends one test message first, and keeps the URL only if it arrives.</li>
+          <li>A webhook URL lets anyone who holds it post to your channel, so Lastcall stores it encrypted, never writes it to a log, and only ever shows it masked.</li>
+          <li>
+            Only <code>discord.com</code> and <code>hooks.slack.com</code> webhook addresses are accepted. Messages never ping <code>@everyone</code> or <code>@channel</code>,
+            whatever a post’s text says.
+          </li>
+          <li>
+            <b>Disconnect</b> forgets the URL. So does deleting your data.
+          </li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    slug: 'coverage',
+    title: 'Platforms and coverage',
+    icon: 'storefront',
+    lede: 'Which links Lastcall can read, from which source, and what makes each one Stale.',
+    body: () => (
+      <>
+        <table>
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>Read from</th>
+              <th>Turns Stale when</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Shopify</td>
+              <td>The store’s product feed (tier 1)</td>
+              <td>Every variant sold out, or the variant the link names</td>
+            </tr>
+            <tr>
+              <td>WooCommerce</td>
+              <td>The store’s public Store API (tier 1)</td>
+              <td>Out of stock or not purchasable</td>
+            </tr>
+            <tr>
+              <td>Greenhouse, Lever, Ashby, Recruitee</td>
+              <td>The board’s list of open jobs (tier 1)</td>
+              <td>Off the list and its page gone, seen twice</td>
+            </tr>
+            <tr>
+              <td>SmartRecruiters</td>
+              <td>The posting itself (tier 1)</td>
+              <td>No longer active and its page gone, seen twice</td>
+            </tr>
+            <tr>
+              <td>YouTube</td>
+              <td>YouTube’s public embed check (tier 1)</td>
+              <td>The video was removed</td>
+            </tr>
+            <tr>
+              <td>Eventbrite, Luma, Meetup</td>
+              <td>Event data on the page (tier 2)</td>
+              <td>Cancelled or sold out</td>
+            </tr>
+            <tr>
+              <td>Squarespace, Wix, Big Cartel, Gumroad and other shops</td>
+              <td>Product data on the page (tier 2)</td>
+              <td>Out of stock, sold out or discontinued</td>
+            </tr>
+            <tr>
+              <td>Any other page</td>
+              <td>Its HTTP answer (tier 3)</td>
+              <td>Gone or moved, seen twice</td>
+            </tr>
+          </tbody>
+        </table>
+        <h2>What Lastcall can’t read</h2>
+        <p>
+          Instagram, Facebook, LinkedIn, Etsy, Amazon and sites that block automated checks show <b>Can’t check</b>. Lastcall leaves those posts alone. It never logs in, solves a
+          challenge or disguises itself to get past a block.
+        </p>
+        <p>
+          <b>Insights</b> shows how much of your own queue Lastcall can read, and from which source. Filter it by channel and period.
+        </p>
+      </>
+    ),
+  },
+  {
+    slug: 'safety',
+    title: 'Safety and limits',
+    icon: 'shield-check',
+    lede: 'The promises Lastcall keeps, and the limits it works within.',
+    body: () => (
+      <>
+        <h2>What Lastcall never does</h2>
+        <ul>
+          <li>
+            <b>Publish.</b> Buffer publishes. Lastcall only holds posts back and puts them back on schedule, never sooner than 10 minutes from now.
+          </li>
+          <li>
+            <b>Act on a guess.</b> Only a Stale verdict on the latest check can lead to a hold. Can’t check never does.
+          </li>
+          <li>
+            <b>Change your words on its own.</b> A hold changes a post’s draft state, time and tag. A link changes only when you swap it.
+          </li>
+          <li>
+            <b>Overrule you.</b> A post you changed in Buffer is yours again.
+          </li>
+        </ul>
+        <h2>How Lastcall reads other sites</h2>
+        <p>Lastcall checks links the way a considerate visitor would:</p>
+        <ul>
+          <li>It names itself in every request, with a link to how it works.</li>
+          <li>It makes at most one request to a site every 5 seconds, waits up to 10 seconds, reads at most 2 MB, and honours a site’s request to slow down.</li>
+          <li>A blocked page is Can’t check, never Stale.</li>
+        </ul>
+        <h2>How Lastcall uses Buffer</h2>
+        <ul>
+          <li>Your queue syncs every 3 hours, and when you open Lastcall (at most once every 5 minutes). Link checks cost Buffer nothing.</li>
+          <li>Every request to Buffer is logged before it is sent. Buffer’s rate limit is shared by every Lastcall user, so Lastcall batches its reads and keeps to a daily budget.</li>
+          <li>Your Buffer tokens are encrypted at rest and never logged.</li>
+        </ul>
+        <h2>Your data</h2>
+        <p>
+          Lastcall keeps the first 80 characters of each upcoming post, its links and what it read about them. <b>Delete my data</b>, in Settings, removes all of it. See{' '}
+          <a href="/privacy">Privacy</a>.
+        </p>
+      </>
+    ),
+  },
+];
+
+/** A docs page: the section list on the left, the article on the right, then the next and previous pages. */
+export function DocsPage({ slug, shell }: { slug: string; shell?: Shell }) {
+  const at = DOCS.findIndex((d) => d.slug === slug);
+  const doc = DOCS[at]!;
+  const prev = DOCS[at - 1];
+  const next = DOCS[at + 1];
+  return (
+    <Layout title={`${doc.title} · Lastcall docs`} {...shell}>
+      <div class="docs">
+        <nav class="docs-nav" aria-label="Docs">
+          <p class="docs-nav-title">Docs</p>
+          <ul>
+            {DOCS.map((d) => (
+              <li>
+                <a href={`/docs/${d.slug}`} {...(d.slug === slug && { 'aria-current': 'page' })}>
+                  <Icon name={d.icon} />
+                  {d.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <article class="docs-body prose">
+          <p class="eyebrow">
+            <Icon name={doc.icon} />
+            Lastcall docs
+          </p>
+          <h1>{doc.title}</h1>
+          <p class="docs-lede">{doc.lede}</p>
+          {doc.body()}
+          <nav class="docs-pager" aria-label="Previous and next">
+            {prev ? (
+              <a href={`/docs/${prev.slug}`} class="docs-prev">
+                <span>Previous</span>
+                {prev.title}
+              </a>
+            ) : (
+              <span />
+            )}
+            {next && (
+              <a href={`/docs/${next.slug}`} class="docs-next">
+                <span>Next</span>
+                {next.title}
+              </a>
+            )}
+          </nav>
+        </article>
+      </div>
+    </Layout>
+  );
+}
+
+/** The slugs /docs/:slug answers; anything else is a 404. */
+export const DOC_SLUGS = DOCS.map((d) => d.slug);

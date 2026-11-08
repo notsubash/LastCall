@@ -44,6 +44,20 @@ describe('holdStats', () => {
     expect(holdStats(db, 1, SINCE)).toEqual({ staleCaught: 0, held: 4, restored: 3, medianHeldMs: 4 * HOUR });
   });
 
+  it('for one channel, counts only its holds and the Stale verdicts on its posts’ links', () => {
+    db.prepare("INSERT INTO holds (user_id, post_id, org_id, channel_id, reason, state, held_at, updated_at) VALUES (1, 'p2', 'o', 'other', 'sold out', 'held', ?, ?)").run(ago(5).toISOString(), ago(5).toISOString());
+    addHold(1, 'held', ago(5), ago(5));
+    db.prepare("INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, text_excerpt, text_hash, updated_at) VALUES (1, 'p', 'o', 'c', 'scheduled', ?, 'x', 'h', ?)").run(NOW.toISOString(), NOW.toISOString());
+    db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES ('shop.test/a', 'https://shop.test/a', 'page', ?)").run(NOW.toISOString());
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (1, 'p', 'shop.test/a', 'text')").run();
+    const logRef = (key: string) =>
+      db.prepare("INSERT INTO activity_log (user_id, at, kind, message, refs) VALUES (1, ?, 'verdict_changed', 'x changed from Fresh to Stale (sold out)', ?)").run(ago(2).toISOString(), JSON.stringify({ matchKey: key }));
+    logRef('shop.test/a');
+    logRef('elsewhere.test/b');
+    expect(holdStats(db, 1, SINCE, 'c')).toEqual({ staleCaught: 1, held: 1, restored: 0 });
+    expect(holdStats(db, 1, SINCE)).toMatchObject({ staleCaught: 2, held: 2 });
+  });
+
   it("never counts another user's activity or holds", () => {
     log(2, ago(2).toISOString(), 'verdict_changed', 'b.test changed from Fresh to Stale (job closed)');
     addHold(2, 'restored', ago(30), ago(28));

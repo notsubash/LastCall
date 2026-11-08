@@ -114,7 +114,29 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
     <Layout title="Try it · Lastcall" nav="try">
       <header class="try-head">
         <h1>Try it</h1>
-        <p>Practise here, then on a real post.</p>
+        <p>Two parts. Both are safe; only the second touches Buffer.</p>
+        {/* The page's two parts, up front, so the real trial is never missed below the practice run */}
+        <ol class="try-map">
+          <li>
+            <a href="#practice-title">
+              <span class="step">1</span>
+              <span>
+                <b>Practice run</b>
+                <small>About a minute, on this page. Nothing touches Buffer.</small>
+              </span>
+            </a>
+          </li>
+          <li>
+            <a href="#trial-title">
+              <span class="step">2</span>
+              <span>
+                <b>Real trial</b>
+                <small>A sample post in your Buffer queue, 6 months ahead.</small>
+              </span>
+              <Icon name="arrow-right" />
+            </a>
+          </li>
+        </ol>
       </header>
       {props.demoDown && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
       {props.error && (

@@ -733,5 +733,42 @@
     "url": "https://www.kickstarter.com/projects/elanlee/exploding-kittens",
     "truth": "cant_check",
     "source": "walled or blocked"
+  },
+  {
+    "url": "https://jobs.smartrecruiters.com/smartrecruiters/744000158320111",
+    "truth": "fresh",
+    "source": "smartrecruiters postings API (2026-11-08)"
+  },
+  {
+    "url": "https://jobs.smartrecruiters.com/smartrecruiters/744000158015889",
+    "truth": "fresh",
+    "source": "smartrecruiters postings API (2026-11-08)"
+  },
+  {
+    "url": "https://channable.recruitee.com/o/technical-writer-customer-education",
+    "truth": "fresh",
+    "source": "recruitee offers API (2026-11-08)"
+  },
+  {
+    "url": "https://channable.recruitee.com/o/senior-engineering-manager-core",
+    "truth": "fresh",
+    "source": "recruitee offers API (2026-11-08)"
+  },
+  {
+    "url": "https://channable.recruitee.com/o/haskell-software-engineer-creatives-team",
+    "truth": "fresh",
+    "source": "recruitee offers API (2026-11-08)"
+  },
+  {
+    "url": "https://jobs.smartrecruiters.com/smartrecruiters/999999999999999-no-such-job",
+    "truth": "stale",
+    "source": "smartrecruiters postings API 404 (2026-11-08)",
+    "note": "one check reads Checking until rule 6 confirms"
+  },
+  {
+    "url": "https://channable.recruitee.com/o/no-such-job-lastcall",
+    "truth": "stale",
+    "source": "recruitee offers API, not listed (2026-11-08)",
+    "note": "one check reads Checking until rule 6 confirms"
   }
 ]

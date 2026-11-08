@@ -1,0 +1,6 @@
+{
+  "source": "https://api.smartrecruiters.com/v1/companies/smartrecruiters/postings/999999999999999",
+  "capturedAt": "2026-11-08T12:00:00.000Z",
+  "status": 404,
+  "body": "{\"id\":\"42ebe584-13d0-4e90-8819-c1f82d765730\",\"httpCode\":404,\"code\":\"RESOURCE_NOT_FOUND\",\"message\":\"[MDC: ppa-2abe65e5-f6fe-4715-b771-1d248c67e5b3] Response code: 404. Reason: Resource not found\"}"
+}

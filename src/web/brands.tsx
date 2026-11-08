@@ -1,4 +1,5 @@
 import { Icon, ICON_URL, type IconName } from './icons';
+import { DISCORD_MARK, SLACK_MARK } from './chatLogos';
 import { serviceName } from './service';
 
 // Channel logos (Simple Icons, CC0; the marks belong to their owners and name the channel, nothing more). They keep
@@ -45,6 +46,15 @@ export function SourceMark({ brand, icon }: { brand?: string; icon: IconName }) 
   return (
     <svg class="brand-mark" style={`color: ${color}`} aria-hidden="true" focusable="false">
       <use href={`${ICON_URL}#brand-${brand}`} />
+    </svg>
+  );
+}
+
+/** The Discord or Slack mark for team alerts (ADR-0012), drawn inline in the service's own colours. Decorative. */
+export function ChatLogo({ kind }: { kind: 'discord' | 'slack' }) {
+  return (
+    <svg class="brand-mark chat-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {kind === 'discord' ? <path fill={DISCORD_MARK.color} d={DISCORD_MARK.path} /> : SLACK_MARK.map(([fill, d]) => <path fill={fill} d={d} />)}
     </svg>
   );
 }

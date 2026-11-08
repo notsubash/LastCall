@@ -16,7 +16,7 @@ import { resetDemo, TOGGLES } from './demo/toggles';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
-import { sendDigests, sendPending } from './notify/outbox';
+import { sendChat, sendDigests, sendPending } from './notify/outbox';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -77,10 +77,12 @@ startScheduler({
   resetDemo: () => {
     for (const id of resetDemo(db, now())) makeShopLinksDue(db, config.shopHost, TOGGLES[id]!.path, now());
   },
-  ...(mailer && {
-    sendEmails: async () => {
+  // Emails when Resend is configured; chat alerts (ADR-0012) whenever a user has set a webhook
+  sendEmails: async () => {
+    if (mailer) {
       await sendPending({ db, mailer, appBaseUrl: config.appBaseUrl, now });
       await sendDigests({ db, mailer, appBaseUrl: config.appBaseUrl, now });
-    },
-  }),
+    }
+    await sendChat({ db, fetch, tokenKey: config.tokenKey, appBaseUrl: config.appBaseUrl, now });
+  },
 });
