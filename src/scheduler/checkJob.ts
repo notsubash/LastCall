@@ -26,6 +26,8 @@ const MINUTE_MS = 60_000;
 const RECHECK_MS = CHECK_EVERY_MINUTES * MINUTE_MS;
 const PREFLIGHT_WINDOW_MS = 20 * MINUTE_MS;
 const PREFLIGHT_MS = 5 * MINUTE_MS;
+/** A check this close to a post's time is its Last call: the pre-flight window always lands one here (FR-D4). */
+const LAST_CALL_MS = 15 * MINUTE_MS;
 const CONFIRM_MS = 10 * MINUTE_MS;
 const LINKS_PER_CALL = 20;
 const RESOLUTION_MS = 24 * 60 * 60_000;
@@ -87,7 +89,11 @@ export async function checkLink(deps: CheckDeps, link: DueLink, forUser?: number
 
   const host = hostOf(link.displayUrl);
   const refs = { matchKey: link.matchKey };
-  for (const userId of users) logActivity(db, userId, 'check', `Checked ${host}: ${LABEL[verdict.verdict]} (${verdict.reason})`, refs, now);
+  const checked = `checked ${host}: ${LABEL[verdict.verdict]} (${verdict.reason})`;
+  for (const userId of users) {
+    const lastCall = posts.some((p) => p.userId === userId && p.dueAt && p.dueAt > now && p.dueAt.getTime() - now.getTime() <= LAST_CALL_MS);
+    logActivity(db, userId, 'check', lastCall ? `Last call: ${checked}` : `C${checked.slice(1)}`, refs, now);
+  }
   if (changed && previous) {
     const message = `${host} changed from ${LABEL[previous.verdict]} to ${LABEL[verdict.verdict]} (${verdict.reason})`;
     for (const userId of forUser === undefined ? users : holders) logActivity(db, userId, 'verdict_changed', message, refs, now);

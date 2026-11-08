@@ -3,7 +3,7 @@ import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
 import { activityDays } from './activity';
 import { curly } from './pages';
-import { ago, badgeFor, calendarDays, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanSentence, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
+import { ago, badgeFor, calendarDays, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanFacts, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
 import { UI_SCRIPT } from './pages';
 
 /** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
@@ -177,7 +177,7 @@ describe('stakes', () => {
   it.each<{ name: string; over: Partial<TimelineRow>; words: string | undefined }>([
     { name: 'a Stale post says what happens if you do nothing', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, words: "It publishes in 1 hour unless you hold it." },
     { name: 'a Held post says it is safe', over: { linkVerdicts: ['stale'], hold: hold('sold out') }, words: "It won't publish. Lastcall puts it back when the link is fresh." },
-    { name: 'a frozen post waits for Unfreeze', over: { hold: hold('frozen') }, words: "It won't publish until you unfreeze." },
+    { name: 'a frozen post waits for Unhush', over: { hold: hold('frozen') }, words: "It won't publish until you unhush." },
     { name: "Can't check never reads as a problem", over: { linkVerdicts: ['cant_check'] }, words: "Lastcall won't act on this post." },
     { name: 'a Fresh post says nothing', over: {}, words: undefined },
   ])('$name', ({ over, words }) => {
@@ -327,6 +327,16 @@ describe('the proof', () => {
   const page = async (rows: TimelineRow[]) =>
     String(await (<TimelinePage email="u@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} />).toString());
 
+  it.each<{ name: string; over: Partial<TimelineRow>; shown: boolean }>([
+    { name: 'a linked post due in 12 minutes', over: { dueAt: '2026-10-30T12:12:00Z' }, shown: true },
+    { name: 'a linked post due in 25 minutes', over: { dueAt: '2026-10-30T12:25:00Z' }, shown: false },
+    { name: 'a post with no link due in 12 minutes', over: { dueAt: '2026-10-30T12:12:00Z', hosts: [], linkVerdicts: [] }, shown: false },
+    { name: 'a held post due in 12 minutes', over: { dueAt: '2026-10-30T12:12:00Z', hold: hold('held', 60) }, shown: false },
+  ])('Last call: $name shows the mark only in its last 20 minutes (FR-D4) → $shown', async ({ over, shown }) => {
+    const html = await page([row(over)]);
+    expect(html.includes('class="last-call"')).toBe(shown);
+  });
+
   it.each<{ name: string; over: Partial<TimelineRow>; state: string }>([
     { name: 'fresh', over: {}, state: 'post-fresh' },
     { name: 'stale', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, state: 'post-stale' },
@@ -390,7 +400,7 @@ describe('the proof', () => {
 
   it('says automatic restores are paused while a freeze is on, and stops once Unfreeze has been tried', async () => {
     const frozen = (lastError?: string) => row({ hold: { ...hold('held', 600), reason: 'frozen', ...(lastError && { lastError }) } });
-    const PAUSED = 'restore on their own until you unfreeze';
+    const PAUSED = 'restores on its own until you unhush';
 
     expect(await page([frozen()])).toContain(PAUSED);
     expect(await page([frozen('No free slot in the next 14 days')])).not.toContain(PAUSED);
@@ -704,16 +714,24 @@ describe('first-scan summary (P4-04)', () => {
     ];
 
     expect(scanSummary(rows)).toEqual({ posts: 18, withLinks: 14, readable: 11, blocked: 3, pending: 0 });
-    expect(scanSentence(scanSummary(rows))).toBe(
-      '18 upcoming posts, 14 with links. Lastcall can read stock or status on 11. 3 posts link to sites that block checks.',
-    );
+    expect(scanFacts(scanSummary(rows))).toEqual([
+      ['calendar-dots', '18 upcoming'],
+      ['link', '14 with links'],
+      ['seal-check', '11 read at the source'],
+      ['eye-slash', '3 blocked'],
+    ]);
   });
 
   it('a page link not checked yet is pending, and is named', () => {
     const summary = scanSummary([post(link(SHOPIFY)), post(link(PAGE))]);
 
     expect(summary).toMatchObject({ readable: 1, pending: 1 });
-    expect(scanSentence(summary)).toBe('2 upcoming posts, 2 with links. Lastcall can read stock or status on 1. 1 still being checked.');
+    expect(scanFacts(summary)).toEqual([
+      ['calendar-dots', '2 upcoming'],
+      ['link', '2 with links'],
+      ['seal-check', '1 read at the source'],
+      ['hourglass-medium', '1 checking'],
+    ]);
   });
 
   it('a page with only tier-3 evidence that is not blocked is neither readable nor blocked', () => {
@@ -733,18 +751,26 @@ describe('first-scan summary (P4-04)', () => {
     expect(scanSummary([post(link('https://bit.ly/x', [], { resolvedUrl: SHOPIFY }))])).toMatchObject({ readable: 1 });
   });
 
-  it('singulars, and no block sentence at 0', () => {
-    expect(scanSentence(scanSummary([post(link(SHOPIFY))]))).toBe('1 upcoming post, 1 with a link. Lastcall can read stock or status on 1.');
-    expect(scanSentence(scanSummary([]))).toBe('0 upcoming posts, 0 with links.');
+  it('singulars, and no blocked or checking fact at 0', () => {
+    expect(scanFacts(scanSummary([post(link(SHOPIFY))]))).toEqual([
+      ['calendar-dots', '1 upcoming'],
+      ['link', '1 with a link'],
+      ['seal-check', '1 read at the source'],
+    ]);
+    expect(scanFacts(scanSummary([]))).toEqual([
+      ['calendar-dots', '0 upcoming'],
+      ['link', '0 with links'],
+    ]);
   });
 
-  it('the timeline shows the sentence', async () => {
+  it('the timeline shows the facts, each with its icon', async () => {
     const html = String(
       await (
         <TimelinePage email="u@example.com" groups={groupByDay([post(link(SHOPIFY))])} summary={{ counts: {} as Record<Badge, number>, lastSyncFailed: false }} csrf="t" />
       ).toString(),
     );
-    expect(html).toContain('1 upcoming post, 1 with a link. Lastcall can read stock or status on 1.');
+    expect(html).toContain('class="scan"');
+    expect(html).toMatch(/#seal-check"[^]*?1 read at the source/);
   });
 });
 

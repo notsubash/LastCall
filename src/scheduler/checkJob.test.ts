@@ -329,6 +329,19 @@ describe('link checks', () => {
       expect(ledger()).toBe(0);
     });
 
+    it('a check in a post’s last 15 minutes says “Last call” in Activity; an earlier one does not', async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+
+      setDue(alice, 'p1', new Date(clock.getTime() + 40 * MINUTE));
+      await checkLink(deps, link(TEE));
+      setDue(alice, 'p1', new Date(clock.getTime() + 12 * MINUTE));
+      await checkLink(deps, link(TEE));
+
+      expect(listActivity(db, alice, 2).map((a) => a.message)).toEqual(['Last call: checked shop.example: Fresh (in stock)', 'Checked shop.example: Fresh (in stock)']);
+    });
+
     it('§8.5-10 / P2-09 two users with the same match key → one fetch, both see the verdict', async () => {
       addLink(TEE, 'shopify-feed');
       addPost(alice, 'p1', [TEE]);
@@ -417,6 +430,22 @@ describe('link checks', () => {
     it('confirms a link that has just turned Fresh again in 5 minutes, so a held post restores without a 15-minute wait', () => {
       expect(nextCheckDelayMs('fresh', undefined, NOW, true)).toBe(5 * MINUTE);
     });
+
+    it.each<VerdictValue>(['fresh', 'stale', 'cant_check', 'checking'])(
+      'Last call: from any first check of a %s link, one check always lands 10 to 15 minutes before the post is due',
+      (verdict) => {
+        for (let firstDueIn = 21; firstDueIn <= 24 * 60; firstDueIn += 7) {
+          const due = dueIn(firstDueIn);
+          let at = NOW;
+          const minutesBefore: number[] = [];
+          while (at < due) {
+            minutesBefore.push((due.getTime() - at.getTime()) / MINUTE);
+            at = new Date(at.getTime() + nextCheckDelayMs(verdict, due, at));
+          }
+          expect(minutesBefore.some((m) => m >= 10 && m <= 15), `first check ${firstDueIn} min before`).toBe(true);
+        }
+      },
+    );
   });
 
   describe('checkDueLinks', () => {

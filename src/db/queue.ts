@@ -277,6 +277,8 @@ export type TimelineRow = {
   sample?: true;
   /** What's wrong with the post's images or videos (FR-C4). Notify-only. */
   mediaProblems?: string[];
+  /** ADR-0011: what's wrong with the link cards of this post's links. Notify-only. */
+  cardProblems?: string[];
   /**
    * Why a held post hasn't gone back yet, when it's waiting on Lastcall: its links are Fresh again and one more check
    * (`at`) confirms them, or automatic actions on sample posts are paused until `at` (set by the Timeline route).
@@ -314,6 +316,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
      WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
   );
   const assetProblems = db.prepare('SELECT DISTINCT problem FROM post_assets WHERE user_id = ? AND post_id = ? AND problem IS NOT NULL ORDER BY problem');
+  const linkCardProblems = db.prepare(
+    `SELECT DISTINCT l.card_problem AS problem FROM post_links pl JOIN links l ON l.match_key = pl.match_key
+     WHERE pl.user_id = ? AND pl.post_id = ? AND l.card_problem IS NOT NULL ORDER BY l.card_problem`,
+  );
   const latestHold = db.prepare(
     'SELECT id, state, reason, original_due_at, tagless, last_error, updated_at FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
@@ -338,6 +344,8 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     if (p.sample === 1) row.sample = true;
     const problems = (assetProblems.all(userId, p.id) as { problem: string }[]).map((a) => a.problem);
     if (problems.length > 0) row.mediaProblems = problems;
+    const cards = (linkCardProblems.all(userId, p.id) as { problem: string }[]).map((c) => c.problem);
+    if (cards.length > 0) row.cardProblems = cards;
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as

@@ -139,7 +139,7 @@ describe('importance', () => {
     ['hold_uncertain', "Buffer didn't confirm the hold", { important: true, tone: 'quiet', chip: 'Unconfirmed' }],
     ['release', 'Changed by you in Buffer', { important: true, tone: 'quiet', chip: 'Released' }],
     ['email_sent', 'Emailed you: 1 post is stale', { important: true, tone: 'accent', chip: 'Emailed' }],
-    ['freeze', 'Froze 3 of 3 posts', { important: true, tone: 'held', chip: 'Frozen' }],
+    ['freeze', 'Hushed 3 of 3 posts', { important: true, tone: 'held', chip: 'Hushed' }],
     ['link_ignored', 'Ignored a link: shop.test', { important: true }],
     ['check', 'Checked shop.test: Fresh (in stock)', { important: false }],
     ['sync_started', 'Sync started', { important: false }],

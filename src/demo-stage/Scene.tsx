@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { siGreenhouse, siMastodon, siThreads, siYoutube } from 'simple-icons';
 import { Button } from './kit/controls/Button';
+import { MacPointingHand } from './kit/cursors';
 import type { Layout } from './kit/looks';
 import { Roll } from './kit/motion/Roll';
 import { Swap } from './kit/motion/Swap';
@@ -55,11 +56,11 @@ const OTHERS: Other[] = [
     key: 'job',
     time: '16:00',
     until: 'in 4 hours',
-    words: 'We’re hiring a barista. Come and work by the water.',
-    host: 'boards.greenhouse.io/tidewater',
+    words: 'We’re hiring a barista for the late shift.',
+    host: 'boards.greenhouse.io/lastcall',
     source: <Mark icon={siGreenhouse} color="#24A47F" />,
     channel: <Mark icon={siMastodon} color="#6364FF" />,
-    name: 'tidewater.social',
+    name: 'lastcall.social',
     reads: 'Greenhouse: job open',
   },
   {
@@ -67,21 +68,21 @@ const OTHERS: Other[] = [
     time: '17:30',
     until: 'in 5 hours',
     words: 'New video: how we print every tee by hand.',
-    host: 'youtube.com/watch?v=tidewater',
+    host: 'youtube.com/watch?v=lastcall',
     source: <Mark icon={siYoutube} color="#FF0000" />,
     channel: <Mark icon={siThreads} />,
-    name: 'tidewatertees',
+    name: 'lastcallshop',
     reads: 'YouTube: video is up',
   },
   {
     key: 'event',
     time: '19:00',
     until: 'in 7 hours',
-    words: 'Harbour Gig on Friday. Tickets on the door too.',
-    host: 'eventbrite.com/e/harbour-gig',
+    words: 'Lastcall Live on Friday. Tickets on the door too.',
+    host: 'eventbrite.com/e/lastcall-live',
     source: <Glyph name="ticket" className="lc-source-glyph" />,
     channel: <Mark icon={siThreads} />,
-    name: 'tidewatertees',
+    name: 'lastcallshop',
     reads: 'Eventbrite: on sale',
   },
 ];
@@ -143,8 +144,8 @@ function Chip({ status, face }: { status?: Status; face?: [string, IconName, str
 
 /**
  * A kit Button the cursor can press, or, in the practice run, a real <button> around it. The kit's look stays; the
- * real button carries the focus and the click. While it is the next thing to press, it rings and a dotted arrow
- * points at it from a short hint.
+ * real button carries the focus and the click. While it is the next thing to press, two halos pulse out of it and a
+ * pink hint with a click glyph nudges toward it, so nobody misses whose turn it is.
  */
 function Action({ target, onPress, next, hint, children, ...look }: { target: string; onPress?: (() => void) | undefined; next?: boolean; hint?: string | undefined; children: ReactNode } & Parameters<typeof Button>[0]) {
   const face = (
@@ -158,12 +159,22 @@ function Action({ target, onPress, next, hint, children, ...look }: { target: st
       <button type="button" className="lc-press" onClick={onPress}>
         {face}
       </button>
+      {next && (
+        // A ghost of the kit's pointing hand glides onto the button and taps it, again and again: "press here".
+        <span className="lc-ghost" aria-hidden="true">
+          <span className="lc-ghost-tap" />
+          <MacPointingHand />
+        </span>
+      )}
       <span className="lc-hint" data-show={(next && hint) || undefined} aria-hidden="true">
         <svg className="lc-hint-arrow" viewBox="0 0 40 20">
           <path className="lc-hint-path" d="M38 10H8" />
           <path className="lc-hint-head" d="M12 4L5 10L12 16" />
         </svg>
-        <span className="lc-hint-label">{hint}</span>
+        <span className="lc-hint-label">
+          <Glyph name="cursor-click" />
+          {hint}
+        </span>
       </span>
     </span>
   );
@@ -190,7 +201,7 @@ function Rows({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
                 {/* The Bluesky mark (Simple Icons, CC0), as the app draws it (src/web/brands.tsx). */}
                 <path fill="#1185FE" d="M5.202 2.857C7.954 4.922 10.913 9.11 12 11.358c1.087-2.247 4.046-6.436 6.798-8.501C20.783 1.366 24 .213 24 3.883c0 .732-.42 6.156-.667 7.037-.856 3.061-3.978 3.842-6.755 3.37 4.854.826 6.089 3.562 3.422 6.299-5.065 5.196-7.28-1.304-7.847-2.97-.104-.305-.152-.448-.153-.327 0-.121-.05.022-.153.327-.568 1.666-2.782 8.166-7.847 2.97-2.667-2.737-1.432-5.473 3.422-6.3-2.777.473-5.899-.308-6.755-3.369C.42 10.04 0 4.615 0 3.883c0-3.67 3.217-2.517 5.202-1.026" />
               </svg>
-              tidewatertees.bsky.social on Bluesky
+              lastcallshop.bsky.social on Bluesky
             </span>
           </span>
           <span className="lc-note">
@@ -347,7 +358,7 @@ function Shop({ s, layout, press }: { s: SceneState; layout: Layout; press: Pres
   const store = (
     <div className="lc-store">
       <span className="lc-product">
-        <span className="lc-sign">Tidewater Tees</span>
+        <span className="lc-sign">Lastcall Shop</span>
         <span className="lc-title">Lastcall Tee</span>
         <span className="lc-price">
           $25.00 · <Roll>{s.soldOut ? 'Sold out' : 'In stock'}</Roll>

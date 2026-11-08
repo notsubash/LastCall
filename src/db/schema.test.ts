@@ -76,9 +76,9 @@ describe('schema v1', () => {
     const rows = db.prepare('SELECT id, kind, state, default_state FROM demo_items ORDER BY id').all();
     expect(rows).toEqual([
       { id: 'barista', kind: 'job', state: 'open', default_state: 'open' },
-      { id: 'harbour-gig', kind: 'event', state: 'on_sale', default_state: 'on_sale' },
+      { id: 'lastcall-cap', kind: 'product', state: 'live', default_state: 'live' },
+      { id: 'lastcall-live', kind: 'event', state: 'on_sale', default_state: 'on_sale' },
       { id: 'lastcall-tee', kind: 'product', state: 'in_stock', default_state: 'in_stock' },
-      { id: 'tidewater-cap', kind: 'product', state: 'live', default_state: 'live' },
     ]);
   });
 

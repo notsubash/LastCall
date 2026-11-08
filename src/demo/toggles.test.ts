@@ -13,9 +13,9 @@ describe('demo toggles', () => {
   });
 
   it('setDemoState changes a known item to one of its states and reports the change', () => {
-    expect(setDemoState(db, 'harbour-gig', 'cancelled', NOW)).toBe(true);
-    expect(state(db, 'harbour-gig')).toBe('cancelled');
-    expect(setDemoState(db, 'harbour-gig', 'cancelled', NOW)).toBe(false);
+    expect(setDemoState(db, 'lastcall-live', 'cancelled', NOW)).toBe(true);
+    expect(state(db, 'lastcall-live')).toBe('cancelled');
+    expect(setDemoState(db, 'lastcall-live', 'cancelled', NOW)).toBe(false);
   });
 
   it.each([
@@ -31,11 +31,11 @@ describe('demo toggles', () => {
 
   it('resetDemo returns every changed item to its default and names only those', () => {
     setDemoState(db, 'lastcall-tee', 'sold_out', NOW);
-    setDemoState(db, 'tidewater-cap', 'deleted', NOW);
+    setDemoState(db, 'lastcall-cap', 'deleted', NOW);
 
-    expect(resetDemo(db, NOW).sort()).toEqual(['lastcall-tee', 'tidewater-cap']);
+    expect(resetDemo(db, NOW).sort()).toEqual(['lastcall-cap', 'lastcall-tee']);
     expect(state(db, 'lastcall-tee')).toBe('in_stock');
-    expect(state(db, 'tidewater-cap')).toBe('live');
+    expect(state(db, 'lastcall-cap')).toBe('live');
     expect(resetDemo(db, NOW)).toEqual([]);
   });
 

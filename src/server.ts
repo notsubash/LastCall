@@ -7,6 +7,7 @@ import { runAutoActions } from './actions/autoActions';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
+import { checkDueCards } from './scheduler/cardJob';
 import { checkDueMedia } from './scheduler/mediaJob';
 import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
@@ -65,6 +66,9 @@ startScheduler({
   },
   checkMedia: async () => {
     await checkDueMedia({ db, fetchPage, now });
+  },
+  checkCards: async () => {
+    await checkDueCards({ db, fetchPage, now });
   },
   autoActions: () => runAutoActions({ ...holdDeps, autoHoldAllowed: gate }),
   reconcile: async () => {

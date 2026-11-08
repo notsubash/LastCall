@@ -169,6 +169,12 @@ legend + .line { clear: both; border-top: 0; }
   .set-digest .zone { margin-left: 0; }
   .ask-list li { padding-inline: 1rem; }
 }
+/* Hush: how far ahead, three rows with their counts; the chosen one rings in pink. */
+.hush-windows { display: grid; gap: 0.375rem; margin: 1rem 0 0; padding: 0; border: 0; }
+.hush-window { display: flex; align-items: center; gap: 0.75rem; min-height: 2.75rem; padding: 0 0.875rem; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; transition: box-shadow 150ms ease; }
+.hush-window b { margin-left: auto; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--fg-2); }
+.hush-window:has(:checked) { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.hush-window:has(:disabled) { cursor: not-allowed; opacity: 0.5; }
 /* No popover support: the dialog's own form button stands in for the opener. */
 @supports not selector(:popover-open) {
   .pop-opener, .dialog .dialog-icon, .dialog h2, .dialog p, .pop-keep { display: none; }

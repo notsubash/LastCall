@@ -6,9 +6,9 @@ import type { Database } from 'better-sqlite3';
 /** Each toggleable item: its shop page and the states it can take. The first state is the default. */
 export const TOGGLES: Record<string, { path: string; states: string[] }> = {
   'lastcall-tee': { path: '/products/lastcall-tee', states: ['in_stock', 'sold_out'] },
-  'harbour-gig': { path: '/events/harbour-gig', states: ['on_sale', 'sold_out', 'cancelled'] },
+  'lastcall-live': { path: '/events/lastcall-live', states: ['on_sale', 'sold_out', 'cancelled'] },
   barista: { path: '/jobs/barista', states: ['open', 'closed'] },
-  'tidewater-cap': { path: '/products/tidewater-cap', states: ['live', 'deleted'] },
+  'lastcall-cap': { path: '/products/lastcall-cap', states: ['live', 'deleted'] },
 };
 
 export const STATE_LABEL: Record<string, string> = {

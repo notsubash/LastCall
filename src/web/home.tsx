@@ -1,6 +1,5 @@
 import { raw } from 'hono/html';
 import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo';
-import { SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
 import { Layout } from './pages';
 
@@ -134,13 +133,14 @@ const STEPS: { title: string; body: string; art: () => unknown }[] = [
 ];
 
 /** What Lastcall reads, and what turns a post Stale. Only what the checkers really do (docs/research/link-coverage). */
-const READS: { marks: ({ brand: string } | { icon: IconName; color: string })[]; name: string; how: string; stale: string[] }[] = [
-  { marks: [{ brand: 'shopify' }, { brand: 'woocommerce' }], name: 'Shopify and WooCommerce shops', how: 'The store’s own product feed', stale: ['Sold out', 'Gone'] },
-  { marks: [{ brand: 'greenhouse' }, { icon: 'briefcase', color: '#4f6bff' }], name: 'Greenhouse, Lever and Ashby jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
-  { marks: [{ brand: 'youtube' }], name: 'YouTube videos', how: 'YouTube’s public embed check', stale: ['Video removed'] },
-  { marks: [{ icon: 'ticket', color: '#f05537' }], name: 'Eventbrite, Luma, Meetup and other event pages', how: 'Event data on the page (schema.org)', stale: ['Cancelled', 'Sold out'] },
-  { marks: [{ icon: 'file-text', color: '#9b6bff' }], name: 'Any page with product or job data', how: 'Structured data on the page', stale: ['Sold out', 'Closed'] },
-  { marks: [{ icon: 'monitor', color: '#14b8d4' }], name: 'Every other web page', how: 'Whether the page still answers', stale: ['Page gone', 'Moved'] },
+/** One tile per row, every row the same: a kind-of-thing icon in its own colour; the names say which platforms. */
+const READS: { icon: IconName; color: string; name: string; how: string; stale: string[] }[] = [
+  { icon: 'shopping-bag', color: '#7ab55c', name: 'Shopify and WooCommerce shops', how: 'The store’s own product feed', stale: ['Sold out', 'Gone'] },
+  { icon: 'briefcase', color: '#4f6bff', name: 'Greenhouse, Lever and Ashby jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
+  { icon: 'video-camera', color: '#ff3b3b', name: 'YouTube videos', how: 'YouTube’s public embed check', stale: ['Video removed'] },
+  { icon: 'ticket', color: '#f05537', name: 'Eventbrite, Luma, Meetup and other event pages', how: 'Event data on the page (schema.org)', stale: ['Cancelled', 'Sold out'] },
+  { icon: 'file-text', color: '#9b6bff', name: 'Any page with product or job data', how: 'Structured data on the page', stale: ['Sold out', 'Closed'] },
+  { icon: 'monitor', color: '#14b8d4', name: 'Every other web page', how: 'Whether the page still answers', stale: ['Page gone', 'Moved'] },
 ];
 
 function Reads() {
@@ -153,18 +153,8 @@ function Reads() {
       <ul class="reads-list">
         {READS.map((r, i) => (
           <li style={`--i: ${i}`}>
-            <span class="reads-marks" aria-hidden="true">
-              {r.marks.map((m) =>
-                'brand' in m ? (
-                  <span class="reads-tile">
-                    <SourceMark brand={m.brand} icon="link" />
-                  </span>
-                ) : (
-                  <span class="reads-tile" style={`color: ${m.color}; --tint: ${m.color}; --tint-o: 0.35`}>
-                    <Icon name={m.icon} />
-                  </span>
-                ),
-              )}
+            <span class="reads-tile" aria-hidden="true" style={`color: ${r.color}; --tint: ${r.color}; --tint-o: 0.35`}>
+              <Icon name={r.icon} />
             </span>
             <span class="reads-name">
               <strong>{r.name}</strong>
@@ -179,10 +169,8 @@ function Reads() {
           </li>
         ))}
         <li class="reads-cant" style={`--i: ${READS.length}`}>
-          <span class="reads-marks" aria-hidden="true">
-            <span class="reads-tile">
-              <Icon name="question" />
-            </span>
+          <span class="reads-tile" aria-hidden="true">
+            <Icon name="question" />
           </span>
           <span class="reads-name">
             <strong>Instagram, Etsy and sites that block checks</strong>

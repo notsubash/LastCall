@@ -112,7 +112,7 @@ function badgeText(row: TimelineRow, badge: Badge): string {
   if (badge === 'Checking') return 'Checking: confirming in 10 minutes';
   if (badge === 'Held' && row.hold) {
     const was = formatter(row.timezone, { day: 'numeric', month: 'short', ...HH_MM }).format(new Date(row.hold.originalDueAt));
-    return `Held: ${row.hold.reason}, was ${was}`;
+    return `Held: ${row.hold.reason === 'frozen' ? 'hushed' : row.hold.reason}, was ${was}`;
   }
   return badge;
 }
@@ -120,6 +120,8 @@ function badgeText(row: TimelineRow, badge: Badge): string {
 const MINUTE_MS = 60_000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
+/** The pre-flight window (FR-D4), shown as Last call. */
+const LAST_CALL_MS = 20 * MINUTE_MS;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** How soon a post publishes, in words. */
@@ -145,7 +147,7 @@ export function ago(now: Date, at: Date): string {
 export function stakes(row: TimelineRow, badge: Badge, now: Date): string | undefined {
   if (badge === 'Stale') return `It publishes ${dueIn(now, row.dueAt)} unless you hold it.`;
   if (badge === 'Held') {
-    if (row.hold?.reason === 'frozen') return "It won't publish until you unfreeze.";
+    if (row.hold?.reason === 'frozen') return "It won't publish until you unhush.";
     const wait = row.restoreWait;
     const at = wait && formatter(row.timezone, HH_MM).format(new Date(wait.at));
     if (wait?.kind === 'paused') return `Automatic restores on sample posts are paused until ${at} (3 a day). Restore it by hand any time.`;
@@ -522,12 +524,21 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
   const next = stakes(row, badge, now);
   const shopLink = row.sample ? row.links?.[0]?.displayUrl : undefined;
   const [chip, icon] = BADGE_CHIP[badge];
-  const soon = badge !== 'Held' && Date.parse(row.dueAt) - now.getTime() < DAY_MS;
+  const dueMs = Date.parse(row.dueAt) - now.getTime();
+  const soon = badge !== 'Held' && dueMs < DAY_MS;
+  // Last call (FR-D4): in its final 20 minutes a linked post's links are checked every 5 minutes, whatever the cadence.
+  const lastCall = soon && row.hosts.length > 0 && dueMs > 0 && dueMs <= LAST_CALL_MS;
   return (
     <li id={`live-post-${row.postId}`} class={`post ${BADGE_LOOK[badge]}${move}`} style={`--vt: post-${safeId(row.postId)}`}>
       <p class="time">
         <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</time>
         {soon && <span class="until">{dueIn(now, row.dueAt)}</span>}
+        {lastCall && (
+          <span class="last-call" data-tip="Checked again every 5 minutes until it publishes">
+            <Icon name="alarm" />
+            Last call
+          </span>
+        )}
       </p>
       <div class="copy">
         <Excerpt parts={parts} />
@@ -561,6 +572,12 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
           </p>
         )}
         {row.mediaProblems?.map((problem) => <p class="problem">Media problem: {problem}.</p>)}
+        {row.cardProblems?.map((problem) => (
+          <p class="problem">
+            <Icon name="image-broken" />
+            Link card: {problem}.
+          </p>
+        ))}
         {badge === 'Held' && row.links !== undefined && row.links.length > 0 && row.links.every((l) => l.ignored) && (
           <p class="problem">Every link is ignored, so Lastcall can’t tell when to restore it.</p>
         )}
@@ -629,12 +646,16 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
   return summary;
 }
 
-export function scanSentence(s: ScanSummary): string {
-  const parts = [`${s.posts} upcoming ${s.posts === 1 ? 'post' : 'posts'}, ${s.withLinks} with ${s.withLinks === 1 ? 'a link' : 'links'}.`];
-  if (s.withLinks > 0) parts.push(`Lastcall can read stock or status on ${s.readable}.`);
-  if (s.blocked > 0) parts.push(s.blocked === 1 ? '1 post links to a site that blocks checks.' : `${s.blocked} posts link to sites that block checks.`);
-  if (s.pending > 0) parts.push(`${s.pending} still being checked.`);
-  return parts.join(' ');
+/** The queue at a glance under the headline: short facts, each with its icon. "Read at the source" is stock or status. */
+export function scanFacts(s: ScanSummary): [IconName, string][] {
+  const facts: [IconName, string][] = [
+    ['calendar-dots', `${s.posts} upcoming`],
+    ['link', `${s.withLinks} with ${s.withLinks === 1 ? 'a link' : 'links'}`],
+  ];
+  if (s.withLinks > 0) facts.push(['seal-check', `${s.readable} read at the source`]);
+  if (s.blocked > 0) facts.push(['eye-slash', `${s.blocked} blocked`]);
+  if (s.pending > 0) facts.push(['hourglass-medium', `${s.pending} checking`]);
+  return facts;
 }
 
 const LIVE_REFRESH = '3;url=/?live=1';
@@ -983,10 +1004,10 @@ export function TimelinePage(props: {
       )}
       {frozen > 0 && (
         <p class="notice notice-frozen">
-          <Icon name="snowflake" />
+          <Icon name="hush" />
           <span>
-            {frozen === 1 ? '1 post is' : `${frozen} posts are`} frozen in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Posts held for other reasons won’t restore on their own until you unfreeze. '}
-            <a href="/freeze">Unfreeze posts</a>
+            {frozen === 1 ? '1 post is' : `${frozen} posts are`} hushed in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Nothing else restores on its own until you unhush. '}
+            <a href="/freeze">Unhush posts</a>
           </span>
         </p>
       )}
@@ -996,14 +1017,22 @@ export function TimelinePage(props: {
             {curly(heading)}
           </h1>
           {rows.length > 0 && (
-            <p class="scan">
-              {scanSentence(scan)}{' '}
+            <ul class="scan" aria-label="Your queue">
+              {scanFacts(scan).map(([icon, text]) => (
+                <li>
+                  <Icon name={icon} />
+                  {text}
+                </li>
+              ))}
               {scan.withLinks > 0 && (
-                <a href="/insights" class="scan-link">
-                  See insights
-                </a>
+                <li>
+                  <a href="/insights" class="scan-link">
+                    Insights
+                    <Icon name="arrow-right" />
+                  </a>
+                </li>
               )}
-            </p>
+            </ul>
           )}
         </div>
         {needs.length > 0 && (

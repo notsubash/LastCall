@@ -66,6 +66,7 @@ export function Practice({ theme }: { theme: Theme }) {
         ))}
       </ol>
       <p className="practice-caption" aria-live="polite">
+        {next && <span className="practice-turn">Your turn</span>}
         {checking ? 'Lastcall is reading the shop…' : step.caption}
       </p>
       <Stage width={WIDE.width} height={WIDE.height} compact={COMPACT} initial={FRESH} poster={FRESH} theme={theme} className="lc-demo lc-practice">

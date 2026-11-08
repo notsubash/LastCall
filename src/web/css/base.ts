@@ -1,6 +1,6 @@
 // The design system every page shares. Lastcall is a departures board for a social queue: black and white, exact,
 // with one pink light for the moments Lastcall acts (a hold, a primary action, the brand). Status colours are separate
-// and always come with a word and an icon: yellow is Stale (it needs you), green is Fresh, grey is Can't check, and red is
+// and always come with a word and an icon: violet is Stale (it needs you), green is Fresh, grey is Can't check, and red is
 // only for destroying data. Dark is the default; light is the one alternative (html[data-theme="light"], set from a cookie by app.tsx). Every control is at least 40 px tall, focus is always visible, and reduced motion is respected.
 export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sofia-sans.woff2) format("woff2"); font-weight: 1 1000; font-display: swap; }
 /* Dark is the default: a departures board at night. Light is the one alternative, kept in a cookie. */
@@ -8,7 +8,7 @@ export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sof
   --bg: #000000; --surface: #0a0a0a; --raised: #111111; --subtle: #161616; --hover: #1c1c1c;
   --fg: #fafafa; --fg-2: #a3a3a3; --fg-3: #8f8f8f; --edge: #5c5c5c; --line: rgb(255 255 255 / 0.09); --line-2: rgb(255 255 255 / 0.18);
   --accent: #ff5fae; --accent-2: #ff85c1; --accent-hi: #ff2e93; --accent-bg: rgb(255 95 174 / 0.14); --on-accent: #000000;
-  --stale: #ffd000; --stale-dot: #ffd000; --stale-bg: rgb(255 208 0 / 0.12);
+  --stale: #b9a2ff; --stale-dot: #9d7bff; --stale-bg: rgb(157 123 255 / 0.15);
   --held: #ff5fae; --held-bg: rgb(255 95 174 / 0.14);
   --fresh: #3dd68c; --fresh-dot: #3dd68c; --fresh-bg: rgb(61 214 140 / 0.12);
   --quiet: #a3a3a3; --quiet-bg: #161616;
@@ -21,7 +21,7 @@ export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sof
   --bg: #ffffff; --surface: #ffffff; --raised: #fafafa; --subtle: #f4f4f4; --hover: #f0f0f0;
   --fg: #0a0a0a; --fg-2: #525252; --fg-3: #6b6b6b; --edge: #a3a3a3; --line: rgb(0 0 0 / 0.09); --line-2: rgb(0 0 0 / 0.16);
   --accent: #d6006b; --accent-2: #b8005c; --accent-hi: #ff2e93; --accent-bg: #ffe8f3; --on-accent: #ffffff;
-  --stale: #7a5c00; --stale-dot: #f2c200; --stale-bg: #fff7cc;
+  --stale: #5b2bc4; --stale-dot: #7c4dff; --stale-bg: #f1ecff;
   --held: #c80062; --held-bg: #ffe8f3;
   --fresh: #15803d; --fresh-dot: #22c55e; --fresh-bg: #e8f7ee;
   --quiet: #6b6b6b; --quiet-bg: #f4f4f4;

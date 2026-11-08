@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
-// Phosphor duotone icons (MIT, phosphoricons.com), served as one cached sprite. To add one: put its Phosphor name here,
+// Phosphor duotone icons (MIT, phosphoricons.com) and Lastcall's own (scripts/icons.ts: hush), served as one cached sprite. To add one: put its Phosphor name here,
 // run `npx tsx scripts/icons.ts`, then use <Icon name="..." />.
 export const ICON_NAMES = [
   'check-circle', 'warning-circle', 'pause-circle', 'question', 'circle-notch', 'hourglass-medium', 'link-break', 'link',
@@ -11,7 +11,7 @@ export const ICON_NAMES = [
   'lock-simple', 'paper-plane-tilt', 'eye-slash', 'broadcast', 'lightning', 'cursor-click', 'file-text', 'hand-palm',
   'monitor', 'arrow-right', 'arrows-clockwise', 'tag',
   'shopping-bag', 'ticket', 'briefcase', 'calendar-x', 'file-x', 'arrow-bend-up-right', 'video-camera-slash',
-  'chart-bar', 'list-bullets', 'sidebar-simple', 'swap', 'robot',
+  'chart-bar', 'list-bullets', 'sidebar-simple', 'swap', 'robot', 'hush', 'image-broken', 'alarm', 'video-camera',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];

@@ -8,13 +8,13 @@ import { BUSY, Layout } from './pages';
 
 /** Every Stale reason, in the order the settings page lists them: the reason, its label, what its switch does, its icon. */
 export const REASONS: [Reason, string, string, IconName][] = [
-  ['sold out', 'Sold out', 'Holds a post when the product it links to has no stock left.', 'shopping-bag'],
-  ['event sold out', 'Event sold out', 'Holds a post when the event it links to has no tickets left.', 'ticket'],
-  ['job closed', 'Job closed', 'Holds a post when the job it links to stops taking applications.', 'briefcase'],
-  ['event cancelled', 'Event cancelled', 'Holds a post when the event it links to is cancelled.', 'calendar-x'],
-  ['page gone', 'Page gone', 'Holds a post when its link answers “not found” on two checks at least 10 minutes apart.', 'file-x'],
-  ['page moved', 'Page moved', 'Holds a post when its link redirects to a listing or home page on two checks at least 10 minutes apart.', 'arrow-bend-up-right'],
-  ['video removed', 'Video removed', 'Holds a post when the video it links to is no longer on YouTube.', 'video-camera-slash'],
+  ['sold out', 'Sold out', 'The product has no stock left.', 'shopping-bag'],
+  ['event sold out', 'Event sold out', 'No tickets left.', 'ticket'],
+  ['job closed', 'Job closed', 'No longer taking applications.', 'briefcase'],
+  ['event cancelled', 'Event cancelled', 'The event is off.', 'calendar-x'],
+  ['page gone', 'Page gone', '“Not found” twice, 10 minutes apart.', 'file-x'],
+  ['page moved', 'Page moved', 'Sends you to a listing or home page, twice, 10 minutes apart.', 'arrow-bend-up-right'],
+  ['video removed', 'Video removed', 'Gone from YouTube.', 'video-camera-slash'],
 ];
 
 /** The form field for a reason's "Hold automatically" switch. */
@@ -23,8 +23,12 @@ export const ruleField = (reason: Reason) => `hold:${reason}`;
 /** An element ID for a reason's sentence: `aria-describedby` splits on spaces. */
 const explainId = (reason: Reason) => `why-${reason.replaceAll(' ', '-')}`;
 
-/** An organization as the freeze section lists it (FR-F6). */
-export type FreezeOrg = { id: string; name: string; upcoming: number; frozen: number };
+/** An organization as the Hush section lists it (FR-F6): its upcoming posts in all, and within each shorter window. */
+export type FreezeOrg = { id: string; name: string; upcoming: number; frozen: number; within: Record<HushHours, number> };
+
+/** The windows a hush can cover besides the whole 30-day sync window (ADR-0010). */
+export const HUSH_HOURS = [24, 72] as const;
+type HushHours = (typeof HUSH_HOURS)[number];
 
 /** Which form was just saved, for the "Saved" beside its button. */
 export type Saved = 'holds' | 'emails';
@@ -32,17 +36,17 @@ export type Saved = 'holds' | 'emails';
 const SECTIONS: [string, string, IconName][] = [
   ['holds', 'Holds', 'pause-circle'],
   ['emails', 'Emails', 'envelope-simple'],
-  ['freeze', 'Freeze', 'snowflake'],
+  ['freeze', 'Hush', 'hush'],
   ['account', 'Account', 'shield-check'],
 ];
 
-/** While a freeze or unfreeze runs, the page fetches itself every 2 seconds and swaps the `live-` parts. */
+/** While a hush or unhush runs, the page fetches itself every 2 seconds and swaps the `live-` parts. */
 const LIVE_REFRESH = '2;url=/settings';
 const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
 
 function runLine(run: FreezeRun): string {
   const verb = run.kind === 'freeze' ? 'held' : 'restored';
-  if (!run.finished) return `${run.kind === 'freeze' ? 'Freezing' : 'Unfreezing'}: ${run.done} of ${run.total} ${verb}.`;
+  if (!run.finished) return `${run.kind === 'freeze' ? 'Hushing' : 'Unhushing'}: ${run.done} of ${run.total} ${verb}.`;
   const parts = [`${run.done} of ${posts(run.total)} ${verb}.`];
   if (run.cancelled) parts.push('Cancelled.');
   if (run.skipped > 0) parts.push(`${posts(run.skipped)} left as ${run.skipped === 1 ? 'it was' : 'they were'}: see Activity.`);
@@ -88,10 +92,7 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
   return (
     <section id="holds" class="card set-card" aria-labelledby="holds-title">
       <Head id="holds" title="When a link goes stale" icon="pause-circle">
-        <p>
-          By default Lastcall only emails you. Turn a reason on to hold those posts as Buffer drafts tagged <code>held:</code>, and put them back at their time
-          when the link is fresh.
-        </p>
+        <p>Off: Lastcall emails you. On: it holds the post as a draft and puts it back when the link is fresh.</p>
       </Head>
       {!gateOpen && (
         <p class="notice set-gate" role="status">
@@ -191,7 +192,7 @@ function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZo
   );
 }
 
-/** FR-F6: hold everything in an organization at once, for the moments a whole queue should stop. */
+/** FR-F6, shown as Hush: hold an organization's next 24 hours, 72 hours or everything at once, for the moments a queue should stop. */
 function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf: string }) {
   const running = run?.finished === false;
   const form = (action: string, org: FreezeOrg, verb: string, kind: string, icon: IconName) => (
@@ -206,36 +207,50 @@ function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf:
       </button>
     </form>
   );
-  /** Freeze asks first (a native popover, no script); a browser without popovers shows the dialog's form button in place. */
+  /** Hush asks first, and for how long (a native popover, no script); a browser without popovers shows the dialog in place. */
   const freeze = (org: FreezeOrg) => {
     const id = `confirm-freeze-${org.id}`;
+    const windows: [string, string, number][] = [
+      ...HUSH_HOURS.map((h): [string, string, number] => [String(h), `Next ${h} hours`, org.within[h]]),
+      ['all', 'Everything, 30 days', org.upcoming],
+    ];
+    /** The shortest window with something in it is the default, never an empty one. */
+    const first = windows.findIndex(([, , n]) => n > 0);
     return (
       <>
         <button type="button" class="solid pop-opener" popovertarget={id} disabled={running}>
-          <Icon name="snowflake" />
-          <span class="label">Freeze {org.name}</span>
+          <Icon name="hush" />
+          <span class="label">Hush {org.name}</span>
         </button>
         <div id={id} popover="auto" class="dialog" role="dialog" aria-labelledby={`${id}-title`}>
           <div class="dialog-icon">
-            <Icon name="snowflake" />
+            <Icon name="hush" />
           </div>
-          <h2 id={`${id}-title`}>Freeze {org.name}?</h2>
-          <p>
-            Its {posts(org.upcoming)} in the next 30 days move to your Buffer drafts with a <code>held: frozen</code> tag and won’t publish until you unfreeze.
-          </p>
-          <div class="dialog-actions">
-            <button type="button" class="ghost pop-keep" popovertarget={id} popovertargetaction="hide" autofocus>
-              Keep publishing
-            </button>
-            <form method="post" action="/freeze" {...BUSY}>
-              <input type="hidden" name="csrf" value={csrf} />
-              <input type="hidden" name="org" value={org.id} />
-              <button type="submit" class="primary" disabled={running}>
-                <Icon name="snowflake" />
-                Freeze {posts(org.upcoming)}
+          <h2 id={`${id}-title`}>Hush {org.name}?</h2>
+          <p>Posts move to Buffer drafts and wait for Unhush.</p>
+          <form method="post" action="/freeze" {...BUSY}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="org" value={org.id} />
+            <fieldset class="hush-windows">
+              <legend class="sr">How far ahead</legend>
+              {windows.map(([value, label, n], i) => (
+                <label class="hush-window">
+                  <input type="radio" name="window" value={value} checked={i === first} disabled={n === 0} />
+                  <span>{label}</span>
+                  <b>{posts(n)}</b>
+                </label>
+              ))}
+            </fieldset>
+            <div class="dialog-actions">
+              <button type="button" class="ghost pop-keep" popovertarget={id} popovertargetaction="hide" autofocus>
+                Keep publishing
               </button>
-            </form>
-          </div>
+              <button type="submit" class="primary" disabled={running}>
+                <Icon name="hush" />
+                Hush
+              </button>
+            </div>
+          </form>
         </div>
       </>
     );
@@ -243,10 +258,9 @@ function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf:
   return (
     <section id="freeze" class="card set-card" aria-labelledby="freeze-title">
       <div class="set-head-art">
-        <Head id="freeze" title="Freeze" icon="snowflake">
+        <Head id="freeze" title="Hush" icon="hush">
           <p>
-            Hold everything an organization has scheduled in the next 30 days, as drafts tagged <code>held: frozen</code>. Unfreeze puts each post back at its
-            time.
+            Bad news, an outage, the wrong mood? Stop the queue in one press. Unhush puts every post back at its time.
           </p>
         </Head>
         <BoardArt />
@@ -265,7 +279,7 @@ function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf:
               <form method="post" action="/freeze/cancel">
                 <input type="hidden" name="csrf" value={csrf} />
                 <button type="submit" class="small" disabled={run.cancelled}>
-                  {run.cancelled ? 'Cancelling after this batch' : `Cancel ${run.kind}`}
+                  {run.cancelled ? 'Cancelling after this batch' : run.kind === 'freeze' ? 'Cancel hush' : 'Cancel unhush'}
                 </button>
               </form>
             )}
@@ -291,20 +305,22 @@ function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf:
                     ·
                   </span>{' '}
                   <span class={org.frozen > 0 ? 'is-frozen' : ''}>
-                    <Icon name="snowflake" />
-                    {posts(org.frozen)} frozen
+                    <Icon name="hush" />
+                    {org.frozen} hushed
                   </span>
                 </p>
               </div>
               <div class="org-act">
                 {org.upcoming > 0 && freeze(org)}
-                {org.frozen > 0 && form('/unfreeze', org, 'Unfreeze', 'primary', 'arrow-counter-clockwise')}
+                {org.frozen > 0 && form('/unfreeze', org, 'Unhush', 'primary', 'arrow-counter-clockwise')}
               </div>
             </li>
           ))}
         </ul>
       )}
-      <p class="set-foot set-note">Posts you change in Buffer while frozen stay as you left them. Posts held for another reason stay held.</p>
+      <p class="set-foot set-note">
+        Drafts are tagged <code>held: frozen</code>. A post you edit in Buffer meanwhile stays as you left it.
+      </p>
     </section>
   );
 }

@@ -33,7 +33,7 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .how-step p { margin: 0.5rem 0 0; color: var(--fg-2); }
 .how-n { display: inline-grid; place-items: center; flex: none; width: 1.75rem; height: 1.75rem; border-radius: 6px; background: var(--fg); color: var(--bg); font-size: 0.875rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-/* The drawings: one hairline weight, the page's inks; yellow for Stale, pink for a hold, green for its return. Each
+/* The drawings: one hairline weight, the page's inks; violet for Stale, pink for a hold, green for its return. Each
    plays its little story, rests a moment on the point it makes, and plays again. Under reduced motion each stands
    still on that point. */
 .how-art { display: block; width: 100%; max-width: 20rem; height: auto; aspect-ratio: 5 / 3; padding: 1rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); overflow: visible; }
@@ -89,18 +89,17 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 @keyframes ha-show { 0%, 8% { opacity: 0; } 18%, 50% { opacity: 1; } 60%, 100% { opacity: 0; } }
 @keyframes ha-back { 0%, 52% { opacity: 0; } 62%, 84% { opacity: 1; } 94%, 100% { opacity: 0; } }
 
-/* What Lastcall can read: a board of sources, each with what turns it Stale, as split-flap tiles in Stale yellow. */
+/* What Lastcall can read: a board of sources, each with what turns it Stale, as split-flap tiles. */
 .reads { padding: 4.5rem 0 1rem; }
 .reads-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0.75rem 2rem; }
 .reads-head h2 { font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem); font-weight: 640; line-height: 1.1; letter-spacing: -0.035em; }
 .reads-head p { margin: 0; max-width: 30rem; color: var(--fg-2); }
 .reads-list { display: grid; margin: 2rem 0 0; padding: 0; list-style: none; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-.reads-list li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1.25rem; padding: 1rem 1.25rem; }
+.reads-list li { display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1.25rem; padding: 1rem 1.25rem; }
 .reads-list li + li { border-top: 1px solid var(--line); }
-.reads-marks { display: flex; align-items: center; gap: 0.375rem; }
-/* Each source on its own small tile, in its own colour: brand logos keep theirs, the others get one each. */
-.reads-tile { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
-.reads-tile .brand-mark, .reads-tile .i { width: 1.25rem; height: 1.25rem; }
+/* One tile per row, the same size everywhere, each kind of source in its own colour. */
+.reads-tile { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.reads-tile .i { width: 1.375rem; height: 1.375rem; }
 .reads-cant .reads-tile { color: var(--fg-3); --tint: var(--fg-3); }
 .reads-name { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .reads-name strong { font-weight: 600; }
@@ -151,7 +150,10 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .practice-steps li[aria-current="step"] .practice-n { background: var(--accent); color: var(--on-accent); box-shadow: none; }
 .practice-steps li[data-done] { color: var(--fg-2); }
 .practice-steps li[data-done] .practice-n { background: var(--fg); color: var(--bg); box-shadow: none; }
-.practice-caption { min-height: 1.5em; margin: 0 0 1rem; font-size: 1.125rem; font-weight: 600; color: var(--fg); }
+.practice-caption { display: flex; flex-wrap: wrap; align-items: center; gap: 0.625rem; min-height: 2rem; margin: 0 0 1rem; font-size: 1.125rem; font-weight: 600; color: var(--fg); }
+.practice-turn { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem 0.25rem 0.625rem; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 0.875rem; font-weight: 700; }
+.practice-turn::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: currentColor; animation: turn-blink 1.1s ease-in-out infinite; }
+@keyframes turn-blink { 50% { opacity: 0.25; } }
 .practice-foot { display: flex; justify-content: flex-end; margin-top: 0.75rem; }
 
 /* The real trial: numbered steps; choices are cards (logo, name, detail); the chosen one has a pink edge. */
@@ -161,7 +163,8 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .trial .step { background: var(--fg); color: var(--bg); }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: 0.75rem; }
 .pick { display: grid; grid-template-columns: auto auto minmax(0, 1fr); align-items: start; gap: 0 0.75rem; padding: 1rem; border-radius: var(--r); background: var(--surface); box-shadow: var(--e-raised); cursor: pointer; transition: box-shadow 150ms ease, background-color 150ms ease; }
-.pick input { margin-top: 0.625rem; }
+.pick { align-items: center; }
+.pick input { margin: 0; }
 .pick-logo { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 10px; background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg-2); }
 .pick-logo .brand-mark, .pick-logo .i { width: 1.375rem; height: 1.375rem; }
 .pick-logo .brand-tile { width: 1.5rem; height: 1.5rem; font-size: 0.8125rem; }
@@ -172,6 +175,13 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .pick:has(input:checked) .pick-logo { color: var(--accent); --tint: var(--accent); }
 .pick:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pick:has(input:disabled) { cursor: not-allowed; opacity: 0.6; box-shadow: inset 0 0 0 1px var(--line); }
+/* A demo item: name on top, its states as small chips, the shop link pinned to the foot, so every card lines up. */
+.pick-item { display: flex; flex-direction: column; align-items: stretch; gap: 0.75rem; }
+.pick-row { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
+.pick-item input { margin: 0; flex: none; }
+.pick-states { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+.pick-state { padding: 0.125rem 0.5rem; border-radius: 999px; background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); font-size: 0.8125rem; font-weight: 500; color: var(--fg-2); }
+.pick-item .pick-shop { margin: auto 0 -0.5rem; }
 .pick-shop { align-self: flex-start; display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.25rem; margin-bottom: -0.5rem; font-size: 0.875rem; font-weight: 500; }
 .pick-shop .i { width: 1rem; height: 1rem; }
 .auto-hold { display: flex; align-items: flex-start; gap: 0.875rem; max-width: 44rem; }

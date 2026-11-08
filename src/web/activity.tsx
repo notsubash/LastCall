@@ -69,7 +69,7 @@ const ORDER: (VerdictValue | 'none')[] = ['stale', 'checking', 'cant_check', 'no
 const BAR_WORDS: Record<VerdictValue, string> = { fresh: 'Fresh', stale: 'Stale', cant_check: 'Can’t check', checking: 'Checking' };
 
 const KIND_ICON: Record<string, IconName> = {
-  hold: 'pause-circle', hold_tagless: 'pause-circle', freeze: 'snowflake', unfreeze: 'sun',
+  hold: 'pause-circle', hold_tagless: 'pause-circle', freeze: 'hush', unfreeze: 'arrow-counter-clockwise',
   restore: 'arrow-counter-clockwise', release: 'hand-palm', hold_released: 'hand-palm',
   check: 'magnifying-glass', verdict_changed: 'pulse', link_ignored: 'eye-slash',
   sync_started: 'arrows-clockwise', sync_finished: 'arrows-clockwise', reconciled: 'check',
@@ -108,8 +108,8 @@ export type Importance = { important: boolean; tone?: EntryTone; chip?: string }
 const KEY_KINDS: Record<string, { tone: EntryTone; chip: string }> = {
   hold: { tone: 'held', chip: 'Held' },
   hold_tagless: { tone: 'held', chip: 'Held' },
-  freeze: { tone: 'held', chip: 'Frozen' },
-  unfreeze: { tone: 'fresh', chip: 'Unfrozen' },
+  freeze: { tone: 'held', chip: 'Hushed' },
+  unfreeze: { tone: 'fresh', chip: 'Unhushed' },
   restore: { tone: 'fresh', chip: 'Restored' },
   release: { tone: 'quiet', chip: 'Released' },
   hold_released: { tone: 'quiet', chip: 'Released' },

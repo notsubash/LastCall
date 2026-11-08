@@ -23,9 +23,9 @@ export type SampleDeps = HoldDeps & { shopHost: string };
 /** The demo items a sample may link, with the Stale reasons each can show. The first reason names the pre-made tag. */
 export const SAMPLE_ITEMS: Record<string, { label: string; reasons: Reason[] }> = {
   'lastcall-tee': { label: 'Lastcall Tee (in stock / sold out)', reasons: ['sold out'] },
-  'harbour-gig': { label: 'Harbour Gig (on sale / sold out / cancelled)', reasons: ['event sold out', 'event cancelled'] },
+  'lastcall-live': { label: 'Lastcall Live (on sale / sold out / cancelled)', reasons: ['event sold out', 'event cancelled'] },
   barista: { label: 'Barista job (open / closed)', reasons: ['job closed'] },
-  'tidewater-cap': { label: 'Tidewater Cap (live / deleted)', reasons: ['page gone'] },
+  'lastcall-cap': { label: 'Lastcall Cap (live / deleted)', reasons: ['page gone'] },
 };
 
 export const MAX_SAMPLES = 3;

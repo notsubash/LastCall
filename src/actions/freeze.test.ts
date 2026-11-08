@@ -98,6 +98,18 @@ describe('freeze and unfreeze (FR-F6)', () => {
   afterEach(() => db.close());
 
   describe('freeze', () => {
+    it('a hush of 24 hours holds only the posts due within 24 hours; the rest stay scheduled, and the run says so', async () => {
+      // Posts due in 1, 23, 25 and 71 hours.
+      await sync(...[1, 23, 25, 71].map((h, i) => post(`post_${i}`, { dueAt: new Date(clock.getTime() + h * HOUR).toISOString() })));
+
+      const started = startFreeze(deps, userId, ORG, 24)!;
+      await started.job;
+
+      expect(started.run).toMatchObject({ total: 2, done: 2, hours: 24 });
+      expect(['post_0', 'post_1', 'post_2', 'post_3'].map((id) => mockPost(id).status)).toEqual(['draft', 'draft', 'scheduled', 'scheduled']);
+      expect(listActivity(db, userId, 5).find((a) => a.kind === 'freeze')?.message).toBe('Hushed 2 of 2 posts due in the next 24 hours');
+    });
+
     it('P5-03 35 posts go in 2 batches, 30 then 5, each with its re-read, all tagged held: frozen', async () => {
       await sync(...posts(35));
 
@@ -284,7 +296,7 @@ describe('freeze and unfreeze (FR-F6)', () => {
 
       await freeze();
 
-      expect(listActivity(db, userId, 50).map((r) => r.message)).toContain('Froze 30 of 35 posts, then stopped');
+      expect(listActivity(db, userId, 50).map((r) => r.message)).toContain('Hushed 30 of 35 posts, then stopped');
     });
 
     it('a 429 on the next re-read stops the run with a reason; the finished batch stays held', async () => {

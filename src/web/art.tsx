@@ -41,7 +41,7 @@ export function EmptyArt() {
   );
 }
 
-/** Freeze: a departures board whose every status has turned to held, with a frost mark. */
+/** Hush: a departures board whose every status has turned to held, each with a pause mark. */
 export function BoardArt() {
   const rows = [12, 34, 56];
   return (
@@ -54,7 +54,8 @@ export function BoardArt() {
           <path class="fig-line" d={`M10 ${y + 8} H36 M44 ${y + 8} H76`} />
           <g class="fig-flap" style={`animation-delay: ${200 + i * 140}ms`}>
             <rect class="fig-held" x="86" y={y} width="40" height="16" rx="3" />
-            <path class="fig-frost" d={`M106 ${y + 3} V${y + 13} M101.7 ${y + 5.5} L110.3 ${y + 10.5} M101.7 ${y + 10.5} L110.3 ${y + 5.5}`} />
+            {/* A pause mark: two short bars, the queue hushed. */}
+            <path class="fig-frost" d={`M103 ${y + 4} V${y + 12} M109 ${y + 4} V${y + 12}`} />
           </g>
         </g>
       ))}

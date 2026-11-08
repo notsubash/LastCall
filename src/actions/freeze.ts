@@ -4,14 +4,16 @@ import { logActivity } from '../db/activity';
 import { freezablePostIds, frozenHoldIds } from '../db/holds';
 import { freezeBatch, restore, type HoldDeps } from './holdEngine';
 
-// Freeze and Unfreeze (FR-F6): every post in an organization's 30-day sync window held, or every frozen post restored, in batches
-// of 30 with Cancel between them. Runs in the background; the freeze page shows the run and reloads itself.
+// Freeze and Unfreeze (FR-F6), called Hush and Unhush on screen: every post in an organization's 30-day sync window held,
+// or only those due in the next N hours (ADR-0010), or every frozen post restored, in batches of 30 with Cancel between them. Runs in the background; the freeze page shows the run and reloads itself.
 // shortcut: the run lives in this process's memory, fine with one app container. A restart stops a run: its finished
 // holds stay, and Unfreeze still finds them. Move runs to SQLite if a second container ever runs.
 
 export type FreezeRun = {
   kind: 'freeze' | 'unfreeze';
   orgId: string;
+  /** A freeze of only the posts due in this many hours; absent for the whole sync window. */
+  hours?: number;
   total: number;
   /** Posts held or restored so far. */
   done: number;
@@ -50,10 +52,11 @@ export async function endRun(db: Database, userId: number): Promise<void> {
   userRuns(db).delete(userId);
 }
 
-/** Starts a freeze of the organization. Undefined while this user has a run in progress. */
-export function startFreeze(deps: HoldDeps, userId: number, orgId: string) {
-  const ids = freezablePostIds(deps.db, userId, orgId, deps.now());
-  return start(deps, userId, { kind: 'freeze', orgId, total: ids.length }, ids, async (batch) => {
+/** Starts a freeze of the organization, or of its posts due in the next `hours`. Undefined while this user has a run in progress. */
+export function startFreeze(deps: HoldDeps, userId: number, orgId: string, hours?: number) {
+  const now = deps.now();
+  const ids = freezablePostIds(deps.db, userId, orgId, now, hours === undefined ? undefined : new Date(now.getTime() + hours * 3_600_000));
+  return start(deps, userId, { kind: 'freeze', orgId, total: ids.length, ...(hours !== undefined && { hours }) }, ids, async (batch) => {
     const outcomes = await freezeBatch(deps, userId, batch);
     return { done: outcomes.filter((o) => o.kind === 'held').length, refused: outcomes.some((o) => o.kind === 'failed' && o.final) };
   });
@@ -70,7 +73,7 @@ export function startUnfreeze(deps: HoldDeps, userId: number, orgId: string) {
 
 type Step<T> = (batch: T[]) => Promise<{ done: number; refused: boolean }>;
 
-function start<T>(deps: HoldDeps, userId: number, plan: Pick<FreezeRun, 'kind' | 'orgId' | 'total'>, ids: T[], step: Step<T>) {
+function start<T>(deps: HoldDeps, userId: number, plan: Pick<FreezeRun, 'kind' | 'orgId' | 'total' | 'hours'>, ids: T[], step: Step<T>) {
   const all = userRuns(deps.db);
   if (all.get(userId)?.run.finished === false) return undefined;
   const run: FreezeRun = { ...plan, done: 0, skipped: 0, cancelled: false, finished: false };
@@ -94,9 +97,10 @@ async function work<T>(deps: HoldDeps, userId: number, run: FreezeRun, ids: T[],
     console.error(`${run.kind} stopped for user ${userId}: ${err instanceof Error ? err.name : 'unknown error'}`);
   }
   try {
-    const verb = run.kind === 'freeze' ? 'Froze' : 'Unfroze';
+    const verb = run.kind === 'freeze' ? 'Hushed' : 'Unhushed';
+    const window = run.hours === undefined ? '' : ` due in the next ${run.hours} hours`;
     const ending = run.error ? ', then stopped' : run.cancelled ? ', then cancelled' : '';
-    logActivity(deps.db, userId, run.kind, `${verb} ${run.done} of ${run.total} posts${ending}`, { orgId: run.orgId }, deps.now());
+    logActivity(deps.db, userId, run.kind, `${verb} ${run.done} of ${run.total} posts${window}${ending}`, { orgId: run.orgId }, deps.now());
   } catch (err) {
     console.error(`${run.kind} log failed for user ${userId}: ${err instanceof Error ? err.name : 'unknown error'}`);
   }

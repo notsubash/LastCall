@@ -10,7 +10,7 @@ colors:
     fg: "#fafafa"
     fg-2: "#a3a3a3"
     accent: "#ff5fae"
-    stale: "#ffd000"
+    stale: "#b9a2ff"
     held: "#ff5fae"
     fresh: "#3dd68c"
     danger: "#ff6369"
@@ -19,7 +19,7 @@ colors:
     fg: "#0a0a0a"
     fg-2: "#525252"
     accent: "#d6006b"
-    stale: "#7a5c00 on #fff7cc"
+    stale: "#5b2bc4 on #f1ecff"
     held: "#c80062"
     fresh: "#15803d"
     danger: "#dc2626"
@@ -48,7 +48,7 @@ A departures board for your social queue. Each post is a departure, showing a bi
 - **Black and white carry the page.** Dark is the default. Light is the one alternative, set by `html[data-theme="light"]` from a cookie, with no script.
 - **One pink.** Pink is what Lastcall does: the logo's lifted square, primary actions, a held post, the current place in the rail. It's never decoration.
 - **Status colours are separate and never stand alone.** Each one comes with an icon and a word.
-  - Yellow is Stale, meaning it needs you. The yellow is the colour of a departures board's text.
+  - Violet is Stale, meaning it needs you: the pink's neighbour on the wheel, so the board stays one family (black, white, pink, violet).
   - Pink is Held.
   - Green is Fresh.
   - Grey is Can't check and Not checked yet.

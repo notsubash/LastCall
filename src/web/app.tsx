@@ -53,7 +53,7 @@ import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
 import { SignedOutPage } from './home';
 import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
-import { REASONS, ruleField, SettingsPage } from './settings';
+import { HUSH_HOURS, REASONS, ruleField, SettingsPage } from './settings';
 import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 import { TryPage } from './try';
 
@@ -412,7 +412,7 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/?notice=samples_deleted', 303);
   });
 
-  // Freeze is a section of settings now; an old link or bookmark still lands on it.
+  // Freeze (Hush on screen) is a section of settings now; an old link or bookmark still lands on it.
   const FREEZE_SECTION = '/settings#freeze';
   app.get('/freeze', (c) => c.redirect(FREEZE_SECTION, 301));
 
@@ -420,9 +420,11 @@ export function createApp(deps: AppDeps): Hono {
   const startRun = async (c: Context, begin: typeof startFreeze) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
-    const { org } = await c.req.parseBody();
+    const { org, window } = await c.req.parseBody();
     if (!listOrganizations(deps.db, session.user.id).some((o) => o.id === org)) return c.notFound();
-    const started = begin(holdDeps, session.user.id, org as string);
+    // A hush of the next 24 or 72 hours (ADR-0010); anything else is the whole sync window.
+    const hours = HUSH_HOURS.find((h) => String(h) === window);
+    const started = begin(holdDeps, session.user.id, org as string, hours);
     if (started) deps.onFreezeRun?.(started.job);
     return c.redirect(FREEZE_SECTION, 303);
   };
@@ -452,10 +454,12 @@ export function createApp(deps: AppDeps): Hono {
     const { user } = session;
     const { db, now } = deps;
     const digest = digestTimeZone(db, user.id);
-    // The freeze section: each organization with what a freeze would hold, and the run if there is one. No Buffer requests.
+    // The Hush section: each organization with what a hush of each window would hold, and the run if there is one. No Buffer requests.
+    const within = (orgId: string, hours: number) => freezablePostIds(db, user.id, orgId, now(), new Date(now().getTime() + hours * 3_600_000)).length;
     const orgs = listOrganizations(db, user.id).map((org) => ({
       ...org,
       upcoming: freezablePostIds(db, user.id, org.id, now()).length,
+      within: { 24: within(org.id, 24), 72: within(org.id, 72) },
       frozen: frozenHoldIds(db, user.id, org.id).length,
     }));
     const run = currentRun(db, user.id);

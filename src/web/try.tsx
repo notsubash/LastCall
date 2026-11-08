@@ -13,7 +13,7 @@ import { DEMO_DOWN } from './timeline';
 
 export type TryChannel = { id: string; name: string; service: string; disconnected: boolean };
 
-const ITEM_ICON: Record<string, IconName> = { 'lastcall-tee': 'shopping-bag', 'harbour-gig': 'ticket', barista: 'briefcase', 'tidewater-cap': 'file-x' };
+const ITEM_ICON: Record<string, IconName> = { 'lastcall-tee': 'shopping-bag', 'lastcall-live': 'ticket', barista: 'briefcase', 'lastcall-cap': 'file-x' };
 
 /** "Lastcall Tee (in stock / sold out)" → the item and the states the demo shop can switch it between. */
 const splitLabel = (label: string): [string, string] => {
@@ -55,20 +55,25 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
           {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => {
             const [name, states] = splitLabel(item.label);
             return (
-                <label class="pick" for={`item-${id}`}>
+              <label class="pick pick-item" for={`item-${id}`}>
+                <span class="pick-row">
                   <input id={`item-${id}`} type="radio" name="item" value={id} checked={i === 0} />
                   <span class="pick-logo">
                     <Icon name={ITEM_ICON[id] ?? 'storefront'} />
                   </span>
-                  <span class="pick-text">
-                    <span class="pick-title">{name}</span>
-                    <span class="pick-sub">{states}</span>
-                    <a class="pick-shop" href={`https://${shopHost}${TOGGLES[id]!.path}`} target="_blank" rel="noopener">
-                      Open demo shop
-                      <Icon name="arrow-square-out" />
-                    </a>
-                  </span>
-                </label>
+                  <span class="pick-title">{name}</span>
+                </span>
+                <span class="pick-states">
+                  <span class="sr">Can be: </span>
+                  {states.split(' / ').map((s) => (
+                    <span class="pick-state">{s}</span>
+                  ))}
+                </span>
+                <a class="pick-shop" href={`https://${shopHost}${TOGGLES[id]!.path}`} target="_blank" rel="noopener">
+                  Open demo shop
+                  <Icon name="arrow-square-out" />
+                </a>
+              </label>
             );
           })}
         </div>
@@ -81,7 +86,7 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
           <input id="auto-hold" type="checkbox" name="autoHold" value="1" checked aria-describedby="auto-hold-why" />
           <div>
             <label for="auto-hold">Hold automatically if this sample goes stale</label>
-            <small id="auto-hold-why">This turns on automatic holds for the demo shop only. Your other rules stay as they are.</small>
+            <small id="auto-hold-why">Demo shop only. Your other rules stay as they are.</small>
           </div>
         </div>
         <p class="submit">
@@ -89,12 +94,13 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
             <Icon name="paper-plane-tilt" />
             Create sample post
           </button>
-          <span class="quiet">Scheduled 6 months ahead.</span>
         </p>
       </fieldset>
       <p class="then">
         <span class="step">4</span>
-        <span>Break the item in the demo shop. Watch the post go Stale, then Held.</span>
+        <span>
+          Break the item in the demo shop. Watch the post go <b>Stale</b>, then <b>Held</b>.
+        </span>
       </p>
     </form>
   );
@@ -108,7 +114,7 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
     <Layout title="Try it · Lastcall" nav="try">
       <header class="try-head">
         <h1>Try it</h1>
-        <p>Practice here first. Then run it on a real sample post.</p>
+        <p>Practise here, then on a real post.</p>
       </header>
       {props.demoDown && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
       {props.error && (
@@ -134,7 +140,10 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
       <section class="try-part" aria-labelledby="trial-title">
         <div class="try-part-head">
           <h2 id="trial-title">Real trial</h2>
-          <p>A test post in your Buffer queue, 6 months ahead.</p>
+          <p class="safe">
+            <Icon name="calendar-dots" />
+            Scheduled 6 months ahead. Safe to delete.
+          </p>
         </div>
         {full ? (
           <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>

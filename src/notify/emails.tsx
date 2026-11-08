@@ -121,12 +121,12 @@ const LINK = `color:${INK};text-decoration:underline`;
 const BUTTON = `display:inline-block;padding:12px 20px;background:#ff2e93;color:#0a0a0a;border-radius:8px;font:650 15px/1.2 ${FONT};text-decoration:none`;
 const FOOTER = 'Lastcall · Built on the Buffer API';
 
-/** The app's status chips: yellow needs you, pink is held, green is back in the queue. Word and colour together. */
+/** The app's status chips: violet needs you, pink is held, green is back in the queue. Word and colour together. */
 const CHIP: Record<EmailEvent, { word: string; fg: string; bg: string; rule: string }> = {
-  stale: { word: 'Stale', fg: '#7a5c00', bg: '#fff7cc', rule: '#f2c200' },
-  cant_restore: { word: 'Can’t restore', fg: '#7a5c00', bg: '#fff7cc', rule: '#f2c200' },
-  reconnect: { word: 'Reconnect', fg: '#7a5c00', bg: '#fff7cc', rule: '#f2c200' },
-  media: { word: 'Media problem', fg: '#7a5c00', bg: '#fff7cc', rule: '#f2c200' },
+  stale: { word: 'Stale', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  cant_restore: { word: 'Can’t restore', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  reconnect: { word: 'Reconnect', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  media: { word: 'Media problem', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   heads_up: { word: 'Can’t check', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   held: { word: 'Held', fg: '#c80062', bg: '#ffe8f3', rule: '#ff2e93' },
   restored: { word: 'Restored', fg: '#15803d', bg: '#e8f7ee', rule: '#22c55e' },

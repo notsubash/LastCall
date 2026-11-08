@@ -116,7 +116,7 @@ Lastcall stops tracking a hold without touching the post, because the user chang
 _Avoid_: drop, cancel, abandon
 
 **Freeze**:
-Hold every upcoming post in an organization at once, with the reason "frozen". **Unfreeze** restores them.
+Hold every upcoming post in an organization at once (or only those due in the next 24 or 72 hours), with the reason "frozen". **Unfreeze** restores them. On screen these are **Hush** and **Unhush** (ADR-0010); code, routes, the reason and the `held: frozen` tag keep "freeze".
 _Avoid_: pause all. Don't use "freeze" for the release-engineering step: that is the **code freeze**.
 
 **Digest**:
@@ -126,6 +126,13 @@ _Avoid_: summary, newsletter
 **Coverage report**:
 Per host, how many links Lastcall has, what reads them, and the Can't check share with its reason.
 _Avoid_: health check, audit
+
+**Last call**:
+The pre-flight checks (FR-D4): every 5 minutes in a post's last 20 minutes, so each link is checked once 10 to 15 minutes before it publishes, whatever the cadence.
+
+**Link card problem**:
+The card a network shows under a post has no title, or its preview image doesn't load (ADR-0011). Shown on the timeline only, no email; it never causes a Hold.
+_Avoid_: broken preview, stale card
 
 **Media problem**:
 A post's image or video may not publish: it redirects, doesn't answer 200, isn't an image or video, or its signed URL expires before the post is due. Notify-only: it never causes a Hold.

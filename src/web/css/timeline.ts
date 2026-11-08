@@ -1,5 +1,5 @@
 // The timeline: a departures board for the queue. The board answers first (the headline, the posts that need you, the
-// counts and the clock), then the queue as a list or a calendar. A Stale row carries a yellow rule; a Held row lifts
+// counts and the clock), then the queue as a list or a calendar. A Stale row carries a violet rule; a Held row lifts
 // out of the queue and leaves a dashed gap where it sat, like the logo. A status that just changed flaps over.
 // Overlays use the shared .pop (base.ts); the artwork (.ill-*) is shared with Insights.
 export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top: 0px; }
@@ -8,8 +8,11 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .board { display: grid; gap: 1.5rem; margin-bottom: 2rem; }
 .board-head { max-width: 52rem; }
 .headline { font-size: clamp(2.25rem, 1.6rem + 2.4vw, 3.5rem); line-height: 1.04; letter-spacing: -0.04em; }
-.scan { margin: 0.75rem 0 0; color: var(--fg-2); font-size: 1.0625rem; line-height: 1.5; max-width: 60ch; }
-.scan-link { white-space: nowrap; font-weight: 600; }
+.scan { display: flex; flex-wrap: wrap; gap: 0.375rem 1.25rem; margin: 0.875rem 0 0; padding: 0; list-style: none; color: var(--fg-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
+.scan li { display: inline-flex; align-items: center; gap: 0.375rem; }
+.scan .i { width: 1rem; height: 1rem; color: var(--fg-3); }
+.scan-link { display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; font-weight: 600; }
+.scan-link .i { color: currentColor; }
 
 .needs { display: grid; grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr)); gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
 .need { position: relative; display: flex; flex-direction: column; gap: 0.5rem; height: 100%; padding: 1rem 1rem 0.75rem 1.25rem; color: var(--fg); text-decoration: none;
@@ -169,23 +172,25 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 
 /* The list: a day header that stays in view, then the departures. */
 .day { container: queue / inline-size; margin-top: 1.5rem; }
-.day + .day { margin-top: 2.5rem; }
+.day + .day { margin-top: 1.75rem; }
 .day-head { position: sticky; top: var(--day-top); z-index: 4; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0; padding: 0.75rem 0 0.5rem;
   background: var(--bg); border-bottom: 1px solid var(--line-2); font-size: 1.125rem; font-weight: 650; }
 .day-date { font-weight: 400; color: var(--fg-2); }
 .day-count { flex: none; font-size: 0.875rem; font-weight: 500; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
 
-.post { position: relative; display: grid; grid-template-columns: var(--col-time) minmax(0, 1fr) var(--col-note); gap: 0 1.5rem; padding: 1.25rem 1rem 1.25rem 1.25rem;
+.post { position: relative; display: grid; grid-template-columns: var(--col-time) minmax(0, 1fr) var(--col-note); gap: 0 1.5rem; padding: 1rem 1rem 0.75rem 1.25rem;
   border-bottom: 1px solid var(--line); scroll-margin-top: calc(var(--day-top) + 4rem); view-transition-name: var(--vt);
   transition: background-color 150ms ease; }
 .post::before { content: ""; position: absolute; left: 0; top: 1rem; bottom: 1rem; width: 4px; border-radius: 0 3px 3px 0; background: transparent; }
 .post:target { background: var(--raised); }
 .time { margin: 0; display: flex; flex-direction: column; gap: 0.25rem; }
-.time time { font-size: 1.625rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; color: var(--fg); }
+.time time { font-size: 1.375rem; font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; color: var(--fg); }
 .until { font-size: 0.875rem; font-weight: 500; color: var(--fg-2); }
+.last-call { display: inline-flex; align-items: center; gap: 0.25rem; width: fit-content; margin-top: 0.375rem; padding: 0.125rem 0.5rem 0.125rem 0.375rem; border-radius: 999px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); font-size: 0.75rem; font-weight: 700; white-space: nowrap; }
+.last-call .i { width: 0.875rem; height: 0.875rem; }
 .copy { min-width: 0; }
-.excerpt { margin: 0; max-width: 60ch; font-size: 1.1875rem; line-height: 1.55; letter-spacing: -0.005em; color: var(--fg); }
+.excerpt { margin: 0; max-width: 60ch; font-size: 1.0625rem; line-height: 1.55; letter-spacing: -0.005em; color: var(--fg); }
 .url { color: var(--fg-2); }
 .cut { color: var(--fg-3); }
 .mark { color: var(--fg); text-decoration: underline 2px var(--stale-dot); text-underline-offset: 0.22em; text-decoration-skip-ink: none; }
@@ -216,7 +221,7 @@ ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
 .post-held .mark { text-decoration-color: var(--held); }
 
 /* Evidence: a disclosure under the words. A sentence first; the details behind their own disclosure. */
-.post details { margin-top: 0.75rem; }
+.post details { margin-top: 0.25rem; }
 .post summary, .ev-more > summary { display: inline-flex; align-items: center; gap: 0.375rem; min-height: 40px; padding: 0 0.75rem 0 0.625rem; margin-left: -0.625rem; border-radius: var(--r-xs);
   font-size: 0.875rem; font-weight: 600; color: var(--fg-2); cursor: pointer; list-style: none; transition: background-color 150ms ease, color 150ms ease; }
 .post summary::-webkit-details-marker { display: none; }

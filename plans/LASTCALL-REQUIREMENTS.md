@@ -133,13 +133,14 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
 - **FR-C2 (M)** Normalise each URL: resolve known shorteners by following redirects (bit.ly, buff.ly and others), drop tracking parameters (`utm_*`, `fbclid`, `gclid`) for matching but keep the original for display, and keep the variant parameter (`?variant=`) because it changes the answer.
 - **FR-C3 (M)** One post can have several links. A post's verdict is its worst link verdict: Stale beats Can't check beats Fresh.
 - **FR-C4 (F)** Index image and video asset URLs separately, as reachability only: does it load without login, and is it a signed URL that expires before `dueAt` (`X-Amz-Expires`, `Expires=`, `se=`)?
+- **FR-C5 (S)** **Link card check** (ADR-0011, added 2026-11-08): every 6 hours, does each linked page still give a card title and a preview image that loads? Shown on the timeline only, no email: never a verdict, never a hold.
 - **FR-C5 (M)** Identify the checker for each link by host and shape (§7).
 
 ### D. Checkers (outside Buffer, no Buffer API cost)
 - **FR-D1 (M)** Each checker returns **evidence**: `{tier, source, says: available | unavailable | gone | moved | none, detail, raw excerpt, fetchedAt}`. Checkers never decide verdicts. *Amended 2026-10-30 ([ADR-0004](../docs/decisions/0004-deterministic-tiered-verdicts.md)): two optional fields, `reason` (the Stale reason shown to the user, such as "sold out") and `notice` (an informational event status, which never holds).*
 - **FR-D2 (M)** Fetch politely: identify Lastcall in the User-Agent with a contact URL; no more than 1 request per domain per 5 seconds; 10-second timeout; read at most 2 MB of HTML; obey 429 and `Retry-After`; cache each result for at least 5 minutes.
 - **FR-D3 (M)** Never log in, solve challenges, rotate IPs or evade blocking. A blocked fetch is evidence `none` with detail "blocked", which yields Can't check.
-- **FR-D4 (M)** Pre-flight: posts due in the next 20 minutes have their links re-checked every 5 minutes, regardless of the normal cadence.
+- **FR-D4 (M)** Pre-flight, shown as **Last call**: posts due in the next 20 minutes have their links re-checked every 5 minutes, regardless of the normal cadence, so every link is always checked once 10 to 15 minutes before its post is due. The timeline marks those posts "Last call", and the activity log names a check in a post's last 15 minutes "Last call" (2026-11-08).
 
 ### E. Verdicts
 - **FR-E1 (M)** Implement §8 exactly: deterministic rules, no AI and no scoring models.
@@ -160,7 +161,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
   3. Never publish immediately.
 - **FR-F4 (M)** Manual hold, restore, and "ignore this link" from the timeline and from the email.
 - **FR-F5 (M)** Auto-hold rules per reason, set in settings, all off by default.
-- **FR-F6 (F)** **Freeze:** hold every post an organization has scheduled in the 30-day sync window (tag `held: frozen`) in batches of 30, edited or not (ADR-0008). **Unfreeze** restores them in order, skipping posts the user changed by hand.
+- **FR-F6 (F)** **Freeze**, shown as **Hush:** hold every post an organization has scheduled in the next 24 hours, the next 72 hours, or the whole 30-day sync window, as the user chooses (tag `held: frozen`), in batches of 30, edited or not (ADR-0008, ADR-0010). **Unfreeze** (Unhush) restores them in order, skipping posts the user changed by hand.
 - **FR-F7 (M)** **Respect manual changes.** Before restoring, re-read the post. If it's no longer a draft, its tags no longer include the `held:` tag, or it was deleted, then do nothing, log "changed by you in Buffer", and drop it from the hold log.
 - **FR-F9 (S)** **Quick Swap** (ADR-0009, added 2026-11-08). From the evidence drawer, the user may swap a held post's Stale link for another. Lastcall checks the new link first and proceeds only on Fresh; then re-reads the post (FR-F7), replaces every copy of the old URL in the just-read text and nothing else, and restores the post as FR-F3 does, in one logged edit. A link that isn't in the words (a link card) is refused.
 - **FR-F8 (M)** Never delete a user's post, except as the explicitly chosen last-resort hold mechanism (§14), and then only after storing the full post body.

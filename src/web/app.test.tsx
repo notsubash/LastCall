@@ -700,11 +700,11 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain(`value="${channel.id}"`);
       expect(html).toMatch(/value="chan_off"[^>]*disabled/);
       expect(html).toContain('Reconnect it in Buffer');
-      for (const path of ['/products/lastcall-tee', '/events/harbour-gig', '/jobs/barista', '/products/tidewater-cap']) {
+      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/products/lastcall-cap']) {
         expect(html).toContain(`href="https://shop.example.com${path}"`);
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
-      expect(html).toContain('This turns on automatic holds for the demo shop only. Your other rules stay as they are.');
+      expect(html).toContain('Demo shop only. Your other rules stay as they are.');
     });
 
     it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
@@ -887,30 +887,43 @@ describe('timeline, hold and restore', () => {
       return res;
     };
 
-    it('the settings page lists each organization with what a freeze would hold, and carries no script', async () => {
+    it('the settings page lists each organization with what a hush would hold, and carries no script', async () => {
       await home();
       const html = await (await home('/settings')).text();
       expect(html).toContain('id="freeze"');
       expect(words(html)).toContain('Fake Org One');
-      expect(words(html)).toContain('2 posts upcoming · 0 posts frozen');
-      expect(words(html)).toContain('Freeze Fake Org One');
-      expect(words(html)).not.toContain('Unfreeze Fake Org One');
+      expect(words(html)).toContain('2 posts upcoming · 0 hushed');
+      expect(words(html)).toContain('Hush Fake Org One');
+      expect(words(html)).not.toContain('Unhush Fake Org One');
       expect(withoutUi(html)).not.toContain('<script');
     });
 
-    it('Freeze asks first: the button opens a popover whose form posts to /freeze with CSRF', async () => {
+    it('Hush asks first, and for how long: the popover offers 24 hours, 72 hours or everything, each with its count', async () => {
       await home();
       const html = await (await home('/settings')).text();
-      const opener = /<button type="button"[^>]*popovertarget="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Freeze Fake Org One/.exec(html);
+      const opener = /<button type="button"[^>]*popovertarget="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Hush Fake Org One/.exec(html);
       expect(opener).not.toBeNull();
-      const pop = new RegExp(`<div id="${opener![1]}" popover="auto"[\\s\\S]*?</div>\\s*</div>`).exec(html)?.[0] ?? '';
-      expect(words(pop)).toContain('Freeze Fake Org One?');
-      expect(words(pop)).toContain('Its 2 posts in the next 30 days move to your Buffer drafts');
+      const pop = new RegExp(`<div id="${opener![1]}" popover="auto"[\\s\\S]*?</form>\\s*</div>`).exec(html)?.[0] ?? '';
+      expect(words(pop)).toContain('Hush Fake Org One?');
       expect(pop).toContain('popovertargetaction="hide"');
       expect(pop).toMatch(/<form method="post" action="\/freeze"/);
       expect(pop).toContain(`name="csrf" value="${csrf()}"`);
       expect(pop).toContain(`name="org" value="${ORG}"`);
-      expect(words(pop)).toContain('Freeze 2 posts');
+      expect([...pop.matchAll(/name="window" value="(\w+)"/g)].map((m) => m[1])).toEqual(['24', '72', 'all']);
+      expect(words(pop)).toContain('Next 24 hours0 postsNext 72 hours1 postEverything, 30 days2 posts');
+      // The 24-hour window is empty here, so the 72-hour one is chosen, never a disabled radio.
+      expect(pop).toMatch(/value="24" disabled/);
+      expect(pop).toMatch(/value="72" checked/);
+    });
+
+    it('POST /freeze with window=24 hushes only the posts due in the next 24 hours', async () => {
+      await home();
+      const cutoff = new Date(clock.getTime() + 24 * 3_600_000).toISOString();
+
+      await submit('/freeze', { csrf: csrf(), org: ORG, window: '24' });
+      await Promise.all(freezeRuns);
+
+      for (const p of buffer.state.posts) expect(p.status).toBe(p.dueAt <= cutoff ? 'draft' : 'scheduled');
     });
 
     it('GET /freeze moves to the freeze section of settings', async () => {
@@ -919,7 +932,7 @@ describe('timeline, hold and restore', () => {
       expect(res.headers.get('location')).toBe('/settings#freeze');
     });
 
-    it('POST /freeze holds the organization, reports it, and the timeline points to Unfreeze', async () => {
+    it('POST /freeze holds the organization, reports it, and the timeline points to Unhush', async () => {
       await home();
 
       const res = await start('/freeze');
@@ -929,8 +942,8 @@ describe('timeline, hold and restore', () => {
       expect(buffer.state.posts.every((p) => p.status === 'draft')).toBe(true);
       const page = await (await home('/settings')).text();
       expect(page).toContain('2 of 2 posts held.');
-      expect(words(page)).toContain('Unfreeze Fake Org One');
-      expect(await (await home()).text()).toContain('2 posts are frozen in your Buffer drafts.');
+      expect(words(page)).toContain('Unhush Fake Org One');
+      expect(await (await home()).text()).toContain('2 posts are hushed in your Buffer drafts.');
     });
 
     it('polling the settings page during a run costs no Buffer requests', async () => {
@@ -993,10 +1006,10 @@ describe('timeline, hold and restore', () => {
       const html = await blocked();
 
       expect(html).toContain('http-equiv="refresh" content="2;url=/settings"');
-      expect(html).toContain('Freezing: 0 of 2 held.');
+      expect(html).toContain('Hushing: 0 of 2 held.');
       expect(html).toContain('action="/freeze/cancel"');
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>)[\s\S])*Freeze Fake Org One/);
-      expect(words(html)).toContain('Cancel freeze');
+      expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>)[\s\S])*Hush Fake Org One/);
+      expect(words(html)).toContain('Cancel hush');
     });
 
     it('a post added since the last sync is frozen too: POST /freeze syncs first', async () => {
@@ -1066,7 +1079,7 @@ describe('timeline, hold and restore', () => {
       expect(new Set(ids).size).toBe(7);
       for (const id of ids) {
         expect(id).not.toContain(' ');
-        expect(html).toMatch(new RegExp(`<small class="aside" id="${id}">Holds a post when [^<]+\\.</small>`));
+        expect(html).toMatch(new RegExp(`<small class="aside" id="${id}">[^<]+\\.</small>`));
       }
     });
 

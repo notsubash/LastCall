@@ -2,6 +2,7 @@
 import arrowCounterClockwise from '@phosphor-icons/core/assets/duotone/arrow-counter-clockwise-duotone.svg?raw';
 import calendarDots from '@phosphor-icons/core/assets/duotone/calendar-dots-duotone.svg?raw';
 import chartBar from '@phosphor-icons/core/assets/duotone/chart-bar-duotone.svg?raw';
+import cursorClick from '@phosphor-icons/core/assets/fill/cursor-click-fill.svg?raw';
 import checkCircle from '@phosphor-icons/core/assets/duotone/check-circle-duotone.svg?raw';
 import flask from '@phosphor-icons/core/assets/duotone/flask-duotone.svg?raw';
 import gearSix from '@phosphor-icons/core/assets/duotone/gear-six-duotone.svg?raw';
@@ -17,6 +18,7 @@ export const ICONS = {
   'calendar-dots': calendarDots,
   'chart-bar': chartBar,
   'check-circle': checkCircle,
+  'cursor-click': cursorClick,
   flask,
   'gear-six': gearSix,
   'pause-circle': pauseCircle,

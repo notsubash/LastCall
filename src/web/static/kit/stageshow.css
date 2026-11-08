@@ -447,6 +447,266 @@
   max-width: 100%;
 }
 
+/* Button */
+
+@layer stageshow {
+  .ss-button {
+    /* A box with text keeps a layer of its own, so a press or a row moving
+       it never steps its label a whole pixel inside the fill */
+    will-change: transform;
+
+    --ss-button-height: 28px;
+    --ss-button-pad: 12px;
+    /* The side with a glyph: a glyph reads as further in than words do */
+    --ss-button-pad-icon: 9px;
+    --ss-button-icon: 14px;
+
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    --ss-button-gap: 6px;
+    gap: var(--ss-button-gap);
+    box-sizing: border-box;
+    min-height: var(--ss-button-height);
+    padding: 0 var(--ss-button-pad);
+    border-radius: var(--ss-radius-sm);
+    font-size: 13px;
+    font-weight: 500;
+    letter-spacing: -0.005em;
+    line-height: 1.25;
+    white-space: nowrap;
+    color: var(--ss-text-strong);
+    background: var(--ss-surface);
+    /* The ring is drawn inside, so it never adds to the padding */
+    box-shadow: inset 0 0 0 1px var(--ss-ink-4);
+    transition:
+      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms ease,
+      color 160ms ease,
+      padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ss-button[data-size="small"] {
+    --ss-button-height: 24px;
+    --ss-button-pad: 8px;
+    --ss-button-pad-icon: 6px;
+    --ss-button-icon: 12px;
+    --ss-button-gap: 5px;
+    font-size: 12px;
+  }
+
+  .ss-button[data-size="large"] {
+    --ss-button-height: 32px;
+    --ss-button-pad: 14px;
+    --ss-button-pad-icon: 11px;
+    --ss-button-icon: 16px;
+    --ss-button-gap: 7px;
+    border-radius: var(--ss-radius-md);
+    font-size: 14px;
+  }
+
+  .ss-button[data-leading] { padding-left: var(--ss-button-pad-icon); }
+  .ss-button[data-trailing] { padding-right: var(--ss-button-pad-icon); }
+
+  /* Variants: hover is one step of the button's own color, never a gray swap */
+  .ss-button[data-hover] { background: color-mix(in srgb, var(--ss-surface), #000 4%); }
+
+  .ss-button[data-variant="primary"] { background: var(--ss-accent); color: #fff; box-shadow: none; }
+  .ss-button[data-variant="primary"][data-hover] { background: color-mix(in srgb, var(--ss-accent), #000 10%); }
+
+  .ss-button[data-variant="danger"] { background: var(--ss-danger); color: #fff; box-shadow: none; }
+  .ss-button[data-variant="danger"][data-hover] { background: color-mix(in srgb, var(--ss-danger), #000 10%); }
+
+  .ss-button[data-variant="tertiary"] { background: var(--ss-ink-2); box-shadow: none; }
+  .ss-button[data-variant="tertiary"][data-hover] { background: var(--ss-ink-3); }
+
+  .ss-button[data-variant="ghost"] { background: transparent; box-shadow: none; }
+  .ss-button[data-variant="ghost"][data-hover] { background: var(--ss-ink-2); }
+
+  /* The press: a small scale on pointer-down, the label stays put inside it */
+  .ss-button[data-pressed] { transform: scale(0.97); }
+
+  .ss-button__icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--ss-button-icon);
+    height: var(--ss-button-icon);
+  }
+
+  /* The leading slot opens and closes its own width, taking the gap with it,
+     and the icon fades and grows in as it opens */
+  .ss-button__lead {
+    margin-right: calc(-1 * var(--ss-button-gap, 6px));
+    width: 0;
+    opacity: 0;
+    scale: 0.6;
+    transition:
+      width 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 160ms ease,
+      scale 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ss-button__lead[data-open] {
+    margin-right: 0;
+    width: var(--ss-button-icon);
+    opacity: 1;
+    scale: 1;
+  }
+
+  .ss-button__icon > svg {
+    flex: none;
+    width: var(--ss-button-icon);
+    height: var(--ss-button-icon);
+  }
+
+  /* The label's line box trimmed to cap height and baseline, so the words
+     center on their own ink beside an icon instead of sitting low */
+  .ss-button__label {
+    display: block;
+    text-box: trim-both cap alphabetic;
+  }
+}
+
+/* Swap */
+
+@layer stageshow {
+  .ss-swap {
+    position: relative;
+    display: inline-block;
+    vertical-align: top;
+    /* Sideways only: a word can't spill while the box narrows, but a label
+       trimmed to cap height keeps its overshoot above and below */
+    overflow-x: clip;
+    overflow-y: visible;
+  }
+
+  /* While the box resizes, its edge is soft: a word passing it fades out
+     rather than being sliced */
+  .ss-swap[data-swapping] {
+    mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent);
+  }
+
+  .ss-swap__in,
+  .ss-swap__out {
+    display: block;
+    width: max-content;
+    max-width: 100%;
+    /* A label trimmed to its cap height (text-box on the Swap) trims both
+       copies alike: the fading one is its own box and would sit lower */
+    text-box: inherit;
+  }
+
+  .ss-swap__out {
+    position: absolute;
+    top: 0;
+    left: 0;
+    animation: ss-swap-out ease forwards;
+  }
+
+  .ss-swap__in {
+    animation: ss-swap-in cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  }
+
+  @keyframes ss-swap-out { to { opacity: 0; filter: blur(2px); } }
+
+  @keyframes ss-swap-in { 0%, 30% { opacity: 0; filter: blur(2px); } 100% { opacity: 1; filter: none; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ss-swap__in, .ss-swap__out { animation-duration: 1ms !important; }
+  }
+}
+
+/* Roll */
+
+@layer stageshow {
+  .ss-roll {
+    white-space: pre;
+  }
+
+  /* Only the changed part rolls; it clips its own motion and eases to the new width */
+  .ss-roll__mid {
+    display: inline-grid;
+    /* The roll fades out past the line under a feathered mask, never a hard
+       clip; the padding gives the feather room and the margin takes it back,
+       so the line box is unchanged. The width never cuts text, because the
+       box holds the wider of the two lines while they swap */
+    padding-block: 0.45em;
+    margin-block: -0.45em;
+    -webkit-mask-image: linear-gradient(transparent, #000 0.5em, #000 calc(100% - 0.5em), transparent);
+    mask-image: linear-gradient(transparent, #000 0.5em, #000 calc(100% - 0.5em), transparent);
+    vertical-align: bottom;
+    transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .ss-roll__item {
+    grid-area: 1 / 1;
+    justify-self: start;
+    width: max-content;
+  }
+
+  /* Pinned at its right edge: the words change against that edge, so a narrower
+     word doesn't ride the box's left edge as it closes */
+  .ss-roll[data-align='end'] .ss-roll__mid {
+    /* The column is the box itself, not the widest word, so the right edge
+       holds while the box eases and the wider word spills left, unclipped */
+    grid-template-columns: 100%;
+  }
+
+  .ss-roll[data-align='end'] .ss-roll__item {
+    justify-self: unsafe end;
+  }
+
+  .ss-roll__char {
+    display: inline-block;
+    white-space: pre;
+    animation: ss-roll-in 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  .ss-roll__item[data-out] {
+    /* Old and new travel together on one curve, like a drum: the line is
+       never empty, and no blur, which reads as flicker on small text */
+    animation: ss-roll-out 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
+  }
+
+  /* A full line of travel each way, so the old and new text never overlap */
+  @keyframes ss-roll-in {
+    from { opacity: 0; transform: translateY(100%); }
+  }
+
+  @keyframes ss-roll-out {
+    to { opacity: 0; transform: translateY(-100%); }
+  }
+
+  /* Labels on controls crossfade in place instead of rolling a full line */
+  .ss-roll[data-variant='fade'] .ss-roll__char {
+    animation-name: ss-fade-in;
+    animation-duration: 0.35s;
+    animation-delay: 0.12s;
+  }
+
+  .ss-roll[data-variant='fade'] .ss-roll__item[data-out] {
+    animation-name: ss-fade-out;
+    animation-duration: 0.16s;
+  }
+
+  /* The width eases in step with the crossfade, and nothing paints outside it */
+  .ss-roll[data-variant='fade'] .ss-roll__mid {
+    padding-block: 0;
+    margin-block: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+    clip-path: inset(0);
+    transition-duration: 0.4s;
+  }
+
+  @keyframes ss-fade-out {
+    to { opacity: 0; filter: blur(2px); transform: translateY(-3px); }
+  }
+}
+
 /* Window chrome (window.tsx): browser, app and sidebar app, plus the Bar and
    Text placeholders. */
 
@@ -1060,175 +1320,64 @@
   }
 }
 
-/* Button */
+/* Keystrokes (act.key): the keycap rows. */
 
 @layer stageshow {
-  .ss-button {
-    /* A box with text keeps a layer of its own, so a press or a row moving
-       it never steps its label a whole pixel inside the fill */
-    will-change: transform;
-
-    --ss-button-height: 28px;
-    --ss-button-pad: 12px;
-    /* The side with a glyph: a glyph reads as further in than words do */
-    --ss-button-pad-icon: 9px;
-    --ss-button-icon: 14px;
-
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    --ss-button-gap: 6px;
-    gap: var(--ss-button-gap);
-    box-sizing: border-box;
-    min-height: var(--ss-button-height);
-    padding: 0 var(--ss-button-pad);
-    border-radius: var(--ss-radius-sm);
-    font-size: 13px;
-    font-weight: 500;
-    letter-spacing: -0.005em;
-    line-height: 1.25;
-    white-space: nowrap;
-    color: var(--ss-text-strong);
-    background: var(--ss-surface);
-    /* The ring is drawn inside, so it never adds to the padding */
-    box-shadow: inset 0 0 0 1px var(--ss-ink-4);
-    transition:
-      transform 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
-      background-color 160ms ease,
-      color 160ms ease,
-      padding 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .ss-button[data-size="small"] {
-    --ss-button-height: 24px;
-    --ss-button-pad: 8px;
-    --ss-button-pad-icon: 6px;
-    --ss-button-icon: 12px;
-    --ss-button-gap: 5px;
-    font-size: 12px;
-  }
-
-  .ss-button[data-size="large"] {
-    --ss-button-height: 32px;
-    --ss-button-pad: 14px;
-    --ss-button-pad-icon: 11px;
-    --ss-button-icon: 16px;
-    --ss-button-gap: 7px;
-    border-radius: var(--ss-radius-md);
-    font-size: 14px;
-  }
-
-  .ss-button[data-leading] { padding-left: var(--ss-button-pad-icon); }
-  .ss-button[data-trailing] { padding-right: var(--ss-button-pad-icon); }
-
-  /* Variants: hover is one step of the button's own color, never a gray swap */
-  .ss-button[data-hover] { background: color-mix(in srgb, var(--ss-surface), #000 4%); }
-
-  .ss-button[data-variant="primary"] { background: var(--ss-accent); color: #fff; box-shadow: none; }
-  .ss-button[data-variant="primary"][data-hover] { background: color-mix(in srgb, var(--ss-accent), #000 10%); }
-
-  .ss-button[data-variant="danger"] { background: var(--ss-danger); color: #fff; box-shadow: none; }
-  .ss-button[data-variant="danger"][data-hover] { background: color-mix(in srgb, var(--ss-danger), #000 10%); }
-
-  .ss-button[data-variant="tertiary"] { background: var(--ss-ink-2); box-shadow: none; }
-  .ss-button[data-variant="tertiary"][data-hover] { background: var(--ss-ink-3); }
-
-  .ss-button[data-variant="ghost"] { background: transparent; box-shadow: none; }
-  .ss-button[data-variant="ghost"][data-hover] { background: var(--ss-ink-2); }
-
-  /* The press: a small scale on pointer-down, the label stays put inside it */
-  .ss-button[data-pressed] { transform: scale(0.97); }
-
-  .ss-button__icon {
-    display: grid;
-    flex: none;
-    place-items: center;
-    width: var(--ss-button-icon);
-    height: var(--ss-button-icon);
-  }
-
-  /* The leading slot opens and closes its own width, taking the gap with it,
-     and the icon fades and grows in as it opens */
-  .ss-button__lead {
-    margin-right: calc(-1 * var(--ss-button-gap, 6px));
-    width: 0;
-    opacity: 0;
-    scale: 0.6;
-    transition:
-      width 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      margin 220ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 160ms ease,
-      scale 220ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .ss-button__lead[data-open] {
-    margin-right: 0;
-    width: var(--ss-button-icon);
-    opacity: 1;
-    scale: 1;
-  }
-
-  .ss-button__icon > svg {
-    flex: none;
-    width: var(--ss-button-icon);
-    height: var(--ss-button-icon);
-  }
-
-  /* The label's line box trimmed to cap height and baseline, so the words
-     center on their own ink beside an icon instead of sitting low */
-  .ss-button__label {
-    display: block;
-    text-box: trim-both cap alphabetic;
-  }
-}
-
-/* Swap */
-
-@layer stageshow {
-  .ss-swap {
-    position: relative;
-    display: inline-block;
-    vertical-align: top;
-    /* Sideways only: a word can't spill while the box narrows, but a label
-       trimmed to cap height keeps its overshoot above and below */
-    overflow-x: clip;
-    overflow-y: visible;
-  }
-
-  /* While the box resizes, its edge is soft: a word passing it fades out
-     rather than being sliced */
-  .ss-swap[data-swapping] {
-    mask-image: linear-gradient(to right, #000 calc(100% - 8px), transparent);
-  }
-
-  .ss-swap__in,
-  .ss-swap__out {
-    display: block;
-    width: max-content;
-    max-width: 100%;
-    /* A label trimmed to its cap height (text-box on the Swap) trims both
-       copies alike: the fading one is its own box and would sit lower */
-    text-box: inherit;
-  }
-
-  .ss-swap__out {
+  .ss-keys {
     position: absolute;
-    top: 0;
-    left: 0;
-    animation: ss-swap-out ease forwards;
+    bottom: 16px;
+    left: 50%;
+    z-index: 99;
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transform: translate(-50%, 6px) scale(0.96);
+    transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+    pointer-events: none;
   }
 
-  .ss-swap__in {
-    animation: ss-swap-in cubic-bezier(0.25, 0.8, 0.25, 1) both;
+  .ss-keys[data-show="true"] {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
   }
 
-  @keyframes ss-swap-out { to { opacity: 0; filter: blur(2px); } }
+  .ss-keys[data-at="top"] {
+    top: 16px;
+    bottom: auto;
+  }
 
-  @keyframes ss-swap-in { 0%, 30% { opacity: 0; filter: blur(2px); } 100% { opacity: 1; filter: none; } }
+  .ss-keys[data-at="bottom-left"],
+  .ss-keys[data-at="bottom-right"] {
+    left: auto;
+    transform: translateY(6px) scale(0.96);
+  }
 
-  @media (prefers-reduced-motion: reduce) {
-    .ss-swap__in, .ss-swap__out { animation-duration: 1ms !important; }
+  .ss-keys[data-at="bottom-left"] { left: 16px; }
+
+  .ss-keys[data-at="bottom-right"] { right: 16px; }
+
+  .ss-keys[data-at="bottom-left"][data-show="true"],
+  .ss-keys[data-at="bottom-right"][data-show="true"] {
+    transform: none;
+  }
+
+  .ss-key {
+    display: grid;
+    place-items: center;
+    min-width: 28px;
+    height: 28px;
+    padding: 0 8px;
+    border-radius: 7px;
+    background: rgba(24, 24, 27, 0.88);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.18);
+    color: #fff;
+    font: 500 13px/1 var(--ss-font);
+    transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
+  }
+
+  .ss-key[data-down="true"] {
+    transform: translateY(1px) scale(0.94);
+    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.18);
   }
 }
 
@@ -1486,154 +1635,5 @@
 
   .ss-stage[data-hit] :is(.ss-cursor, .ss-cursor *) {
     pointer-events: none !important;
-  }
-}
-
-/* Keystrokes (act.key): the keycap rows. */
-
-@layer stageshow {
-  .ss-keys {
-    position: absolute;
-    bottom: 16px;
-    left: 50%;
-    z-index: 99;
-    display: flex;
-    gap: 4px;
-    opacity: 0;
-    transform: translate(-50%, 6px) scale(0.96);
-    transition: opacity 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
-    pointer-events: none;
-  }
-
-  .ss-keys[data-show="true"] {
-    opacity: 1;
-    transform: translate(-50%, 0) scale(1);
-  }
-
-  .ss-keys[data-at="top"] {
-    top: 16px;
-    bottom: auto;
-  }
-
-  .ss-keys[data-at="bottom-left"],
-  .ss-keys[data-at="bottom-right"] {
-    left: auto;
-    transform: translateY(6px) scale(0.96);
-  }
-
-  .ss-keys[data-at="bottom-left"] { left: 16px; }
-
-  .ss-keys[data-at="bottom-right"] { right: 16px; }
-
-  .ss-keys[data-at="bottom-left"][data-show="true"],
-  .ss-keys[data-at="bottom-right"][data-show="true"] {
-    transform: none;
-  }
-
-  .ss-key {
-    display: grid;
-    place-items: center;
-    min-width: 28px;
-    height: 28px;
-    padding: 0 8px;
-    border-radius: 7px;
-    background: rgba(24, 24, 27, 0.88);
-    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.18);
-    color: #fff;
-    font: 500 13px/1 var(--ss-font);
-    transition: transform 0.08s ease-out, box-shadow 0.08s ease-out;
-  }
-
-  .ss-key[data-down="true"] {
-    transform: translateY(1px) scale(0.94);
-    box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.18);
-  }
-}
-
-/* Roll */
-
-@layer stageshow {
-  .ss-roll {
-    white-space: pre;
-  }
-
-  /* Only the changed part rolls; it clips its own motion and eases to the new width */
-  .ss-roll__mid {
-    display: inline-grid;
-    /* The roll fades out past the line under a feathered mask, never a hard
-       clip; the padding gives the feather room and the margin takes it back,
-       so the line box is unchanged. The width never cuts text, because the
-       box holds the wider of the two lines while they swap */
-    padding-block: 0.45em;
-    margin-block: -0.45em;
-    -webkit-mask-image: linear-gradient(transparent, #000 0.5em, #000 calc(100% - 0.5em), transparent);
-    mask-image: linear-gradient(transparent, #000 0.5em, #000 calc(100% - 0.5em), transparent);
-    vertical-align: bottom;
-    transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .ss-roll__item {
-    grid-area: 1 / 1;
-    justify-self: start;
-    width: max-content;
-  }
-
-  /* Pinned at its right edge: the words change against that edge, so a narrower
-     word doesn't ride the box's left edge as it closes */
-  .ss-roll[data-align='end'] .ss-roll__mid {
-    /* The column is the box itself, not the widest word, so the right edge
-       holds while the box eases and the wider word spills left, unclipped */
-    grid-template-columns: 100%;
-  }
-
-  .ss-roll[data-align='end'] .ss-roll__item {
-    justify-self: unsafe end;
-  }
-
-  .ss-roll__char {
-    display: inline-block;
-    white-space: pre;
-    animation: ss-roll-in 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
-  }
-
-  .ss-roll__item[data-out] {
-    /* Old and new travel together on one curve, like a drum: the line is
-       never empty, and no blur, which reads as flicker on small text */
-    animation: ss-roll-out 0.42s cubic-bezier(0.32, 0.72, 0, 1) both;
-  }
-
-  /* A full line of travel each way, so the old and new text never overlap */
-  @keyframes ss-roll-in {
-    from { opacity: 0; transform: translateY(100%); }
-  }
-
-  @keyframes ss-roll-out {
-    to { opacity: 0; transform: translateY(-100%); }
-  }
-
-  /* Labels on controls crossfade in place instead of rolling a full line */
-  .ss-roll[data-variant='fade'] .ss-roll__char {
-    animation-name: ss-fade-in;
-    animation-duration: 0.35s;
-    animation-delay: 0.12s;
-  }
-
-  .ss-roll[data-variant='fade'] .ss-roll__item[data-out] {
-    animation-name: ss-fade-out;
-    animation-duration: 0.16s;
-  }
-
-  /* The width eases in step with the crossfade, and nothing paints outside it */
-  .ss-roll[data-variant='fade'] .ss-roll__mid {
-    padding-block: 0;
-    margin-block: 0;
-    -webkit-mask-image: none;
-    mask-image: none;
-    clip-path: inset(0);
-    transition-duration: 0.4s;
-  }
-
-  @keyframes ss-fade-out {
-    to { opacity: 0; filter: blur(2px); transform: translateY(-3px); }
   }
 }

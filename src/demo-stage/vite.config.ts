@@ -31,7 +31,8 @@ export default defineConfig(({ mode }) => ({
   build: {
     target: 'es2022',
     outDir: fileURLToPath(new URL('../web/static', import.meta.url)),
-    emptyOutDir: true,
+    // static/ also holds files the build doesn't make (brand/): never empty it. The build overwrites its own outputs.
+    emptyOutDir: false,
     cssCodeSplit: false,
     minify: mode !== 'development',
     rollupOptions: {
