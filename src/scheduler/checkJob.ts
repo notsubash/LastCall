@@ -46,13 +46,18 @@ export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | und
   return Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS));
 }
 
-/** Checks one link, or returns undefined without fetching when every user on it has hit today's check cap. */
-export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict | undefined> {
+/**
+ * Checks one link, or returns undefined without fetching when every user on it has hit today's check cap. `forUser`
+ * is a user's own "Check links now": the check is logged, and counted against the cap, for that user only, so one
+ * user's presses never use up another's checks. A verdict change still reaches everyone on the link.
+ */
+export async function checkLink(deps: CheckDeps, link: DueLink, forUser?: number): Promise<Verdict | undefined> {
   const { db } = deps;
   const posts = queuedPostsWithLink(db, link.matchKey);
-  const users = [...new Set(posts.map((p) => p.userId))].filter((userId) => !atCap(db, userId, deps.now()));
+  const holders = [...new Set(posts.map((p) => p.userId))];
+  const users = (forUser === undefined ? holders : [forUser]).filter((userId) => !atCap(db, userId, deps.now()));
   if (users.length === 0 && posts.length > 0) {
-    db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(nextUtcMidnight(deps.now()), link.matchKey);
+    if (forUser === undefined) db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(nextUtcMidnight(deps.now()), link.matchKey);
     return undefined;
   }
 
@@ -81,12 +86,10 @@ export async function checkLink(deps: CheckDeps, link: DueLink): Promise<Verdict
 
   const host = hostOf(link.displayUrl);
   const refs = { matchKey: link.matchKey };
-  for (const userId of users) {
-    logActivity(db, userId, 'check', `Checked ${host}: ${LABEL[verdict.verdict]} (${verdict.reason})`, refs, now);
-    if (changed && previous) {
-      const message = `${host} changed from ${LABEL[previous.verdict]} to ${LABEL[verdict.verdict]} (${verdict.reason})`;
-      logActivity(db, userId, 'verdict_changed', message, refs, now);
-    }
+  for (const userId of users) logActivity(db, userId, 'check', `Checked ${host}: ${LABEL[verdict.verdict]} (${verdict.reason})`, refs, now);
+  if (changed && previous) {
+    const message = `${host} changed from ${LABEL[previous.verdict]} to ${LABEL[verdict.verdict]} (${verdict.reason})`;
+    for (const userId of forUser === undefined ? users : holders) logActivity(db, userId, 'verdict_changed', message, refs, now);
   }
   return verdict;
 }
@@ -112,17 +115,18 @@ export async function checkDueLinks(deps: CheckDeps): Promise<number> {
 }
 
 /**
- * Checks these links now, whatever their next check time (a demo toggle, FR-I4). Returns the IDs of the queued posts
- * that carry them. A failed link is logged by error name and skipped.
+ * Checks these links now, whatever their next check time: a demo toggle (FR-I4), or a user's Check links now with
+ * `forUser` (see checkLink). Returns the IDs of the queued posts that carry them. A failed link is logged by error name
+ * and skipped.
  */
-export async function checkLinksNow(deps: CheckDeps, matchKeys: string[]): Promise<string[]> {
+export async function checkLinksNow(deps: CheckDeps, matchKeys: string[], forUser?: number): Promise<string[]> {
   const find = deps.db.prepare("SELECT match_key, display_url, checker_id FROM links WHERE match_key = ? AND checker_id <> 'unrouted'");
   const postIds = new Set<string>();
   for (const key of matchKeys) {
     const row = find.get(key) as { match_key: string; display_url: string; checker_id: DueLink['checkerId'] } | undefined;
     if (!row) continue;
     try {
-      await checkLink(deps, { matchKey: row.match_key, displayUrl: row.display_url, checkerId: row.checker_id });
+      await checkLink(deps, { matchKey: row.match_key, displayUrl: row.display_url, checkerId: row.checker_id }, forUser);
     } catch (err) {
       console.error(`Link check failed: ${errorName(err)}`);
     }

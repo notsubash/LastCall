@@ -31,20 +31,21 @@ const DAY_MS = 24 * 3_600_000;
 const attempted = new WeakMap<Database, Map<string, number>>();
 
 /**
- * One pass: stale posts first, then restores. `onlyPosts` limits it to those post IDs (the end-to-end script).
+ * One pass: stale posts first, then restores. `onlyPosts` limits it to those post IDs (the end-to-end script, a demo
+ * toggle); `onlyUser` to one user's posts (their Check links now: two users can hold the same Buffer post ID).
  * Never throws; a failing user is logged by error name and skipped.
  */
-export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<string>): Promise<void> {
+export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<string>, onlyUser?: number): Promise<void> {
   const { db } = deps;
   let tried = attempted.get(db);
   if (!tried) attempted.set(db, (tried = new Map()));
   const now = () => deps.now().getTime();
   const due = (key: string) => (tried.get(key) ?? 0) <= now();
-  const mine = (postId: string) => !onlyPosts || onlyPosts.has(postId);
+  const mine = (c: { userId: number; postId: string }) => (!onlyPosts || onlyPosts.has(c.postId)) && (onlyUser === undefined || c.userId === onlyUser);
   const gateOpen = deps.autoHoldAllowed();
   const allowed = sampleQuota(db, deps.now());
 
-  const stale = staleCandidates(db).filter((c) => mine(c.postId) && due(holdKey(c)) && allowed(c.userId, c.postId));
+  const stale = staleCandidates(db).filter((c) => mine(c) && due(holdKey(c)) && allowed(c.userId, c.postId));
   for (const userId of [...new Set(stale.map((c) => c.userId))]) {
     try {
       await actOnStale(deps, userId, stale.filter((c) => c.userId === userId), gateOpen, tried);
@@ -54,7 +55,7 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
   }
 
   const eligible = restoreCandidates(db).filter(
-    (c) => mine(c.postId) && due(`restore:${c.holdId}`) && allowed(c.userId, c.postId) && restoreEligible(c.histories, c),
+    (c) => mine(c) && due(`restore:${c.holdId}`) && allowed(c.userId, c.postId) && restoreEligible(c.histories, c),
   );
   for (const userId of [...new Set(eligible.map((c) => c.userId))]) {
     const mineNow = eligible.filter((c) => c.userId === userId);

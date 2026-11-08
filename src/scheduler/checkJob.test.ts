@@ -143,6 +143,29 @@ describe('link checks', () => {
       expect(kinds(bob)).toEqual(['check']);
     });
 
+    it("a user's own check (Check links now) logs and counts only for that user, but a verdict change reaches everyone", async () => {
+      addPost(bob, 'p2', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      await checkLink(deps, link(TEE));
+      pages.set(TEE_FEED, fixture('sold-out'));
+
+      await checkLink(deps, link(TEE), alice);
+
+      expect(kinds(alice)).toEqual(['check', 'check', 'verdict_changed']);
+      expect(kinds(bob)).toEqual(['check', 'verdict_changed']);
+    });
+
+    it("a user's own check at that user's cap fetches nothing and leaves the link's schedule alone", async () => {
+      addPost(bob, 'p2', [TEE]);
+      const insert = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'x')");
+      for (let i = 0; i < 2000; i++) insert.run(alice, clock.toISOString());
+      const before = nextCheckAt(TEE);
+
+      expect(await checkLink(deps, link(TEE), alice)).toBeUndefined();
+      expect(fetched).toEqual([]);
+      expect(nextCheckAt(TEE)).toBe(before);
+    });
+
     it("passes the link's ?variant= through to the parser", async () => {
       const soldOutVariant = `${TEE}?variant=${SOLD_OUT_VARIANT}`;
       const inStockVariant = `${TEE}?variant=${IN_STOCK_VARIANT}`;

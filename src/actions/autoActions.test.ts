@@ -169,6 +169,21 @@ describe('automatic actions', () => {
     expect(operations()).toHaveLength(3);
   });
 
+  it("a user's Check links now acts only on that user's posts, even when another user has the same post ID", async () => {
+    setRule(db, userId, 'sold out', 'hold');
+    await syncPosts(post('post_mine', '/products/lastcall-tee'));
+    setStock('sold_out');
+    db.prepare('UPDATE links SET next_check_at = ?').run(clock.toISOString());
+    await checkDueLinks({ db, fetchPage, now });
+
+    await runAutoActions(deps, new Set(['post_mine']), userId + 1);
+    expect(ledger()).toBe(0);
+    expect(mockPost('post_mine').status).toBe('scheduled');
+
+    await runAutoActions(deps, new Set(['post_mine']), userId);
+    expect(mockPost('post_mine').status).toBe('draft');
+  });
+
   it('P3-13 a hold rule with the gate closed → notify, 0 writes', async () => {
     setRule(db, userId, 'sold out', 'hold');
     gate = false;
