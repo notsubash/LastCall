@@ -36,12 +36,13 @@ const warnedAtCap = new WeakMap<Database, Set<string>>();
 
 /**
  * When to check a link again: every 5 minutes while a post carrying it is due within 20 minutes (pre-flight,
- * FR-D4), in 10 minutes to confirm a tier-3 sighting, otherwise every 15 minutes, waking early when a post enters
- * the pre-flight window.
+ * FR-D4), in 10 minutes to confirm a tier-3 sighting, in 5 minutes when it has just turned Fresh again (a held post
+ * restores on a second Fresh check 5+ minutes after the first, §8.4), otherwise every 15 minutes, waking early when
+ * a post enters the pre-flight window.
  */
-export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date): number {
+export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date, freshAgain = false): number {
   const dueIn = soonestDueAt ? soonestDueAt.getTime() - now.getTime() : Infinity;
-  if (dueIn <= PREFLIGHT_WINDOW_MS) return PREFLIGHT_MS;
+  if (dueIn <= PREFLIGHT_WINDOW_MS || freshAgain) return PREFLIGHT_MS;
   if (verdict === 'checking') return CONFIRM_MS;
   return Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS));
 }
@@ -70,7 +71,7 @@ export async function checkLink(deps: CheckDeps, link: DueLink, forUser?: number
     .filter((dueAt): dueAt is Date => dueAt !== null && dueAt > now)
     .sort((a, b) => a.getTime() - b.getTime())[0];
   db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(
-    new Date(now.getTime() + nextCheckDelayMs(verdict.verdict, soonest, now)).toISOString(),
+    new Date(now.getTime() + nextCheckDelayMs(verdict.verdict, soonest, now, changed && verdict.verdict === 'fresh' && previous !== undefined)).toISOString(),
     link.matchKey,
   );
 

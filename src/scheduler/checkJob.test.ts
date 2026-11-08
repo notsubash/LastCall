@@ -134,6 +134,21 @@ describe('link checks', () => {
       expect(ledger()).toBe(0);
     });
 
+    it('a link back to Fresh after Stale is checked again in 5 minutes, then every 15 (a held post needs two Fresh checks)', async () => {
+      pages.set(TEE_FEED, fixture('sold-out'));
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
+
+      pages.set(TEE_FEED, fixture('in-stock'));
+      clock = new Date(clock.getTime() + MINUTE);
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 5 * MINUTE).toISOString());
+
+      clock = new Date(clock.getTime() + 5 * MINUTE);
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
+    });
+
     it('logs to every user whose queued post carries the link', async () => {
       addPost(bob, 'p9', [TEE]);
       pages.set(TEE_FEED, fixture('sold-out'));
@@ -397,6 +412,10 @@ describe('link checks', () => {
       ['checking: the confirmation check', 'checking', undefined, 10],
     ])('%s', (_name, verdict, soonest, minutes) => {
       expect(nextCheckDelayMs(verdict, soonest, NOW)).toBe(minutes * MINUTE);
+    });
+
+    it('confirms a link that has just turned Fresh again in 5 minutes, so a held post restores without a 15-minute wait', () => {
+      expect(nextCheckDelayMs('fresh', undefined, NOW, true)).toBe(5 * MINUTE);
     });
   });
 

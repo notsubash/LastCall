@@ -632,6 +632,15 @@ describe('a held post with nothing left to check', () => {
     expect(page({ hold, links: [link(true), link(false)] })).not.toContain('tell when to restore');
   });
 
+  it('says when a held post is waiting on one more check, or on the day’s sample limit, and why', () => {
+    expect(page({ hold, links: [link(false)], timezone: 'UTC', restoreWait: { kind: 'confirming', at: '2026-11-01T10:05:00.000Z' } })).toContain(
+      'Fresh again. One more check at 10:05, then Lastcall puts it back.',
+    );
+    expect(page({ hold, links: [link(false)], timezone: 'UTC', restoreWait: { kind: 'paused', at: '2026-11-02T09:00:00.000Z' } })).toContain(
+      'Automatic restores on sample posts are paused until 09:00 (3 a day). Restore it by hand any time.',
+    );
+  });
+
   it('offers Quick Swap under a held post’s Stale link only, posting the old link and asking for the new one (ADR-0009)', () => {
     const stale = { ...link(false), verdict: { verdict: 'stale' as const, reason: 'sold out', tierUsed: 1 as const, conflicts: [], decidedAt: new Date('2026-11-01T00:00:00Z') } };
     const html = page({ hold, links: [stale] });

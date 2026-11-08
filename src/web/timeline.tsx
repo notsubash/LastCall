@@ -144,7 +144,14 @@ export function ago(now: Date, at: Date): string {
 /** What happens to this post if nobody touches it. Fresh posts say nothing: only trouble earns a line. */
 export function stakes(row: TimelineRow, badge: Badge, now: Date): string | undefined {
   if (badge === 'Stale') return `It publishes ${dueIn(now, row.dueAt)} unless you hold it.`;
-  if (badge === 'Held') return row.hold?.reason === 'frozen' ? "It won't publish until you unfreeze." : "It won't publish. Lastcall puts it back when the link is fresh.";
+  if (badge === 'Held') {
+    if (row.hold?.reason === 'frozen') return "It won't publish until you unfreeze.";
+    const wait = row.restoreWait;
+    const at = wait && formatter(row.timezone, HH_MM).format(new Date(wait.at));
+    if (wait?.kind === 'paused') return `Automatic restores on sample posts are paused until ${at} (3 a day). Restore it by hand any time.`;
+    if (wait?.kind === 'confirming') return `Fresh again. One more check at ${at}, then Lastcall puts it back.`;
+    return "It won't publish. Lastcall puts it back when the link is fresh.";
+  }
   return badge === "Can't check" ? "Lastcall won't act on this post." : undefined;
 }
 

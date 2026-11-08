@@ -98,15 +98,18 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .reads-list li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem 1.25rem; padding: 1rem 1.25rem; }
 .reads-list li + li { border-top: 1px solid var(--line); }
 .reads-marks { display: flex; align-items: center; gap: 0.375rem; }
-.reads-marks .brand-mark, .reads-marks .i { width: 1.5rem; height: 1.5rem; }
-.reads-marks .i { color: var(--fg-2); --tint: var(--fg-2); }
+/* Each source on its own small tile, in its own colour: brand logos keep theirs, the others get one each. */
+.reads-tile { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--r-sm); background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.reads-tile .brand-mark, .reads-tile .i { width: 1.25rem; height: 1.25rem; }
+.reads-cant .reads-tile { color: var(--fg-3); --tint: var(--fg-3); }
 .reads-name { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .reads-name strong { font-weight: 600; }
 .reads-name span { font-size: 0.9375rem; color: var(--fg-2); }
 .reads-stale { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.375rem; }
-.flap-chip { position: relative; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 0.625rem; border-radius: 5px; font-size: 0.8125rem; font-weight: 650; color: var(--stale); white-space: nowrap;
-  background: linear-gradient(var(--stale-bg) 0 calc(50% - 0.5px), color-mix(in srgb, var(--stale) 30%, transparent) calc(50% - 0.5px) calc(50% + 0.5px), var(--stale-bg) calc(50% + 0.5px)); }
-.flap-chip.is-quiet { color: var(--fg-2); background: linear-gradient(var(--subtle) 0 calc(50% - 0.5px), var(--line-2) calc(50% - 0.5px) calc(50% + 0.5px), var(--subtle) calc(50% + 0.5px)); }
+/* What turns a post Stale, as split-flap tiles: white letters on black in both themes, a departures board's own look. */
+.flap-chip { position: relative; display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 0.625rem; border-radius: 5px; font-size: 0.8125rem; font-weight: 650; letter-spacing: 0.01em; color: #fafafa; white-space: nowrap;
+  background: linear-gradient(#1f1f1f 0 calc(50% - 0.5px), #000 calc(50% - 0.5px) calc(50% + 0.5px), #171717 calc(50% + 0.5px)); box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1); }
+.flap-chip.is-quiet { color: var(--fg-2); background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
 .reads-cant .reads-name strong { color: var(--fg-2); }
 @media (max-width: 44rem) {
   .reads-list li { grid-template-columns: auto minmax(0, 1fr); padding: 1rem; }

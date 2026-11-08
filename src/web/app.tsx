@@ -8,7 +8,8 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
-import { runAutoActions } from '../actions/autoActions';
+import { runAutoActions, samplesPausedUntil } from '../actions/autoActions';
+import { matchKey } from '../core/url/links';
 import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
 import { hold, NOT_HELD, restore, swapLink, type HoldDeps, type SwapRefusal } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
@@ -23,7 +24,7 @@ import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rul
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
+import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -220,7 +221,7 @@ export function createApp(deps: AppDeps): Hono {
       }
     }
 
-    const rows = listTimeline(db, user.id);
+    const rows = withRestoreWait(db, user.id, listTimeline(db, user.id), now());
     const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
     for (const row of rows) counts[badgeFor(row)] += 1;
     const sync = syncTimes(db, user.id, now());
@@ -694,6 +695,30 @@ const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'],
 };
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
+/**
+ * Says why each held post is still waiting, when the wait is Lastcall's: its counted links are Fresh again and the
+ * last of their next checks confirms them, or the user's sample posts have used today's automatic actions.
+ */
+function withRestoreWait(db: Database, userId: number, rows: TimelineRow[], now: Date): TimelineRow[] {
+  const paused = samplesPausedUntil(db, userId, now);
+  const nextCheck = db.prepare('SELECT next_check_at FROM links WHERE match_key = ?');
+  for (const row of rows) {
+    if (row.hold?.state !== 'held' || row.hold.reason === 'frozen') continue;
+    const counted = (row.links ?? []).filter((l) => !l.ignored);
+    const allFresh = counted.length > 0 && counted.every((l) => l.verdict?.verdict === 'fresh');
+    if (row.sample && paused) row.restoreWait = { kind: 'paused', at: paused.toISOString() };
+    else if (allFresh) {
+      const at = counted
+        .map((l) => (nextCheck.get(matchKey(l.displayUrl)) as { next_check_at: string } | undefined)?.next_check_at)
+        .filter((t): t is string => t !== undefined)
+        .sort()
+        .at(-1);
+      if (at && Date.parse(at) > now.getTime()) row.restoreWait = { kind: 'confirming', at };
+    }
+  }
+  return rows;
+}
+
 /** Quick Swap runs at most this often per user (in memory, like Check links now). */
 const SWAP_EVERY_MS = 30_000;
 const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {

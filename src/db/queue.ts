@@ -277,6 +277,11 @@ export type TimelineRow = {
   sample?: true;
   /** What's wrong with the post's images or videos (FR-C4). Notify-only. */
   mediaProblems?: string[];
+  /**
+   * Why a held post hasn't gone back yet, when it's waiting on Lastcall: its links are Fresh again and one more check
+   * (`at`) confirms them, or automatic actions on sample posts are paused until `at` (set by the Timeline route).
+   */
+  restoreWait?: { kind: 'confirming' | 'paused'; at: string };
   /** The post's latest hold, in any state. */
   hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string; updatedAt?: string };
 };

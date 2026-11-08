@@ -17,7 +17,7 @@ import { syncUser } from '../sync/sync';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { reconcile } from './holdEngine';
-import { runAutoActions, type AutoDeps } from './autoActions';
+import { runAutoActions, samplesPausedUntil, type AutoDeps } from './autoActions';
 import { REASONS } from '../web/settings';
 
 // P3-15 and the automatic half of §8.3/§8.4: real checks against a local demo shop, a mock Buffer, a fake clock.
@@ -429,6 +429,32 @@ describe('automatic actions', () => {
       expect(db.prepare("SELECT count(*) AS n FROM holds WHERE state = 'restored'").get()).toEqual({ n: 3 });
       expect(actionRequests).toBeLessThanOrEqual(12);
       expect(notifications().length).toBeLessThanOrEqual(6);
+    });
+
+    it('stale emails about samples (notify-only testing) never use up the automatic restores', async () => {
+      await syncPosts(post('post_1', '/products/lastcall-tee'));
+      db.prepare("INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, 'post_1', ?)").run(userId, clock.toISOString());
+      saveHeldTag(db, userId, ORG, 'held: sold out', 'tag_existing');
+      holdEveryReason();
+      await toggle('sold_out');
+      const stale = db.prepare("INSERT INTO notifications (user_id, event, dedupe_key, post_id, refs, created_at) VALUES (?, 'stale', ?, 'post_1', '{}', ?)");
+      for (let i = 0; i < 6; i++) stale.run(userId, `test-stale-${i}`, clock.toISOString());
+      expect(samplesPausedUntil(db, userId, clock)).toBeUndefined();
+
+      await toggle('in_stock');
+      advance(6 * MINUTE);
+      await round();
+      advance(6 * MINUTE);
+      await round();
+
+      expect(db.prepare("SELECT state FROM holds WHERE post_id = 'post_1'").get()).toEqual({ state: 'restored' });
+    });
+
+    it('says until when samples are paused once 6 automatic actions went out in a day', () => {
+      db.prepare("INSERT INTO sample_posts (user_id, post_id, created_at) VALUES (?, 'post_1', ?)").run(userId, clock.toISOString());
+      const sent = db.prepare("INSERT INTO notifications (user_id, event, dedupe_key, post_id, refs, created_at) VALUES (?, ?, ?, 'post_1', '{}', ?)");
+      for (let i = 0; i < 6; i++) sent.run(userId, i % 2 ? 'restored' : 'held', `test-${i}`, new Date(clock.getTime() - (60 - i) * MINUTE).toISOString());
+      expect(samplesPausedUntil(db, userId, clock)).toEqual(new Date(clock.getTime() - 60 * MINUTE + 24 * 60 * MINUTE));
     });
 
     it('many toggles of one item while a check is queued merge into one more check', async () => {
