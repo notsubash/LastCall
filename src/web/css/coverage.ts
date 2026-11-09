@@ -96,45 +96,43 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 @keyframes sq-in { from { transform: scaleY(0); opacity: 0; } }
 
 /* Check these yourself: the next 3 days' posts Lastcall can't vouch for. */
-.ins-soon { margin-top: 0.75rem; padding: 1.25rem; box-shadow: inset 3px 0 0 var(--edge), var(--e-raised); }
-.ins-soon h3 { display: flex; align-items: center; gap: 0.5rem; margin: 0; font-size: 1rem; }
-.ins-soon h3 .i { color: var(--fg-2); }
-.ins-soon > .ins-why { display: block; margin: 0.25rem 0 0.75rem; }
-.ins-soon ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.ins-soon a { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; grid-template-areas: "when words chip" "when meta chip"; align-items: center; gap: 0.125rem 1rem; min-height: 48px; padding: 0.625rem 0.75rem; border-radius: var(--r-sm); color: var(--fg); text-decoration: none; background: var(--subtle); transition: background-color 150ms ease; }
-@media (hover: hover) { .ins-soon a:hover { background: var(--hover); } }
-.ins-soon time { grid-area: when; font-weight: 650; font-variant-numeric: tabular-nums; }
-.soon-words { grid-area: words; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.soon-meta { grid-area: meta; display: flex; align-items: center; gap: 0.375rem; min-width: 0; font-size: 0.8125rem; color: var(--fg-2); }
-.soon-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.soon-meta .brand-mark, .soon-meta .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.5625rem; }
-.ins-soon .chip { grid-area: chip; }
+/* One link, many posts: each shared link a line through the period, a dot (its channel's mark) at each post's time. */
+.ins-reach, .ins-blind { padding: 1.25rem 1.5rem; box-shadow: var(--e-raised); }
+.ins-reach > .ins-why { display: block; margin: 0 0 1rem; }
+.ins-reach ol { display: grid; gap: 1.125rem; margin: 0; padding: 0; list-style: none; }
+.reach-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0 0 0.5rem; max-width: none; }
+.reach-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg); text-decoration: none; }
+@media (hover: hover) { .reach-link:hover { text-decoration: underline; } }
+.reach-n { margin-left: auto; font-size: 0.875rem; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.reach-line { position: relative; height: 1.75rem; margin: 0 0.875rem; }
+.reach-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-2); }
+.reach-dot { position: absolute; left: var(--x); top: 50%; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin: -0.875rem 0 0 -0.875rem; border-radius: 50%;
+  background: var(--surface); box-shadow: 0 0 0 1.5px var(--fg-2); transition: transform 150ms var(--out); }
+.reach-dot .brand-mark, .reach-dot .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.5rem; }
+@media (hover: hover) { .reach-dot:hover { transform: scale(1.12); z-index: 1; } }
+.ins-reach li.is-stale .reach-line::before { background: var(--stale-dot); }
+.ins-reach li.is-stale .reach-dot { box-shadow: 0 0 0 1.5px var(--stale); }
+.reach-axis { display: flex; justify-content: space-between; margin: 0.875rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--line); max-width: none; font-size: 0.75rem; color: var(--fg-3); }
 
-/* The posting schedule from Buffer: a channel per row, a day per column, a dot per slot. Taken dots are solid, open
-   ones are rings, a paused day is hatched; posts at other times are counted beside. */
-.ins-sched { min-width: 0; padding: 1.25rem; box-shadow: var(--e-raised); }
-.ins-alert { display: flex; align-items: flex-start; gap: 0.625rem; margin: 0 0 1rem; max-width: none; padding: 0.75rem 1rem; border-radius: var(--r-sm); background: var(--stale-bg); color: var(--fg); font-size: 0.9375rem; --tint: var(--stale); }
-.ins-alert .i { flex: none; margin-top: 0.125rem; color: var(--stale); }
-.sc-scroll { position: relative; width: 0; min-width: 100%; margin-top: 1.25rem; overflow-x: auto; overscroll-behavior-x: contain; }
-.sc { display: grid; grid-template-columns: minmax(9rem, 14rem) repeat(var(--days), minmax(3.5rem, 1fr)); min-width: 36rem; }
-.sc > * { padding: 0.625rem 0.5rem; border-bottom: 1px solid var(--line); }
-.sc-head { font-size: 0.8125rem; color: var(--fg-3); text-align: center; white-space: nowrap; }
-.sc-head b { color: var(--fg-2); font-weight: 650; font-variant-numeric: tabular-nums; }
-.sc-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding-left: 0; font-size: 0.9375rem; }
-/* Thirty days: narrow columns, the channel names stay put while the days scroll under them. */
-.sc-long { grid-template-columns: minmax(8rem, 11rem) repeat(var(--days), minmax(2.25rem, 1fr)); }
-.sc-long .sc-head { display: grid; justify-items: center; line-height: 1.25; }
-.sc-long .sc-name, .sc-long .sc-corner { position: sticky; left: 0; z-index: 1; background: var(--surface); }
-.sc-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sc-name .brand-mark, .sc-name .brand-tile { flex: none; width: 1.125rem; height: 1.125rem; }
-.sc-day { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 4px; }
-.sc-day.is-paused { background: repeating-linear-gradient(-45deg, var(--line) 0 1px, transparent 1px 6px); }
-.sc-day.is-paused .sc-dot { box-shadow: inset 0 0 0 1.5px var(--line-2); }
-.sc-dot { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--edge); }
-.sc-dot.is-taken { background: var(--fg); box-shadow: none; animation: sq-in 360ms var(--spring) both; }
-.sc-dot.is-off { background: repeating-linear-gradient(-45deg, var(--line-2) 0 1px, transparent 1px 3px); box-shadow: inset 0 0 0 1px var(--line-2); }
-.sc-plus { font-style: normal; font-size: 0.75rem; font-weight: 650; color: var(--fg-2); font-variant-numeric: tabular-nums; }
-.ins-sched .ins-key { margin-bottom: 0; }
+/* Blind spots this week: a square per post with a link, solid when vouched for, dashed when not; then each one and why. */
+.blind-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; margin: 0 0 1.25rem; padding: 0; list-style: none; }
+.blind-week li { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.blind-day { font-size: 0.75rem; color: var(--fg-3); }
+.blind-dots { display: flex; flex-wrap: wrap; gap: 4px; min-height: 0.875rem; }
+.blind-dots i, .ins-key i.blind-sq { width: 0.875rem; height: 0.875rem; border-radius: 3px; }
+.blind-dots i.is-ok, .ins-key i.blind-sq.is-ok { background: var(--fg-2); }
+.blind-dots i.is-blind, .ins-key i.blind-sq.is-blind { box-shadow: inset 0 0 0 1.5px var(--fg); background: repeating-linear-gradient(-45deg, transparent 0 2px, color-mix(in srgb, var(--fg) 30%, transparent) 2px 3px); }
+.blind-dots small { font-size: 0.6875rem; color: var(--fg-3); }
+.blind-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.blind-list a { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; grid-template-areas: "when words meta" "when why why"; gap: 0.125rem 0.75rem; padding: 0.625rem 0.75rem; border-radius: var(--r-sm);
+  color: var(--fg); text-decoration: none; background: var(--subtle); }
+@media (hover: hover) { .blind-list a:hover { background: var(--hover); } }
+.blind-list time { grid-area: when; font-weight: 650; font-variant-numeric: tabular-nums; }
+.blind-words { grid-area: words; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blind-why { grid-area: why; display: flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; color: var(--fg-2); }
+.blind-why .i { flex: none; width: 0.875rem; height: 0.875rem; }
+.blind-meta { grid-area: meta; display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; color: var(--fg-3); white-space: nowrap; }
+.blind-meta .brand-mark, .blind-meta .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.5rem; }
 
 /* Last 30 days: a route line through four stops, each a number. */
 .ins-did, .ins-health { display: flex; flex-direction: column; }
@@ -175,7 +173,8 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
   .qc { grid-template-columns: repeat(15, minmax(0, 1fr)); row-gap: 0.75rem; }
   .route { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.25rem; }
   .route::before { display: none; }
-  .ins-soon a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "when chip" "words words" "meta meta"; }
+  .blind-list a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "when meta" "words words" "why why"; }
+  .blind-week { gap: 0.25rem; }
 }
 
 @media (max-width: 52rem) {

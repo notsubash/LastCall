@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
-import { InsightsPage, coverageReport, healthDays, linkHealth, queueInsights, scheduleFill } from './coverage';
+import { InsightsPage, blindSpots, coverageReport, healthDays, linkHealth, linkReach, queueInsights } from './coverage';
 
 const AT = new Date('2026-11-05T12:00:00Z');
 const verdict = (value: 'fresh' | 'stale' | 'cant_check' | 'checking', tierUsed: 1 | 2 | 3 | null, reason = 'in stock') => ({ verdict: value, reason, tierUsed, conflicts: [], decidedAt: AT });
@@ -12,7 +12,7 @@ const NOW = new Date('2026-11-07T10:00:00Z');
 const noQueue = queueInsights([], NOW);
 const noStats = { staleCaught: 0, held: 0, restored: 0 };
 const page = (report: Parameters<typeof InsightsPage>[0]['report'], over: Partial<Parameters<typeof InsightsPage>[0]> = {}) =>
-  String(<InsightsPage report={report} queue={noQueue} stats={noStats} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], NOW)} checks={0} schedule={[]} now={NOW} {...over} />);
+  String(<InsightsPage report={report} queue={noQueue} stats={noStats} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], NOW)} checks={0} now={NOW} {...over} />);
 
 describe('the coverage sentence', () => {
   it('says how many links Lastcall can read, in words', async () => {
@@ -117,9 +117,13 @@ describe('InsightsPage', () => {
     expect(html).not.toContain('Nothing scheduled yet.');
   });
 
-  it('warns about a disconnected channel with queued posts', () => {
-    const schedule = scheduleFill([{ name: 'shop.bsky', service: 'bluesky', timeZone: 'UTC', disconnected: true, schedule: [], dueAts: [NOW] }], NOW);
-    expect(page(coverageReport([]), { schedule })).toContain('is disconnected in Buffer, so its 1 queued post won’t publish.');
+  it('shows the two foresight sections, with their empty states', () => {
+    const html = page(coverageReport([]));
+    expect(html).toContain('One link, many posts');
+    expect(html).toContain('No link is shared by two or more upcoming posts.');
+    expect(html).toContain('Blind spots this week');
+    expect(html).toContain('Lastcall can vouch for every post with a link this week.');
+    expect(html).not.toContain('posting schedule');
   });
 });
 
@@ -168,32 +172,76 @@ describe('queueInsights', () => {
   it('counts posts, counted links, posts with no link and posts per status', () => {
     expect(insights).toMatchObject({ posts: 4, links: 3, noLink: 1, badges: { Fresh: 1, "Can't check": 1, 'No link': 1, 'Not checked yet': 1 } });
   });
+});
 
-  it('lists the posts of the next 3 days that Lastcall cannot vouch for', () => {
-    expect(insights.soon.map((p) => [p.postId, p.badge, p.host])).toEqual([['b', "Can't check", 'etsy.com']]);
+describe('linkReach: one link, many posts', () => {
+  const now = new Date('2026-11-07T10:00:00Z');
+  const at = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString();
+  const post = (postId: string, dueAt: string, links: LinkEvidence[], service = 'bluesky', channelName = 'shop.bsky') =>
+    ({ postId, channelName, service, timezone: 'UTC', dueAt, excerpt: `Post ${postId}`, links, hosts: [], linkVerdicts: [] }) as unknown as TimelineRow;
+  const tee = 'https://shop.test/products/tee';
+  const hoodie = 'https://shop.test/products/hoodie';
+  const rows = [
+    post('a', at(2), [link(tee, { verdict: verdict('fresh', 1) })]),
+    post('b', at(30), [link(`${tee}?utm_source=x`)]),
+    post('c', at(50), [link(tee), link(hoodie)], 'mastodon', '@shop@mastodon.social'),
+    post('d', at(3), [link(hoodie)]),
+    post('lonely', at(4), [link('https://shop.test/products/cap')]),
+    post('ignored', at(5), [link(tee, { ignored: true })]),
+    post('past', at(-1), [link(tee)]),
+    post('later', at(24 * 40), [link(tee)]),
+  ];
+
+  it('groups upcoming posts by link (tracking parameters and all), keeps links shared by 2 or more, most posts first', () => {
+    const reach = linkReach(rows, now, 30);
+    expect(reach.map((r) => [r.label, r.posts.map((p) => p.postId), r.channels])).toEqual([
+      ['shop.test/products/tee', ['a', 'b', 'c'], 2],
+      ['shop.test/products/hoodie', ['d', 'c'], 2],
+    ]);
+    expect(reach[0]!.verdict).toBe('fresh');
+  });
+
+  it('only counts posts inside the period', () => {
+    expect(linkReach(rows, now, 1).map((r) => r.label)).toEqual([]);
+    expect(linkReach(rows, now, 7)[0]!.posts).toHaveLength(3);
   });
 });
 
-describe('scheduleFill', () => {
-  const now = new Date('2026-11-09T08:00:00Z'); // a Monday
-  const days = (['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const).map((day) => ({ day, paused: day === 'tue', times: ['09:00', '17:00'] }));
+describe('blindSpots: the posts Lastcall can’t vouch for this week', () => {
+  const now = new Date('2026-11-07T10:00:00Z');
+  const at = (h: number) => new Date(now.getTime() + h * 3_600_000).toISOString();
+  const post = (postId: string, dueAt: string, links: LinkEvidence[], over: Partial<TimelineRow> = {}) =>
+    ({ postId, channelName: 'shop.bsky', service: 'bluesky', timezone: 'UTC', channelDisconnected: false, dueAt, excerpt: `Post ${postId}`, links, hosts: [], linkVerdicts: [], ...over }) as unknown as TimelineRow;
+  const rows = [
+    post('a', at(2), [link('https://shop.test/a', { verdict: verdict('fresh', 1) })]),
+    post('b', at(26), [link('https://www.etsy.com/listing/1')]),
+    post('c', at(30), [link('https://example.com/offer', { verdict: verdict('fresh', 3, 'page loads') })]),
+    post('d', at(40), [link('https://slow.test/x', { verdict: verdict('cant_check', null, 'timed out') })]),
+    post('f', at(60), [link('https://shop.test/f', { verdict: verdict('fresh', 1) })], { channelDisconnected: true }),
+    post('g', at(24 * 9), [link('https://slow.test/y', { verdict: verdict('cant_check', null, 'timed out') })]),
+    post('h', at(3), []),
+  ];
+  const spots = blindSpots(rows, now);
 
-  it('marks a slot taken when a queued post is due in its minute, and counts posts at other times', () => {
-    const [fill] = scheduleFill([{ name: 'c', service: 'bluesky', timeZone: 'UTC', disconnected: false, schedule: days, dueAts: [new Date('2026-11-09T09:00:30Z'), new Date('2026-11-09T11:15:00Z')] }], now);
-    expect(fill!.days[0]).toEqual({ date: '2026-11-09', paused: false, slots: [{ time: '09:00', taken: true }, { time: '17:00', taken: false }], offSlot: 1 });
-    expect(fill!.days[1]!.paused).toBe(true);
-    // 7 days of 2 slots, less the paused Tuesday's 2: 12 slots, 1 taken
-    expect([fill!.taken, fill!.open, fill!.hasSchedule, fill!.queued]).toEqual([1, 11, true, 2]);
+  it('lists each post of the next 7 days Lastcall can’t vouch for, and why, soonest first', () => {
+    expect(spots.spots.map((s) => [s.postId, s.why, s.host])).toEqual([
+      ['b', 'blocked', 'etsy.com'],
+      ['c', 'page only', 'example.com'],
+      ['d', 'unreadable', 'slow.test'],
+      ['f', 'disconnected', 'shop.test'],
+    ]);
+    expect(spots.spots[2]!.detail).toBe('timed out');
   });
 
-  it('covers the period Insights is filtered to: 7 days by default, 30 when asked', () => {
-    const channel = { name: 'c', service: 'bluesky', timeZone: 'UTC', disconnected: false, schedule: days, dueAts: [] };
-    expect(scheduleFill([channel], now)[0]!.days).toHaveLength(7);
-    expect(scheduleFill([channel], now, 30)[0]!.days).toHaveLength(30);
+  it('counts the week’s posts with links, day by day, vouched or not', () => {
+    expect(spots.posts).toBe(5);
+    expect(spots.week).toHaveLength(7);
+    // now is 10:00: +26 h and +30 h are tomorrow, +40 h and +60 h the day after
+    expect(spots.week.map((d) => [d.vouched, d.blind])).toEqual([[1, 0], [0, 2], [0, 2], [0, 0], [0, 0], [0, 0], [0, 0]]);
   });
 
-  it('says when a channel has no posting schedule', () => {
-    expect(scheduleFill([{ name: 'c', service: 'bluesky', timeZone: 'UTC', disconnected: false, schedule: [], dueAts: [] }], now)[0]!.hasSchedule).toBe(false);
+  it('is empty, not alarming, when every post can be vouched for', () => {
+    expect(blindSpots([rows[0]!], now).spots).toEqual([]);
   });
 });
 

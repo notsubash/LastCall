@@ -1,13 +1,13 @@
-import { FEED_CHECKERS, route } from '../core/url/links';
+import { FEED_CHECKERS, matchKey, route } from '../core/url/links';
+import type { VerdictValue } from '../core/verdict/decide';
 import type { WatchedLink } from '../db/activity';
 import type { LinkEvidence } from '../db/checks';
-import { scheduleDates } from '../core/schedule/slots';
 import type { HoldStats } from '../db/insights';
-import type { ChannelSchedule, TimelineRow } from '../db/queue';
+import type { TimelineRow } from '../db/queue';
 import { Brand, SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
 import { curly, DocLink, Layout } from './pages';
-import { badgeFor, BADGE_CHIP, BADGE_TIP, type Badge } from './timeline';
+import { badgeFor, BADGE_CHIP, BADGE_TIP, excerptParts, type Badge } from './timeline';
 
 // Insights: the next 30 days of the queue, the last 30 days of Lastcall's work, and the coverage report (FR-H4, W5.6):
 // what Lastcall can read, and which hosts it can't.
@@ -181,11 +181,8 @@ const DAY_MS = 86_400_000;
 const WINDOW_DAYS = 30;
 /** Insights' period filter: how many days ahead and back each section covers. */
 export type Period = 7 | 30;
-const SCHEDULE_DAYS = 7;
 /** A day shows this many posts as squares; the rest are counted. */
 const DAY_SQUARES = 8;
-/** Posts this close that Lastcall can't vouch for are listed by name. */
-const SOON_MS = 3 * DAY_MS;
 
 /** A post as one square of the queue chart. */
 export type PostSquare = { postId: string; badge: Badge; time: string; excerpt: string };
@@ -198,11 +195,7 @@ export type QueueInsights = {
   badges: Partial<Record<Badge, number>>;
   /** The next 30 days, today first: each day's date (YYYY-MM-DD, in the queue's zone) and its posts, earliest first. */
   days: { date: string; posts: PostSquare[] }[];
-  /** Posts in the next 3 days whose links Lastcall can't vouch for yet: Can't check, Checking or Not checked yet. */
-  soon: (PostSquare & { dueAt: string; channelName: string; service: string; host?: string })[];
 };
-
-const UNVOUCHED: Badge[] = ["Can't check", 'Checking', 'Not checked yet'];
 
 function inZone(tz: string, options: Intl.DateTimeFormatOptions, locale: string): Intl.DateTimeFormat {
   try {
@@ -220,7 +213,6 @@ export function queueInsights(rows: TimelineRow[], now: Date, window: number = W
   const days = Array.from({ length: window }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), posts: [] as PostSquare[] }));
   const index = new Map(days.map((d, i) => [d.date, i]));
   const badges: QueueInsights['badges'] = {};
-  const soon: QueueInsights['soon'] = [];
   let posts = 0;
   let links = 0;
   let noLink = 0;
@@ -235,53 +227,98 @@ export function queueInsights(rows: TimelineRow[], now: Date, window: number = W
     if (row.hosts.length === 0) noLink++;
     badges[badge] = (badges[badge] ?? 0) + 1;
     days[day]!.posts.push(square);
-    if (UNVOUCHED.includes(badge) && at.getTime() - now.getTime() < SOON_MS) {
-      soon.push({ ...square, dueAt: row.dueAt, channelName: row.channelName, service: row.service, ...(row.hosts[0] && { host: row.hosts[0].replace(/^www\./, '') }) });
-    }
   }
-  return { posts, links, noLink, badges, days, soon };
+  return { posts, links, noLink, badges, days };
 }
 
-/** One channel's next 7 days against its Buffer posting schedule: which slots have a post, and posts at other times. */
-export type ScheduleFill = {
-  name: string;
-  service: string;
-  disconnected: boolean;
-  /** Queued posts on this channel, all dates. */
-  queued: number;
-  hasSchedule: boolean;
-  days: { date: string; paused: boolean; slots: { time: string; taken: boolean }[]; offSlot: number }[];
-  /** Slots on days that aren't paused. */
-  taken: number;
-  open: number;
-};
+const urlHost = (url: string) => (URL.parse(url)?.hostname ?? url).replace(/^www\./, '');
 
-/** Each channel's next 7 days: a slot is taken when a queued post is due in its minute. */
-export function scheduleFill(channels: ChannelSchedule[], now: Date, window: number = SCHEDULE_DAYS): ScheduleFill[] {
-  const minute = (t: Date) => Math.floor(t.getTime() / 60_000);
-  return channels.map((c) => {
-    const due = c.dueAts.filter((t) => t >= now);
-    const days = scheduleDates(c.schedule, c.timeZone, now, window).map((d) => {
-      const onSlot = new Set(d.slots.map(minute));
-      return {
-        date: d.date,
-        paused: d.paused,
-        slots: d.slots.map((at) => ({ time: hhmm(at, c.timeZone), taken: due.some((t) => minute(t) === minute(at)) })),
-        offSlot: due.filter((t) => dayKey(t, c.timeZone) === d.date && !onSlot.has(minute(t))).length,
-      };
-    });
-    const live = days.filter((d) => !d.paused).flatMap((d) => d.slots);
-    return {
-      name: c.name,
-      service: c.service,
-      disconnected: c.disconnected,
-      queued: c.dueAts.length,
-      hasSchedule: c.schedule.some((d) => d.times.length > 0),
-      days,
-      taken: live.filter((s) => s.taken).length,
-      open: live.filter((s) => !s.taken).length,
-    };
-  });
+/** A post as the foresight sections list it. */
+type UpcomingPost = { postId: string; dueAt: string; timezone: string; channelName: string; service: string; excerpt: string };
+const upcoming = (row: TimelineRow): UpcomingPost => ({
+  postId: row.postId,
+  dueAt: row.dueAt,
+  timezone: row.timezone,
+  channelName: row.channelName,
+  service: row.service,
+  // The post's words as the Timeline shows them: links without their scheme
+  excerpt: excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join(''),
+});
+
+/** One link that several upcoming posts depend on. */
+export type LinkReach = { label: string; url: string; verdict?: VerdictValue; channels: number; posts: UpcomingPost[] };
+
+/**
+ * One link, many posts: the period's upcoming posts grouped by the link they carry (the same match key sync uses, so
+ * tracking parameters don't split a link), keeping links two or more posts share. Most posts first, then soonest.
+ */
+export function linkReach(rows: TimelineRow[], now: Date, window: number = WINDOW_DAYS): LinkReach[] {
+  const end = now.getTime() + window * DAY_MS;
+  const groups = new Map<string, { url: string; verdict?: VerdictValue; rows: TimelineRow[] }>();
+  for (const row of [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))) {
+    const due = Date.parse(row.dueAt);
+    if (due < now.getTime() || due > end) continue;
+    for (const link of row.links ?? []) {
+      if (link.ignored) continue;
+      const key = matchKey(link.displayUrl);
+      const group = groups.get(key) ?? { url: link.displayUrl, rows: [] };
+      if (!group.rows.includes(row)) group.rows.push(row);
+      if (link.verdict) group.verdict = link.verdict.verdict;
+      groups.set(key, group);
+    }
+  }
+  return [...groups.values()]
+    .filter((g) => g.rows.length >= 2)
+    .map((g) => {
+      const url = URL.parse(g.url);
+      const label = url ? `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}` : g.url;
+      return { label, url: g.url, ...(g.verdict && { verdict: g.verdict }), channels: new Set(g.rows.map((r) => r.channelName)).size, posts: g.rows.map(upcoming) };
+    })
+    .sort((a, b) => b.posts.length - a.posts.length || Date.parse(a.posts[0]!.dueAt) - Date.parse(b.posts[0]!.dueAt));
+}
+
+/** Why Lastcall can't vouch for a post: worst first. */
+const BLIND_ORDER = ['disconnected', 'blocked', 'unreadable', 'page only'] as const;
+export type BlindWhy = (typeof BLIND_ORDER)[number];
+export type BlindSpot = UpcomingPost & { host: string; why: BlindWhy; detail?: string };
+export type BlindSpots = { posts: number; week: { date: string; vouched: number; blind: number }[]; spots: BlindSpot[] };
+const BLIND_DAYS = 7;
+
+/**
+ * Blind spots this week: each post with a link in the next 7 days that Lastcall can't vouch for, and why: its channel
+ * is disconnected (it won't publish), the site blocks checks, the last read failed, or only the page's HTTP answer
+ * was readable. A link not checked yet isn't a blind spot; it's about to be checked.
+ */
+export function blindSpots(rows: TimelineRow[], now: Date): BlindSpots {
+  const zone = rows[0]?.timezone ?? 'UTC';
+  const week = Array.from({ length: BLIND_DAYS }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), vouched: 0, blind: 0 }));
+  const index = new Map(week.map((d, i) => [d.date, i]));
+  const spots: BlindSpot[] = [];
+  let posts = 0;
+  for (const row of [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))) {
+    const at = new Date(row.dueAt);
+    const day = at < now ? undefined : index.get(dayKey(at, zone));
+    const counted = (row.links ?? []).filter((l) => !l.ignored);
+    if (day === undefined || counted.length === 0) continue;
+    posts++;
+    const found: { why: BlindWhy; host: string; detail?: string }[] = [];
+    if (row.channelDisconnected) found.push({ why: 'disconnected', host: urlHost(counted[0]!.displayUrl) });
+    for (const link of counted) {
+      const read = readOf(link);
+      const host = urlHost(link.resolvedUrl ?? link.displayUrl);
+      if (read === 'walled') found.push({ why: 'blocked', host });
+      else if (read === 'cant_check') found.push({ why: 'unreadable', host, ...(link.verdict?.reason && { detail: link.verdict.reason }) });
+      else if (read === 3) found.push({ why: 'page only', host });
+    }
+    const worst = found.sort((a, b) => BLIND_ORDER.indexOf(a.why) - BLIND_ORDER.indexOf(b.why))[0];
+    if (worst) {
+      week[day]!.blind++;
+      spots.push({ ...upcoming(row), ...worst });
+    } else {
+      week[day]!.vouched++;
+    }
+  }
+  return { posts, week, spots };
 }
 
 /** Each watched link's checked days in the window (UTC), mapped to that day's last verdict. */
@@ -419,131 +456,118 @@ function QueueChart({ queue }: { queue: QueueInsights }) {
   );
 }
 
-/** Posts in the next 3 days that Lastcall can't vouch for: worth a look by hand. */
-function Soon({ soon }: { soon: QueueInsights['soon'] }) {
-  if (soon.length === 0) return null;
+const verdictTone: Partial<Record<VerdictValue, [string, string]>> = {
+  fresh: ['is-fresh', 'Fresh'],
+  stale: ['is-stale', 'Stale'],
+  cant_check: ['is-query', 'Can’t check'],
+  checking: ['is-pending', 'Checking'],
+};
+
+/** One link, many posts: each shared link as a line through the period, a dot at each post's time. */
+function Reach({ reach, now, days }: { reach: LinkReach[]; now: Date; days: number }) {
+  if (reach.length === 0) return <p class="quiet">No link is shared by two or more upcoming posts.</p>;
+  const span = days * DAY_MS;
+  const x = (dueAt: string) => Math.min(100, Math.max(0, ((Date.parse(dueAt) - now.getTime()) / span) * 100));
   return (
-    <div class="card ins-soon">
-      <h3>
-        <Icon name="eye-slash" />
-        Check these yourself
-      </h3>
-      <p class="ins-why">{plural(soon.length, 'post')} in the next 3 days link to pages Lastcall hasn’t read yet, or can’t.</p>
-      <ul>
-        {soon.slice(0, 5).map((p) => {
-          const [chip, icon] = BADGE_CHIP[p.badge];
+    <div class="card ins-reach">
+      <p class="ins-why">If one of these links breaks, every post on its line is affected at once.</p>
+      <ol>
+        {reach.slice(0, 6).map((r) => {
+          const tone = r.verdict && verdictTone[r.verdict];
           return (
-            <li>
-              <a href={evidenceHref(p.postId)}>
-                <time datetime={p.dueAt}>
-                  {WEEKDAY.format(new Date(p.dueAt))} {p.time}
-                </time>
-                <span class="soon-words">{p.excerpt}</span>
-                <span class="soon-meta">
-                  <Brand service={p.service} />
-                  <span>{p.host ?? p.channelName}</span>
+            <li class={r.verdict === 'stale' ? 'is-stale' : undefined}>
+              <p class="reach-head">
+                <a class="reach-link" href={evidenceHref(r.posts[0]!.postId)}>
+                  {r.label}
+                </a>
+                {tone && <span class={`chip ${tone[0]}`}>{tone[1]}</span>}
+                <span class="reach-n">
+                  {plural(r.posts.length, 'post')} · {plural(r.channels, 'channel')}
                 </span>
-                <span class={`chip ${chip}`} data-tip={BADGE_TIP[p.badge][0]} data-tip-sub={BADGE_TIP[p.badge][1]}>
-                  <Icon name={icon} />
-                  {curly(p.badge)}
-                </span>
-              </a>
+              </p>
+              <div class="reach-line" role="img" aria-label={`${plural(r.posts.length, 'post')} between ${WEEKDAY.format(new Date(r.posts[0]!.dueAt))} and ${WEEKDAY.format(new Date(r.posts.at(-1)!.dueAt))}`}>
+                {r.posts.map((p) => (
+                  <span class="reach-dot" style={`--x: ${x(p.dueAt)}%`} data-tip={`${WEEKDAY.format(new Date(p.dueAt))} ${hhmm(new Date(p.dueAt), p.timezone)} · ${p.channelName}`} data-tip-sub={p.excerpt}>
+                    <Brand service={p.service} />
+                  </span>
+                ))}
+              </div>
             </li>
           );
         })}
-      </ul>
-      {soon.length > 5 && <p class="ins-note">And {soon.length - 5} more on the Timeline.</p>}
+      </ol>
+      <p class="reach-axis">
+        <span>Now</span>
+        <span>{`In ${days} days`}</span>
+      </p>
     </div>
   );
 }
 
-/** Each channel's next 7 days against its Buffer posting schedule: a dot per slot, filled when a post takes it. */
-function ScheduleChart({ fill }: { fill: ScheduleFill[] }) {
-  const scheduled = fill.filter((c) => c.hasSchedule);
-  const taken = scheduled.reduce((n, c) => n + c.taken, 0);
-  const open = scheduled.reduce((n, c) => n + c.open, 0);
-  const days = scheduled[0]?.days ?? [];
-  const off = fill.filter((c) => c.disconnected && c.queued > 0);
+const BLIND_SAYS: Record<BlindWhy, (s: BlindSpot) => string> = {
+  disconnected: () => 'Its channel is disconnected in Buffer, so it won’t publish',
+  blocked: (s) => `${s.host} blocks automated checks`,
+  unreadable: (s) => `Lastcall couldn’t read ${s.host}${s.detail ? `: ${s.detail}` : ''}`,
+  'page only': (s) => `${s.host} loads, but its stock or status isn’t readable`,
+};
+const BLIND_ICON: Record<BlindWhy, IconName> = { disconnected: 'link-break', blocked: 'eye-slash', unreadable: 'question', 'page only': 'monitor' };
+const DAY_DOTS = 6;
+
+/** Blind spots this week: a square per post, solid when Lastcall can vouch for it, dashed when not; then each blind spot and why. */
+function Blind({ blind }: { blind: BlindSpots }) {
+  if (blind.spots.length === 0) return <p class="quiet">Lastcall can vouch for every post with a link this week.</p>;
   return (
-    <div class="card ins-sched">
-      {off.map((c) => (
-        <p class="ins-alert">
-          <Icon name="link-break" />
-          <span>
-            <strong>{c.name}</strong> is disconnected in Buffer, so its {plural(c.queued, 'queued post')} won’t publish. Reconnect it in Buffer.
-          </span>
-        </p>
-      ))}
-      {scheduled.length === 0 ? (
-        <p class="quiet">None of your channels has a posting schedule in Buffer.</p>
-      ) : (
-        <>
-          <p class="ins-big">
-            <span class="ins-n">
-              {taken}
-              <span class="ins-of">/{taken + open}</span>
-            </span>
-            <span class="ins-line">
-              slots taken. {open === 0 ? 'No open slots.' : `${plural(open, 'open slot')}: a restored post that missed its time goes into the first one.`}
-            </span>
-          </p>
-          <div class="sc-scroll" tabindex={0} role="region" aria-label="Posting schedule, scrolls sideways">
-            <div class={days.length > 7 ? 'sc sc-long' : 'sc'} style={`--days: ${days.length}`}>
-              <span class="sc-corner" aria-hidden="true" />
-              {days.map((d) => (
-                <span class="sc-head" aria-hidden="true">
-                  {days.length > 7 ? WEEKDAY.format(noon(d.date)).charAt(0) : WEEKDAY.format(noon(d.date))} <b>{noon(d.date).getUTCDate()}</b>
-                </span>
-              ))}
-              {scheduled.map((c) => (
-                <>
-                  <span class="sc-name">
-                    <Brand service={c.service} />
-                    <span>{c.name}</span>
-                  </span>
-                  {c.days.map((d) => (
-                    <span class={`sc-day${d.paused ? ' is-paused' : ''}`}>
-                      <span class="sr">
-                        {`${c.name}, ${WEEKDAY.format(noon(d.date))} ${SHORT.format(noon(d.date))}: ${d.paused ? 'paused' : `${d.slots.filter((s) => s.taken).length} of ${plural(d.slots.length, 'slot')} taken`}${d.offSlot > 0 ? `, ${d.offSlot} at other times` : ''}`}
-                      </span>
-                      {d.slots.map((s) => (
-                        <i
-                          class={`sc-dot${s.taken ? ' is-taken' : ''}`}
-                          data-tip={`${WEEKDAY.format(noon(d.date))} ${SHORT.format(noon(d.date))}, ${s.time}`}
-                          data-tip-sub={d.paused ? 'Paused in Buffer' : s.taken ? 'A post is scheduled here' : 'Open. A restored post can go here'}
-                          aria-hidden="true"
-                        />
-                      ))}
-                      {d.offSlot > 0 && (
-                        <em class="sc-plus" aria-hidden="true" data-tip={plural(d.offSlot, 'post')} data-tip-sub="At a custom time, outside the schedule">
-                          +{d.offSlot}
-                        </em>
-                      )}
-                    </span>
-                  ))}
-                </>
-              ))}
-            </div>
-          </div>
-          <ul class="ins-key">
+    <div class="card ins-blind">
+      <p class="ins-big">
+        <span class="ins-n">{blind.spots.length}</span>
+        <span class="ins-of">{`of ${plural(blind.posts, 'post')} this week Lastcall can’t vouch for. Give ${blind.spots.length === 1 ? 'it' : 'them'} a look yourself.`}</span>
+      </p>
+      <ul class="ins-key">
+        <li>
+          <i class="blind-sq is-ok" />
+          Lastcall can vouch for it
+        </li>
+        <li>
+          <i class="blind-sq is-blind" />
+          It can’t
+        </li>
+      </ul>
+      <ol class="blind-week" aria-hidden="true">
+        {blind.week.map((d) => {
+          const all = [...Array<boolean>(d.vouched).fill(true), ...Array<boolean>(d.blind).fill(false)];
+          return (
             <li>
-              <i class="sc-dot is-taken" aria-hidden="true" /> Taken
+              <span class="blind-day">{WEEKDAY.format(new Date(`${d.date}T12:00:00Z`))}</span>
+              <span class="blind-dots">
+                {all.slice(0, DAY_DOTS).map((ok) => (
+                  <i class={ok ? 'is-ok' : 'is-blind'} />
+                ))}
+                {all.length > DAY_DOTS && <small>+{all.length - DAY_DOTS}</small>}
+              </span>
             </li>
-            <li>
-              <i class="sc-dot" aria-hidden="true" /> Open
-            </li>
-            <li>
-              <i class="sc-dot is-off" aria-hidden="true" /> Paused day
-            </li>
-            <li>
-              <em class="sc-plus" aria-hidden="true">
-                +1
-              </em>
-              At a custom time
-            </li>
-          </ul>
-        </>
-      )}
+          );
+        })}
+      </ol>
+      <ul class="blind-list">
+        {blind.spots.map((s) => (
+          <li>
+            <a href={evidenceHref(s.postId)}>
+              <time datetime={s.dueAt}>
+                {WEEKDAY.format(new Date(s.dueAt))} {hhmm(new Date(s.dueAt), s.timezone)}
+              </time>
+              <span class="blind-words">{s.excerpt}</span>
+              <span class="blind-why">
+                <Icon name={BLIND_ICON[s.why]} />
+                {curly(BLIND_SAYS[s.why](s))}
+              </span>
+              <span class="blind-meta">
+                <Brand service={s.service} />
+                {s.channelName}
+              </span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -686,10 +710,11 @@ export function InsightsPage(props: {
   healthDays: HealthDay[];
   /** Verdicts decided on the user's watched links in the last 30 days. */
   checks: number;
-  schedule: ScheduleFill[];
   /** The first sync is still running and nothing is cached yet. */
   loading?: boolean;
   now: Date;
+  /** The timeline rows the foresight sections read (blind spots, one link many posts). */
+  rows?: TimelineRow[];
   /** Without it, the page shows every channel over 30 days and no filter bar. */
   filter?: InsightsFilter;
 }) {
@@ -737,16 +762,18 @@ export function InsightsPage(props: {
             <p>Nothing scheduled yet.</p>
           </div>
         ) : (
-          <>
-            <QueueChart queue={queue} />
-            <Soon soon={queue.soon} />
-          </>
+          <QueueChart queue={queue} />
         )}
       </section>
 
-      <section class="ins-section" aria-labelledby="ins-sched">
-        <h2 id="ins-sched">{`Your posting schedule, next ${days} days`}</h2>
-        {props.schedule.length === 0 ? <p class="quiet">No channels yet.</p> : <ScheduleChart fill={props.schedule} />}
+      <section class="ins-section" aria-labelledby="ins-blind">
+        <h2 id="ins-blind">Blind spots this week</h2>
+        <Blind blind={blindSpots(props.rows ?? [], props.now)} />
+      </section>
+
+      <section class="ins-section" aria-labelledby="ins-reach">
+        <h2 id="ins-reach">One link, many posts</h2>
+        <Reach reach={linkReach(props.rows ?? [], props.now, days)} now={props.now} days={days} />
       </section>
 
       <section class="ins-section" aria-labelledby="ins-last">

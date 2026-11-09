@@ -25,7 +25,7 @@ import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
+import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { copyCode, demoPath } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -35,7 +35,7 @@ import { isSyncing, syncUser } from '../sync/sync';
 import { ActivityPage, windowStart } from './activity';
 import { DOC_SLUGS, DocsPage } from './docs';
 import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
-import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill, type InsightsFilter, type Period } from './coverage';
+import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, type InsightsFilter, type Period } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -319,7 +319,7 @@ export function createApp(deps: AppDeps): Hono {
         health={linkHealth(watched)}
         healthDays={healthDays(watched, now, days)}
         checks={watched.reduce((n, l) => n + l.checks.length, 0)}
-        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now, days)}
+        rows={rows}
         loading={rows.length === 0 && isSyncing(userId) && channel === undefined}
         now={now}
         filter={{ channels, ...(channel && { channel }), days }}

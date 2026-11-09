@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_RESTORE_LEAD_MS, nextFreeSlot, restoreTime, scheduleDates, type ScheduleDay, type Weekday } from './slots';
+import { MIN_RESTORE_LEAD_MS, nextFreeSlot, restoreTime, type ScheduleDay, type Weekday } from './slots';
 
 const DAYS: Weekday[] = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 const every = (...times: string[]): ScheduleDay[] => DAYS.map((day) => ({ day, paused: false, times }));
@@ -111,25 +111,3 @@ describe('restoreTime (P3-02)', () => {
   });
 });
 
-describe('scheduleDates', () => {
-  it('lists each local day with its slots in UTC, from the first slot not yet passed', () => {
-    const days = scheduleDates(every('09:00', '17:00'), 'Europe/London', at('2026-11-02T12:00Z'), 2);
-
-    expect(days.map((d) => d.date)).toEqual(['2026-11-02', '2026-11-03']);
-    expect(days[0]!.slots.map((s) => s.toISOString())).toEqual(['2026-11-02T17:00:00.000Z']);
-    expect(days[1]!.slots.map((s) => s.toISOString())).toEqual(['2026-11-03T09:00:00.000Z', '2026-11-03T17:00:00.000Z']);
-  });
-
-  it('keeps a paused day and its slots, marked paused, and has no slots on a day without a schedule', () => {
-    const days = scheduleDates([{ day: 'mon', paused: true, times: ['10:00'] }], 'UTC', at('2026-11-01T00:00Z'), 2);
-
-    expect(days).toEqual([
-      { date: '2026-11-01', paused: false, slots: [] },
-      { date: '2026-11-02', paused: true, slots: [at('2026-11-02T10:00Z')] },
-    ]);
-  });
-
-  it('is empty for a zone this runtime does not know', () => {
-    expect(scheduleDates(every('09:00'), 'Mars/Olympus', at('2026-11-01T00:00Z'), 7)).toEqual([]);
-  });
-});

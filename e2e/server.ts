@@ -71,6 +71,9 @@ const seed: [days: number, hour: number, channel: string, text: string][] = [
   [18, 18, 'chan_bsky', `Cap season ${shop('/products/lastcall-cap')}`],
   [26, 13, 'chan_masto', `Night shift tee, back again ${shop('/products/night-shift-tee')}`],
   [29, 9, 'chan_bsky', `End of month roundup https://example.com/blog/roundup`],
+  [9, 18, 'chan_masto', `Tees are back in the window ${shop('/products/lastcall-tee')}`],
+  [15, 13, 'chan_bsky', `Last call for tees ${shop('/products/lastcall-tee')}`],
+  [21, 9, 'chan_masto', `Hoodie weather ${shop('/products/two-tone-hoodie')}`],
 ];
 buffer.state.posts = seed.map(([days, hour, channelId, text], i): MockPost => {
   const at = new Date(Date.now() + days * DAY_MS);

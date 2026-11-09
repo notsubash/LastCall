@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from './db';
-import { applyPosts, channelSchedules, upsertChannels, type QueuePost } from './queue';
+import { applyPosts, upsertChannels, type QueuePost } from './queue';
 
 const NOW = new Date('2026-10-30T12:00:00.000Z');
 
@@ -48,20 +48,3 @@ describe('applyPosts link index', () => {
   });
 });
 
-describe('channelSchedules', () => {
-  it("returns each of the user's channels with its schedule and its queued, scheduled posts' due times only", () => {
-    const db = openDb(':memory:');
-    for (const id of [1, 2]) db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (?, ?, 'a@example.com', ?)`).run(id, `a${id}`, NOW.toISOString());
-    const schedule = [{ day: 'mon' as const, paused: false, times: ['09:00'] }];
-    upsertChannels(db, 1, 'o1', [{ id: 'c1', name: 'shop.bsky', service: 'bluesky', timezone: 'Europe/London', isDisconnected: false, postingSchedule: schedule }], NOW);
-    upsertChannels(db, 2, 'o2', [{ id: 'c9', name: 'other', service: 'mastodon', timezone: 'UTC', isDisconnected: true }], NOW);
-    const at = '2026-11-10T09:00:00.000Z';
-    const insert = db.prepare(`INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, text_excerpt, text_hash, updated_at, left_queue_at) VALUES (1, ?, 'o1', 'c1', ?, ?, 'x', 'h', ?, ?)`);
-    insert.run('queued', 'scheduled', at, NOW.toISOString(), null);
-    insert.run('draft', 'draft', at, NOW.toISOString(), null);
-    insert.run('gone', 'scheduled', at, NOW.toISOString(), NOW.toISOString());
-
-    expect(channelSchedules(db, 1)).toEqual([{ name: 'shop.bsky', service: 'bluesky', timeZone: 'Europe/London', disconnected: false, schedule, dueAts: [new Date(at)] }]);
-    db.close();
-  });
-});

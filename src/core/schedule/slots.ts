@@ -88,28 +88,6 @@ function minutesOf(times: string[]): number[] {
     .sort((a, b) => a - b);
 }
 
-/** One local day of a channel's posting schedule: its date ("YYYY-MM-DD"), whether it's paused, and its slots. */
-export type ScheduleDate = { date: string; paused: boolean; slots: Date[] };
-
-/**
- * The schedule's days from `from`'s local date, for `days` days, in the channel's zone. A paused day keeps its slots
- * so they can be shown as paused. Slots before `from` are left out. Empty when the zone is unknown.
- */
-export function scheduleDates(schedule: ScheduleDay[], timeZone: string, from: Date, days: number): ScheduleDate[] {
-  const z = zone(timeZone);
-  if (!z) return [];
-  const [y, mo, d] = z.ymd(from.getTime());
-  return Array.from({ length: days }, (_, i) => {
-    const date = new Date(Date.UTC(y, mo - 1, d + i));
-    const today = schedule.find((s) => s.day === WEEKDAYS[date.getUTCDay()]);
-    const slots = minutesOf(today?.times ?? [])
-      .map((m) => localToUtc(z, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), Math.floor(m / 60), m % 60))
-      .filter((utc): utc is number => utc !== undefined && utc >= from.getTime())
-      .map((utc) => new Date(utc));
-    return { date: date.toISOString().slice(0, 10), paused: today?.paused ?? false, slots };
-  });
-}
-
 /** The original time if it's at least 10 minutes away, else the next free slot after that, else null. */
 export function restoreTime(input: {
   originalDueAt: Date;
