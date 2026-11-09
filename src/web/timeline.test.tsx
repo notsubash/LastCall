@@ -791,6 +791,20 @@ describe('list or calendar, evidence on request, and checking now', () => {
     expect(calendar).toContain('content="3;url=/?live=1&amp;view=calendar"');
   });
 
+  it('a post after the 30 days (a sample, 6 months out) shows under Later, with its date and its card', async () => {
+    const later = row({ postId: 'p-later', sample: true, dueAt: '2027-05-01T09:00:00Z', links: [{ displayUrl: 'https://shop.example.com/tee', evidence: [], ignored: false }] });
+    const html = String(
+      await (<TimelinePage email="u@example.com" groups={groupByDay([linked, later])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} view="calendar" />).toString(),
+    );
+    const strip = html.slice(html.indexOf('class="cal-later"'));
+    expect(html).toContain('class="cal-later"');
+    expect(strip).toContain('Sat, 1 May 2027');
+    expect(strip).toMatch(/popovertarget="pc-p-later"/);
+    expect(html).toContain('id="pc-p-later"');
+    // Nothing after the 30 days: no strip
+    expect(await render({ view: 'calendar' })).not.toContain('class="cal-later"');
+  });
+
   it('a calendar card has no evidence of its own: it links to the row with its evidence open', async () => {
     const calendar = await render({ view: 'calendar' });
     expect(calendar).toContain('href="/?evidence=p-cal#live-post-p-cal"');

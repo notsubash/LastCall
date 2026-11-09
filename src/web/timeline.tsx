@@ -782,6 +782,11 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
   const noon = (day: string) => new Date(`${day}T12:00:00Z`);
   const span = [...new Set([days[0]!, days[days.length - 1]!].map((d) => formatter('UTC', { month: 'long' }).format(noon(d.day))))].join(' – ');
   const linkCount = days.reduce((n, d) => n + d.links.length, 0);
+  // Posts after the 30 days: in practice sample posts, which sit about 6 months out so they never publish
+  const lastDay = days[days.length - 1]!.day;
+  const later = rows
+    .filter((r) => (r.links ?? []).some((l) => !l.ignored) && formatter(r.timezone, YMD, 'en-CA').format(new Date(r.dueAt)) > lastDay)
+    .sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   const postCount = new Set(days.flatMap((d) => d.links.map((l) => l.postId))).size;
   return (
     <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
@@ -885,6 +890,46 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
           <li class="cal-pad" aria-hidden="true" />
         ))}
       </ol>
+      {later.length > 0 && (
+        <section class="cal-later" aria-labelledby="cal-later-title">
+          <h3 id="cal-later-title">Later</h3>
+          <p class="cal-later-note">After these 30 days. Sample posts sit about 6 months out, so they never publish.</p>
+          <ul class="cal-later-list">
+            {later.map((row) => {
+              const badge = badgeFor(row);
+              const [chip, icon] = BADGE_CHIP[badge];
+              const due = new Date(row.dueAt);
+              const date = formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).format(due);
+              const time = formatter(row.timezone, HH_MM).format(due);
+              const host = row.hosts[0]?.replace(/^www\./, '') ?? row.channelName;
+              const face = (
+                <>
+                  <span class="cal-later-date">{date}</span>
+                  <Brand service={row.service} />
+                  <time datetime={row.dueAt}>{time}</time>
+                  <span class="cal-host">{host}</span>
+                  <Icon name={icon} />
+                  {curly(badgeText(row, badge))}
+                </>
+              );
+              const name = `${date}, ${time}, ${host}, ${curly(badge)}, ${row.channelName}`;
+              return (
+                <li>
+                  <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(row.postId)}`} aria-label={name}>
+                    {face}
+                  </button>
+                  <a class={`cal-chip cal-chip-link ${chip}`} href={evidenceHref(row.postId)} aria-label={name}>
+                    {face}
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {later.map((row) => (
+            <PostCard row={row} csrf={csrf} now={now} id={`pc-${safeId(row.postId)}`} />
+          ))}
+        </section>
+      )}
     </section>
   );
 }

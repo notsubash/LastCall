@@ -66,6 +66,12 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-head h2 span { color: var(--fg-3); font-weight: 500; }
 .cal-count { margin: 0; color: var(--fg-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .cal-count b { color: var(--fg); font-weight: 650; }
+.cal-later { margin-top: 1.25rem; padding: 1rem 1.25rem; border: 1px dashed var(--line-2); border-radius: var(--r); }
+.cal-later h3 { margin: 0; font-size: 1rem; }
+.cal-later-note { margin: 0.125rem 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
+.cal-later-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.cal-later-list .cal-chip { width: auto; max-width: 100%; }
+.cal-later-date { font-weight: 650; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .cal-day { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 6.5rem; padding: 0.5rem; background: var(--surface); }
 .cal-day.is-weekend, .cal-pad { background: color-mix(in srgb, var(--surface) 95%, var(--fg)); }
