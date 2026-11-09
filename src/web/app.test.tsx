@@ -1602,6 +1602,10 @@ describe('timeline, hold and restore', () => {
 
     expect((await submit('/posts/post_stale/hold', form)).status).toBe(403);
     expect((await submit('/holds/1/restore', form)).status).toBe(403);
+    // A forged swap would rewrite a post's words; a forged webhook would send alerts to someone else's channel
+    expect((await submit('/holds/1/swap', { ...form, oldUrl: SHOP_URL, newUrl: 'https://example.com/new' })).status).toBe(403);
+    expect((await submit('/settings/webhook', { ...form, kind: 'discord', url: 'https://discord.com/api/webhooks/123456/forged' })).status).toBe(403);
+    expect((await submit('/settings/webhook/test', { ...form, kind: 'discord' })).status).toBe(403);
     expect(ledger()).toBe(before);
     expect(mockPost('post_stale').status).toBe('scheduled');
   });
