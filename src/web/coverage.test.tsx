@@ -240,6 +240,16 @@ describe('blindSpots: the posts Lastcall can’t vouch for this week', () => {
     expect(spots.week.map((d) => [d.vouched, d.blind])).toEqual([[1, 0], [0, 2], [0, 2], [0, 0], [0, 0], [0, 0], [0, 0]]);
   });
 
+  it('groups the blind spots by cause, so the pattern shows: most posts first, each with its first post to open', () => {
+    const more = [...rows, post('e', at(70), [link('https://www.etsy.com/listing/2')]), post('k', at(80), [link('https://www.etsy.com/listing/3')])];
+    expect(blindSpots(more, now).groups.map((g) => [g.why, g.host, g.posts, g.firstPostId])).toEqual([
+      ['blocked', 'etsy.com', 3, 'b'],
+      ['page only', 'example.com', 1, 'c'],
+      ['unreadable', 'slow.test', 1, 'd'],
+      ['disconnected', 'shop.bsky', 1, 'f'],
+    ]);
+  });
+
   it('is empty, not alarming, when every post can be vouched for', () => {
     expect(blindSpots([rows[0]!], now).spots).toEqual([]);
   });

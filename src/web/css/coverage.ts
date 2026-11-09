@@ -124,15 +124,11 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 .blind-dots i.is-blind, .ins-key i.blind-sq.is-blind { box-shadow: inset 0 0 0 1.5px var(--fg); background: repeating-linear-gradient(-45deg, transparent 0 2px, color-mix(in srgb, var(--fg) 30%, transparent) 2px 3px); }
 .blind-dots small { font-size: 0.6875rem; color: var(--fg-3); }
 .blind-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.blind-list a { display: grid; grid-template-columns: 6rem minmax(0, 1fr) auto; grid-template-areas: "when words meta" "when why why"; gap: 0.125rem 0.75rem; padding: 0.625rem 0.75rem; border-radius: var(--r-sm);
-  color: var(--fg); text-decoration: none; background: var(--subtle); }
-@media (hover: hover) { .blind-list a:hover { background: var(--hover); } }
-.blind-list time { grid-area: when; font-weight: 650; font-variant-numeric: tabular-nums; }
-.blind-words { grid-area: words; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.blind-why { grid-area: why; display: flex; align-items: center; gap: 0.375rem; font-size: 0.875rem; color: var(--fg-2); }
-.blind-why .i { flex: none; width: 0.875rem; height: 0.875rem; }
-.blind-meta { grid-area: meta; display: flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; color: var(--fg-3); white-space: nowrap; }
-.blind-meta .brand-mark, .blind-meta .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.5rem; }
+.blind-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.blind-list li > .i { flex: none; width: 1rem; height: 1rem; color: var(--fg-2); }
+.blind-why { flex: 1 1 14rem; min-width: 0; }
+.blind-n { font-size: 0.875rem; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.blind-list a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; font-weight: 600; color: var(--fg); white-space: nowrap; }
 
 /* Last 30 days: a route line through four stops, each a number. */
 .ins-did, .ins-health { display: flex; flex-direction: column; }
@@ -173,7 +169,6 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
   .qc { grid-template-columns: repeat(15, minmax(0, 1fr)); row-gap: 0.75rem; }
   .route { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.25rem; }
   .route::before { display: none; }
-  .blind-list a { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "when meta" "words words" "why why"; }
   .blind-week { gap: 0.25rem; }
 }
 

@@ -281,7 +281,9 @@ export function linkReach(rows: TimelineRow[], now: Date, window: number = WINDO
 const BLIND_ORDER = ['disconnected', 'blocked', 'unreadable', 'page only'] as const;
 export type BlindWhy = (typeof BLIND_ORDER)[number];
 export type BlindSpot = UpcomingPost & { host: string; why: BlindWhy; detail?: string };
-export type BlindSpots = { posts: number; week: { date: string; vouched: number; blind: number }[]; spots: BlindSpot[] };
+/** One cause behind several blind spots: a host that blocks checks, a channel that's disconnected, and so on. */
+export type BlindGroup = { why: BlindWhy; host: string; posts: number; firstPostId: string; detail?: string };
+export type BlindSpots = { posts: number; week: { date: string; vouched: number; blind: number }[]; spots: BlindSpot[]; groups: BlindGroup[] };
 const BLIND_DAYS = 7;
 
 /**
@@ -318,7 +320,16 @@ export function blindSpots(rows: TimelineRow[], now: Date): BlindSpots {
       week[day]!.vouched++;
     }
   }
-  return { posts, week, spots };
+  // The pattern: one row per cause (a host, or a disconnected channel), most posts first, then soonest
+  const groups = new Map<string, BlindGroup>();
+  for (const spot of spots) {
+    const host = spot.why === 'disconnected' ? spot.channelName : spot.host;
+    const key = `${spot.why}|${host}`;
+    const group = groups.get(key);
+    if (group) group.posts++;
+    else groups.set(key, { why: spot.why, host, posts: 1, firstPostId: spot.postId, ...(spot.detail && { detail: spot.detail }) });
+  }
+  return { posts, week, spots, groups: [...groups.values()].sort((a, b) => b.posts - a.posts) };
 }
 
 /** Each watched link's checked days in the window (UTC), mapped to that day's last verdict. */
@@ -504,11 +515,11 @@ function Reach({ reach, now, days }: { reach: LinkReach[]; now: Date; days: numb
   );
 }
 
-const BLIND_SAYS: Record<BlindWhy, (s: BlindSpot) => string> = {
-  disconnected: () => 'Its channel is disconnected in Buffer, so it won’t publish',
-  blocked: (s) => `${s.host} blocks automated checks`,
-  unreadable: (s) => `Lastcall couldn’t read ${s.host}${s.detail ? `: ${s.detail}` : ''}`,
-  'page only': (s) => `${s.host} loads, but its stock or status isn’t readable`,
+const BLIND_SAYS: Record<BlindWhy, (g: BlindGroup) => string> = {
+  disconnected: (g) => `${g.host} is disconnected in Buffer, so its posts won’t publish`,
+  blocked: (g) => `${g.host} blocks automated checks`,
+  unreadable: (g) => `Lastcall couldn’t read ${g.host}${g.detail ? `: ${g.detail}` : ''}`,
+  'page only': (g) => `${g.host} loads, but its stock or status isn’t readable`,
 };
 const BLIND_ICON: Record<BlindWhy, IconName> = { disconnected: 'link-break', blocked: 'eye-slash', unreadable: 'question', 'page only': 'monitor' };
 const DAY_DOTS = 6;
@@ -549,22 +560,12 @@ function Blind({ blind }: { blind: BlindSpots }) {
         })}
       </ol>
       <ul class="blind-list">
-        {blind.spots.map((s) => (
+        {blind.groups.map((g) => (
           <li>
-            <a href={evidenceHref(s.postId)}>
-              <time datetime={s.dueAt}>
-                {WEEKDAY.format(new Date(s.dueAt))} {hhmm(new Date(s.dueAt), s.timezone)}
-              </time>
-              <span class="blind-words">{s.excerpt}</span>
-              <span class="blind-why">
-                <Icon name={BLIND_ICON[s.why]} />
-                {curly(BLIND_SAYS[s.why](s))}
-              </span>
-              <span class="blind-meta">
-                <Brand service={s.service} />
-                {s.channelName}
-              </span>
-            </a>
+            <Icon name={BLIND_ICON[g.why]} />
+            <span class="blind-why">{curly(BLIND_SAYS[g.why](g))}</span>
+            <span class="blind-n">{plural(g.posts, 'post')}</span>
+            <a href={evidenceHref(g.firstPostId)}>{g.posts === 1 ? 'Show it' : 'Show the first'}</a>
           </li>
         ))}
       </ul>
