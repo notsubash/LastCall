@@ -85,8 +85,8 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
         <div class="auto-hold">
           <input id="auto-hold" type="checkbox" name="autoHold" value="1" checked aria-describedby="auto-hold-why" />
           <div>
-            <label for="auto-hold">Hold automatically if this sample goes stale</label>
-            <small id="auto-hold-why">Demo shop only. Your other rules stay as they are.</small>
+            <label for="auto-hold">Hold sample posts automatically when they go stale</label>
+            <small id="auto-hold-why">Untick to only be told. Demo shop only: your other rules stay as they are.</small>
           </div>
         </div>
         <p class="submit">

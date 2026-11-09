@@ -91,9 +91,8 @@ async function create(deps: SampleDeps, userId: number, input: { channelId: stri
   const status = created.status === 'draft' ? 'draft' : 'scheduled';
   const queued = toQueuePost({ ...created, channelId: input.channelId, status, metadata: null });
   upsertPosts(db, userId, orgId, [queued], `sample-${randomUUID()}`, deps.now());
-  if (input.autoHold) {
-    for (const reason of item.reasons) setRule(db, userId, reason, 'hold', deps.shopHost);
-  }
+  // The box sets the demo shop's rule either way: unticked must undo an earlier tick, and beat a general hold rule
+  for (const reason of item.reasons) setRule(db, userId, reason, input.autoHold ? 'hold' : 'notify', deps.shopHost);
   logActivity(db, userId, 'sample_created', 'Created a sample post', { postId: created.id }, deps.now());
   return { kind: 'created', postId: created.id };
 }

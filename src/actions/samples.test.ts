@@ -200,9 +200,15 @@ describe('createSample', () => {
     expect(listRules(db, userId)).toEqual(reasons.map((reason) => ({ reason, scopeHost: SHOP, action: 'hold' })));
   });
 
-  it('auto-hold not ticked → no rule', async () => {
+  it('auto-hold not ticked → notify rules scoped to the shop host, so a general hold rule never holds the sample', async () => {
     await createSample(deps, userId, tee);
-    expect(listRules(db, userId)).toEqual([]);
+    expect(listRules(db, userId)).toEqual([{ reason: 'sold out', scopeHost: SHOP, action: 'notify' }]);
+  });
+
+  it('ticked for one sample, then not for the next → the shop rule is notify again (the box is never ignored)', async () => {
+    await createSample(deps, userId, { ...tee, autoHold: true });
+    await createSample(deps, userId, tee);
+    expect(listRules(db, userId)).toEqual([{ reason: 'sold out', scopeHost: SHOP, action: 'notify' }]);
   });
 
   it(`refuses a ${MAX_SAMPLES + 1}th live sample, with 0 requests`, async () => {

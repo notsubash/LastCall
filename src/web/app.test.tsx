@@ -730,7 +730,7 @@ describe('timeline, hold and restore', () => {
         expect(html).toContain(`href="https://shop.example.com${path}"`);
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
-      expect(html).toContain('Demo shop only. Your other rules stay as they are.');
+      expect(html).toContain('Untick to only be told. Demo shop only: your other rules stay as they are.');
     });
 
     it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
