@@ -3,7 +3,10 @@ import { Hono } from 'hono';
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import { EVENTS, JOBS, PRODUCTS, RENAMED, RENAMED_EVENTS, type Product } from './catalogue';
-import { createToggleLimiter, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
+import { createToggleLimiter, demoPath, demoState as stateOf, isDemoItem, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
+
+/** The catalogue key behind a handle: the handle itself, or the item a personal copy (`item~code`) is of. */
+const itemOf = (handle: string): string | undefined => (handle.includes('~') ? (isDemoItem(handle) ? handle.split('~')[0] : undefined) : handle);
 
 // The demo shop (FR-I1): a fictional store on SHOP_HOST with one product in every state Lastcall reads.
 // It answers the same signals real sites give: the Shopify `.js` feed, schema.org JSON-LD and plain HTTP.
@@ -311,7 +314,8 @@ const LastcallMark = () => (
 
 /** The public toggle for a demo item (FR-I1): one button per state it isn't in. */
 function Toggle({ id, state }: { id: string; state: string }) {
-  const others = TOGGLES[id]!.states.filter((s) => s !== state);
+  const others = TOGGLES[itemOf(id)!]!.states.filter((s) => s !== state);
+  const copy = id.includes('~');
   return (
     <section class="toggle" aria-label="Lastcall demo control">
       <p class="toggle-head">
@@ -319,8 +323,10 @@ function Toggle({ id, state }: { id: string; state: string }) {
         Lastcall demo control
       </p>
       <p>
-        Now: <strong>{STATE_LABEL[state]}</strong>. Lastcall checks the posts that link here as soon as you change it. Anyone can change this, and it resets
-        every hour.
+        Now: <strong>{STATE_LABEL[state]}</strong>. Lastcall checks the posts that link here as soon as you change it.{' '}
+        {copy
+          ? 'This is your copy of the item: only posts that link this copy change, and it goes back to normal after a day without changes.'
+          : 'Anyone can change this, and it resets every hour.'}
       </p>
       {others.map((next) => (
         <form method="post" action={`/demo/toggle/${id}`}>
@@ -416,12 +422,12 @@ export function createShopApp(deps: {
   const fromNow = (days: number) => new Date(deps.now().getTime() + days * DAY_MS).toISOString();
 
   /** The toggled state of a demo item, or undefined for an item with no demo_items row (its state is in the catalogue). */
-  const demoState = (id: string): string | undefined =>
-    (deps.db.prepare('SELECT state FROM demo_items WHERE id = ?').get(id) as { state: string } | undefined)?.state;
+  const demoState = (id: string): string | undefined => stateOf(deps.db, id);
 
   /** The catalogue product, with a toggled product's stock from demo_items. A deleted one is not found. */
   const find = (handle: string): Product | undefined => {
-    const product = PRODUCTS[handle];
+    const key = itemOf(handle);
+    const product = key === undefined ? undefined : PRODUCTS[key];
     const state = product && demoState(handle);
     if (!product || state === undefined) return product;
     if (state === 'deleted') return undefined;
@@ -430,7 +436,8 @@ export function createShopApp(deps: {
 
   /** The catalogue event, with a toggled event's status and offer from demo_items. */
   const findEvent = (slug: string) => {
-    const event = EVENTS[slug];
+    const key = itemOf(slug);
+    const event = key === undefined ? undefined : EVENTS[key];
     const state = event && demoState(slug);
     if (!event || state === undefined) return event;
     if (state === 'cancelled') return { name: event.name, status: 'EventCancelled' as const };
@@ -439,7 +446,8 @@ export function createShopApp(deps: {
 
   /** The catalogue job; a toggled job that is closed reads as closed yesterday. */
   const findJob = (slug: string) => {
-    const job = JOBS[slug];
+    const key = itemOf(slug);
+    const job = key === undefined ? undefined : JOBS[key];
     return job && demoState(slug) === 'closed' ? { ...job, openDays: -1 } : job;
   };
 
@@ -685,13 +693,14 @@ export function createShopApp(deps: {
     const id = c.req.param('id');
     const form = await c.req.parseBody();
     const state = typeof form.state === 'string' ? form.state : '';
-    const item = TOGGLES[id];
+    const key = itemOf(id);
+    const item = key === undefined || !isDemoItem(id) ? undefined : TOGGLES[key];
     if (!item?.states.includes(state)) return c.text('Unknown demo item or state', 400);
     // Caddy appends the client's address last; without a proxy (local runs) every toggle shares one bucket.
     const ip = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || 'direct';
     if (!allowToggle(ip)) return c.text('Too many toggles. Try again in a minute.', 429);
     if (setDemoState(deps.db, id, state, deps.now())) deps.onDemoChange?.(id);
-    return c.redirect(item.path, 303);
+    return c.redirect(demoPath(id), 303);
   });
 
   // The nav's "Tea": HTTP 418, and a teapot that pours when pressed. Not a demo item; it changes no state.

@@ -1,5 +1,5 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
-import { TOGGLES } from '../demo/toggles';
+import { demoPath, TOGGLES } from '../demo/toggles';
 import { DemoAssets, DemoScript } from './home';
 import { Brand } from './brands';
 import { Icon, type IconName } from './icons';
@@ -21,7 +21,7 @@ const splitLabel = (label: string): [string, string] => {
   return at < 0 ? [label, ''] : [label.slice(0, at), label.slice(at + 2, -1)];
 };
 
-function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopHost: string; csrf: string }) {
+function TrialForm({ channels, shopHost, copy, csrf }: { channels: TryChannel[]; shopHost: string; copy: string; csrf: string }) {
   const first = channels.findIndex((x) => !x.disconnected);
   return (
     <form class="trial" method="post" action="/samples" {...BUSY}>
@@ -69,7 +69,7 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
                     <span class="pick-state">{s}</span>
                   ))}
                 </span>
-                <a class="pick-shop" href={`https://${shopHost}${TOGGLES[id]!.path}`} target="_blank" rel="noopener">
+                <a class="pick-shop" href={`https://${shopHost}${demoPath(`${id}~${copy}`)}`} target="_blank" rel="noopener">
                   Open demo shop
                   <Icon name="arrow-square-out" />
                 </a>
@@ -106,7 +106,7 @@ function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopH
   );
 }
 
-export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; csrf: string; demoDown: boolean; error?: string }) {
+export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; copy: string; csrf: string; demoDown: boolean; error?: string }) {
   const { channels, samples, shopHost, csrf } = props;
   const full = samples >= MAX_SAMPLES;
   const connected = channels.some((c) => !c.disconnected);
@@ -176,7 +176,7 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
         ) : !connected ? (
           <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
         ) : (
-          <TrialForm channels={channels} shopHost={shopHost} csrf={csrf} />
+          <TrialForm channels={channels} shopHost={shopHost} copy={props.copy} csrf={csrf} />
         )}
       </section>
       {samples > 0 && (

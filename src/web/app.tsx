@@ -27,7 +27,7 @@ import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
 import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
-import { TOGGLES } from '../demo/toggles';
+import { copyCode, demoPath } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
@@ -128,7 +128,7 @@ export function createApp(deps: AppDeps): Hono {
   const queuedItems = new Set<string>();
   const onDemoChange = (id: string) => {
     const { db, now } = deps;
-    const keys = makeShopLinksDue(db, deps.config.shopHost, TOGGLES[id]!.path, now());
+    const keys = makeShopLinksDue(db, deps.config.shopHost, demoPath(id), now());
     if (queuedItems.has(id)) return;
     queuedItems.add(id);
     const job = demoChecks.then(async () => {
@@ -435,6 +435,7 @@ export function createApp(deps: AppDeps): Hono {
         channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
         samples={liveSampleIds(deps.db, userId).length}
         shopHost={deps.config.shopHost}
+        copy={copyCode(deps.config.sessionSecret, userId)}
         demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
         {...(error && { error })}
@@ -455,7 +456,7 @@ export function createApp(deps: AppDeps): Hono {
     const { id, sessionEpoch } = session.user;
     const form = await c.req.parseBody();
     const text = (key: string) => (typeof form[key] === 'string' ? (form[key] as string) : '');
-    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1' }));
+    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1', copy: copyCode(deps.config.sessionSecret, id) }));
     if (outcome instanceof Response) return outcome;
     if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why]), 400);
     if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`), 502);

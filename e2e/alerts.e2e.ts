@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { setShop, signIn, tick, world } from './helpers';
+import { setShop, signIn, tick, world, myCopy } from './helpers';
 
 // Team alerts (ADR-0012), first in the run: sample posts may act automatically 6 times a day (decision 5.67), and the
 // other files spend that allowance.
@@ -23,7 +23,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page, baseURL }) => {
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
+  await setShop(page.request, baseURL!, await myCopy(page), 'in_stock');
   await page.goto('/try');
   const button = page.getByRole('button', { name: /Delete sample posts/ });
   if (await button.count()) await button.click();
@@ -40,7 +40,7 @@ test('team alerts: connecting Discord sends a test with Lastcall’s avatar, and
   expect((await page.request.get('/brand/apple-touch-icon.png')).headers()['content-type']).toBe('image/png');
 
   const sample = await createSample(page);
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await tick(page.request);
   const said = (await world(page.request)).chat.map((m) => String(m.body.content ?? ''));
   expect(said.some((c) => /held/i.test(c) && c.includes(sample.text!.slice(0, 20)))).toBe(true);

@@ -9,6 +9,7 @@ import type { FetchResult } from '../fetcher/fetcher';
 import { createMockBuffer, type MockChannel } from '../../test/support/mockBuffer';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createApp } from './app';
+import { copyCode } from '../demo/toggles';
 import { csrfToken } from './session';
 
 // FR-I3, P4-03: the whole judge path on a fresh account with one channel, from sign-in to "Delete sample posts", in
@@ -90,8 +91,10 @@ describe('the judge path (P4-03)', () => {
         headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ csrf, ...form }).toString(),
       });
-    const toggle = async (state: string) => {
-      const res = await app.request(`http://${config.shopHost}/demo/toggle/lastcall-tee`, {
+    // The sample links this user's own copy of the tee; the shared tee is anyone's
+    const copy = `lastcall-tee~${copyCode(config.sessionSecret, userId)}`;
+    const toggle = async (state: string, item = copy) => {
+      const res = await app.request(`http://${config.shopHost}/demo/toggle/${item}`, {
         method: 'POST',
         headers: { host: config.shopHost, 'content-type': 'application/x-www-form-urlencoded' },
         body: `state=${state}`,
@@ -109,6 +112,13 @@ describe('the judge path (P4-03)', () => {
     step('sample');
     const sample = buffer.state.posts[0]!;
     const { text, dueAt } = sample;
+    expect(text).toContain(`https://${config.shopHost}/products/${copy}`);
+
+    // Another visitor marks the shared tee sold out: this user's sample isn't touched, and nothing is sent to Buffer
+    const beforeShared = ledger();
+    await toggle('sold_out', 'lastcall-tee');
+    expect(sample.status).toBe('scheduled');
+    expect(ledger()).toBe(beforeShared);
 
     // 4. Sold out → the toggle's check → held at once.
     await toggle('sold_out');

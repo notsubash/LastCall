@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { advance, setShop, signIn, tick, watchErrors, world } from './helpers';
+import { advance, setShop, signIn, tick, watchErrors, world, myCopy } from './helpers';
 
 // What happens to a held post, end to end: the user changing it in Buffer, the automatic restore, Quick Swap,
 // Notify-only, Ignore link, Check links now, team alerts, Hush, the toggle limit, and Delete my data last.
@@ -46,13 +46,13 @@ test.beforeEach(async ({ page }) => {
 });
 
 test.afterEach(async ({ page, baseURL }) => {
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
+  await setShop(page.request, baseURL!, await myCopy(page), 'in_stock');
   await deleteSamples(page);
 });
 
 test('a held post the user scheduled by hand in Buffer is released, never moved (FR-F7)', async ({ page, baseURL }) => {
   const sample = await createSample(page, false);
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await holdByHand(page, sample.id);
   expect((await post(page, sample.id))?.status).toBe('draft');
 
@@ -66,7 +66,7 @@ test('a held post the user scheduled by hand in Buffer is released, never moved 
 
 test('a held post whose words the user edited is restored with their words, exactly (non-negotiable 3)', async ({ page, baseURL }) => {
   const sample = await createSample(page, false);
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await holdByHand(page, sample.id);
   const theirs = `${sample.text} (edited by hand, with an emoji 🎉)`;
   await page.request.post('/__e2e/edit', { data: { id: sample.id, text: theirs } });
@@ -78,9 +78,9 @@ test('a held post whose words the user edited is restored with their words, exac
 
 test('back in stock: the held post restores on its own after the second Fresh check, at its time, and says so', async ({ page, baseURL }) => {
   const sample = await createSample(page, true);
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   expect((await post(page, sample.id))?.status).toBe('draft');
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
+  await setShop(page.request, baseURL!, await myCopy(page), 'in_stock');
   expect((await post(page, sample.id))?.status, 'one Fresh check is not enough').toBe('draft');
   await advance(page.request, 6);
   await tick(page.request);
@@ -92,7 +92,7 @@ test('back in stock: the held post restores on its own after the second Fresh ch
 
 test('Quick Swap: a working link replaces the dead one, only that, and the post goes back to its time', async ({ page, baseURL }) => {
   const sample = await createSample(page, false);
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await holdByHand(page, sample.id);
   await openEvidence(page, sample.id);
   const fresh = 'https://shop.localhost/products/night-shift-tee';
@@ -100,7 +100,7 @@ test('Quick Swap: a working link replaces the dead one, only that, and the post 
   await row(page, sample.id).getByRole('button', { name: 'Check and swap' }).click();
   await expect.poll(async () => (await post(page, sample.id))?.status).toBe('scheduled');
   const swapped = (await post(page, sample.id))!;
-  expect(swapped.text).toBe(sample.text!.replace('https://shop.localhost/products/lastcall-tee', fresh));
+  expect(swapped.text).toBe(sample.text!.replace(`https://shop.localhost/products/${await myCopy(page)}`, fresh));
   expect(swapped.dueAt).toBe(sample.dueAt);
 });
 
@@ -108,7 +108,7 @@ test('Notify only: a Stale post is flagged and emailed, and nothing is sent to B
   const errors = watchErrors(page);
   const sample = await createSample(page, false);
   const before = (await world(page.request)).ledger;
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await tick(page.request);
   expect((await post(page, sample.id))?.status).toBe('scheduled');
   expect((await world(page.request)).ledger, 'no Buffer request for a notify-only Stale').toBe(before);

@@ -9,7 +9,7 @@ import { finishLoggedWrite, heldTagFor, liveHold, releaseHold, saveHeldTag } fro
 import { getGrantForUser } from '../db/accounts';
 import { liveSampleIds, upsertPosts } from '../db/queue';
 import { setRule } from '../db/rules';
-import { TOGGLES } from '../demo/toggles';
+import { demoPath } from '../demo/toggles';
 import { parseSyncPage } from '../sync/parse';
 import { toQueuePost } from '../sync/sync';
 import type { HoldDeps } from './holdEngine';
@@ -41,11 +41,14 @@ export type SampleOutcome =
   | { kind: 'failed'; message: string };
 
 /** Under the user lock: the limit check and the create can't interleave with another create, a hold or a sync. */
-export function createSample(deps: SampleDeps, userId: number, input: { channelId: string; item: string; autoHold: boolean }): Promise<SampleOutcome> {
+/** `copy` is the user's personal copy code: the sample links their own copy of the item, so nobody else's toggle holds it. */
+export type SampleInput = { channelId: string; item: string; autoHold: boolean; copy?: string };
+
+export function createSample(deps: SampleDeps, userId: number, input: SampleInput): Promise<SampleOutcome> {
   return withUserLock(userId, () => create(deps, userId, input));
 }
 
-async function create(deps: SampleDeps, userId: number, input: { channelId: string; item: string; autoHold: boolean }): Promise<SampleOutcome> {
+async function create(deps: SampleDeps, userId: number, input: SampleInput): Promise<SampleOutcome> {
   const { db } = deps;
   const item = SAMPLE_ITEMS[input.item];
   if (!item) return { kind: 'refused', why: 'unknown item' };
@@ -63,7 +66,7 @@ async function create(deps: SampleDeps, userId: number, input: { channelId: stri
   const now = deps.now();
   const post = {
     channelId: input.channelId,
-    text: `${SAMPLE_OPENING} https://${deps.shopHost}${TOGGLES[input.item]!.path}`,
+    text: `${SAMPLE_OPENING} https://${deps.shopHost}${demoPath(input.copy ? `${input.item}~${input.copy}` : input.item)}`,
     schedulingType: 'automatic' as const,
     mode: 'customScheduled' as const,
     // Whole minutes: Buffer may not keep seconds, and the recovery read below matches on the minute.

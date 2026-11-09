@@ -726,8 +726,9 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain(`value="${channel.id}"`);
       expect(html).toMatch(/value="chan_off"[^>]*disabled/);
       expect(html).toContain('Reconnect it in Buffer');
+      // Each link opens this user's own copy of the item, so their toggles never hold anyone else's sample
       for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/products/lastcall-cap']) {
-        expect(html).toContain(`href="https://shop.example.com${path}"`);
+        expect(html).toMatch(new RegExp(`href="https://shop\\.example\\.com${path}~[a-z0-9]{6}"`));
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
       expect(html).toContain('Untick to only be told. Demo shop only: your other rules stay as they are.');

@@ -12,7 +12,7 @@ import { checkDueMedia } from './scheduler/mediaJob';
 import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
 import { openDb } from './db/db';
-import { resetDemo, TOGGLES } from './demo/toggles';
+import { demoPath, resetDemo } from './demo/toggles';
 import { checkerUserAgent, createFetcher, withLocalShop } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
@@ -95,7 +95,7 @@ startScheduler({
     await reconcile(holdDeps, { olderThanMs: 60_000 });
   },
   resetDemo: () => {
-    for (const id of resetDemo(db, now())) makeShopLinksDue(db, config.shopHost, TOGGLES[id]!.path, now());
+    for (const id of resetDemo(db, now())) makeShopLinksDue(db, config.shopHost, demoPath(id), now());
   },
   // Emails when Resend is configured; chat alerts (ADR-0012) whenever a user has set a webhook
   sendEmails: async () => {

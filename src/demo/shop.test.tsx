@@ -407,6 +407,44 @@ describe('public toggles', () => {
   const userRows = () =>
     ['posts', 'holds', 'rules', 'notifications'].map((t) => (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
 
+  describe('personal copies', () => {
+    const COPY = 'k7f3q2';
+
+    it.each([
+      { item: 'lastcall-tee', path: '/products/lastcall-tee', to: 'sold_out', says: 'Sold out' },
+      { item: 'lastcall-live', path: '/events/lastcall-live', to: 'cancelled', says: 'Cancelled' },
+      { item: 'barista', path: '/jobs/barista', to: 'closed', says: 'Closed' },
+    ])('$item~code is its own copy: its control changes only it, and the shared page stays as it was', async ({ item, path, to, says }) => {
+      const copy = `${item}~${COPY}`;
+      const page = await (await shop.request(`${path}~${COPY}`)).text();
+      expect(page).toContain(`action="/demo/toggle/${copy}"`);
+      expect(page).toContain('your copy');
+
+      const res = await toggle(copy, to);
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(`${path}~${COPY}`);
+      expect(changed).toEqual([copy]);
+      expect(await (await shop.request(`${path}~${COPY}`)).text()).toContain(says);
+      expect(await (await shop.request(path)).text()).not.toContain(`data-stamp="${says}"`);
+      expect(await (await shop.request(`${path}~zzzzzz`)).text()).not.toContain(`data-stamp="${says}"`);
+    });
+
+    it('a copy of the tee answers its Shopify feed and goes away when deleted, like the real one', async () => {
+      expect(await (await shop.request(`/products/lastcall-tee~${COPY}.js`)).json()).toMatchObject({ available: true });
+      await toggle(`lastcall-tee~${COPY}`, 'sold_out');
+      expect(await (await shop.request(`/products/lastcall-tee~${COPY}.js`)).json()).toMatchObject({ available: false });
+      await toggle(`lastcall-cap~${COPY}`, 'deleted');
+      expect((await shop.request(`/products/lastcall-cap~${COPY}`)).status).toBe(404);
+      expect((await shop.request('/products/lastcall-cap')).status).toBe(200);
+    });
+
+    it('only the four items have copies: anything else is a 404, and a bad code is refused', async () => {
+      expect((await shop.request(`/products/sold-out-tee~${COPY}`)).status).toBe(404);
+      expect((await shop.request('/products/lastcall-tee~NOPE!')).status).toBe(404);
+      expect((await toggle('lastcall-tee~NOPE!', 'sold_out')).status).toBe(400);
+    });
+  });
+
   it.each([
     { path: '/products/lastcall-tee', id: 'lastcall-tee', others: ['sold_out'] },
     { path: '/events/lastcall-live', id: 'lastcall-live', others: ['sold_out', 'cancelled'] },

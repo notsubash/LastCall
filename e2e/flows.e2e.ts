@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { expectNoWrappedTimes, setShop, signIn, tick, toggleShop, watchErrors, world } from './helpers';
+import { expectNoWrappedTimes, setShop, signIn, tick, toggleShop, watchErrors, world, myCopy } from './helpers';
 
 // The flows a judge and a real user go through, by clicking, against the mock Buffer. Each test checks the page
 // (what the user sees) and the mock Buffer (what really happened to the post). One world per project, so the tests
@@ -40,14 +40,16 @@ test('the judge path, by clicking: sample, sold out → Held, in stock, restore,
   const start = (await world(page.request)).ledger;
   const sample = await createSample(page);
 
-  await toggleShop(page, '/products/lastcall-tee', /Mark sold out/);
+  await toggleShop(page, `/products/${await myCopy(page)}`, /Mark sold out/);
   await page.goto('/');
   await expect(row(page, sample.id)).toContainText('Held');
   const held = (await world(page.request)).posts.find((p) => p.id === sample.id)!;
   expect(held.status).toBe('draft');
+  // The sample links this user's own copy: a post linking the shared tee isn't touched
+  expect((await world(page.request)).posts.find((p) => p.id === 'post_seed_1')?.status).toBe('scheduled');
   expect(held.text).toBe(sample.text);
 
-  await toggleShop(page, '/products/lastcall-tee', /Mark in stock/);
+  await toggleShop(page, `/products/${await myCopy(page)}`, /Mark in stock/);
   await page.goto('/');
   await row(page, sample.id).getByRole('button', { name: /Restore/ }).click();
   await expect.poll(async () => (await world(page.request)).posts.find((p) => p.id === sample.id)?.status).toBe('scheduled');
@@ -66,7 +68,7 @@ test('calendar: Next post reaches a held sample months out, it shows once, its c
   const errors = watchErrors(page);
   const sample = await createSample(page, 'lastcall-tee', false);
   // Held by hand, so the card carries the long "Held: sold out, was …" chip
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
   await page.goto('/?view=list');
   await row(page, sample.id).getByRole('button', { name: 'Hold post' }).click();
   await expect.poll(async () => (await world(page.request)).posts.find((p) => p.id === sample.id)?.status).toBe('draft');
@@ -91,7 +93,7 @@ test('calendar: Next post reaches a held sample months out, it shows once, its c
   await expect(page.locator('#live-calendar')).toBeVisible();
   await page.getByRole('link', { name: 'Previous month' }).or(page.getByRole('link', { name: 'Next month' })).first().click();
   await expect(page.locator('#live-calendar')).toBeVisible();
-  await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
+  await setShop(page.request, baseURL!, await myCopy(page), 'in_stock');
   await deleteSamples(page);
   expect(errors).toEqual([]);
 });
