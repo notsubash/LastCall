@@ -15,6 +15,10 @@ import { matchKey } from '../core/url/links';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createApp, type AppDeps } from './app';
 import { csrfToken } from './session';
+import { UI_SCRIPT } from './pages';
+
+/** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
+const withoutUi = (html: string) => html.replace(`<script>${UI_SCRIPT}</script>`, '');
 
 describe('GET /health', () => {
   it('returns 200 and { ok: true }', async () => {
@@ -28,7 +32,7 @@ describe('GET /health', () => {
 });
 
 describe('design assets and error pages', () => {
-  it('serves the two fonts with a long cache, and nothing else from /fonts', async () => {
+  it('serves the font with a long cache, and nothing else from /fonts', async () => {
     const app = createApp({ config } as AppDeps);
 
     const font = await app.request('/fonts/sofia-sans.woff2');
@@ -121,6 +125,8 @@ class CookieJar {
 const setCookieFor = (res: Response, name: string) => res.headers.getSetCookie().find((l) => l.startsWith(`${name}=`));
 const count = (db: Database, table: string) =>
   (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
+/** A page's text as a reader hears it: tags gone, spaces collapsed. */
+const words = (html: string) => html.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ');
 
 describe('OAuth sign-in and pages', () => {
   let db: Database;
@@ -459,6 +465,23 @@ describe('OAuth sign-in and pages', () => {
       expect(count(db, 'buffer_requests')).toBe(0);
     });
 
+    it('signed out → the demo poster in the page, then its versioned script and styles, cached for good', async () => {
+      const html = await (await home()).text();
+      expect(html).toMatch(/role="img" aria-label="A demo of Lastcall\./);
+      expect(html).toContain('class="demo-poster demo-poster-wide"');
+      expect(html).toContain('2 posts held, and nothing needs you');
+      expect(html).toContain('Held automatically: job closed');
+      const assets = [...html.matchAll(/(?:src|href)="(\/(?:demo\.js|demo\.css|kit\/stageshow\.css)\?v=[0-9a-f]{10})"/g)].map((m) => m[1]!);
+      expect(assets).toHaveLength(3);
+      for (const url of assets) {
+        const res = await app.request(`${BASE}${url}`);
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+        expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+      }
+      expect(bufferCalls).toBe(0);
+    });
+
     it('signed in → the timeline from the DB, with no Buffer request right after sign-in', async () => {
       const jar = await signIn();
       const callsBefore = bufferCalls;
@@ -470,6 +493,22 @@ describe('OAuth sign-in and pages', () => {
       expect(html.startsWith('<!doctype html>')).toBe(true);
       expect(html).toContain('user@example.com');
       expect(html).toContain('Your queue has no upcoming posts');
+      expect(bufferCalls).toBe(callsBefore);
+    });
+
+    it('Sign out sits in the rail, clears the session cookie and lands on the signed-out page, with no Buffer request', async () => {
+      const jar = await signIn();
+      expect(await (await home(jar.header())).text()).toContain('action="/auth/logout"');
+      const callsBefore = bufferCalls;
+
+      const res = await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header() } });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?signed_out=1');
+      expect(res.headers.get('set-cookie')).toMatch(/lc_session=;.*Max-Age=0/);
+      await expectSignedOut(await home());
+      // The landing says it happened, and that nothing was lost
+      expect(await (await app.request(`${BASE}/?signed_out=1`)).text()).toContain('<b>You’re signed out.</b> Your settings and held posts are kept.');
       expect(bufferCalls).toBe(callsBefore);
     });
 
@@ -492,7 +531,7 @@ describe('OAuth sign-in and pages', () => {
       const res = await home(jar.header());
 
       expect(res.status).toBe(200);
-      expect(await res.text()).toContain('Last sync failed');
+      expect(await res.text()).toContain('Couldn’t reach Buffer on the last sync.');
     });
 
     it('expired grant whose refresh is refused → "Sign in again" and no Buffer request', async () => {
@@ -587,6 +626,10 @@ describe('timeline, hold and restore', () => {
   let cookie: string;
   let gateOpen: boolean;
   let freezeRuns: Promise<void>[];
+  let fetched: string[];
+  /** Messages posted to a Discord webhook, and the status the fake answers with. */
+  let chat: { url: string; body: Record<string, unknown> }[];
+  let chatStatus: number;
 
   const ledger = () => count(db, 'buffer_requests');
   const mockPost = (id: string) => buffer.state.posts.find((p) => p.id === id)!;
@@ -635,10 +678,21 @@ describe('timeline, hold and restore', () => {
       post('post_plain', 'Thanks for coming <script>alert(1)</script>', { dueAt: '2026-11-03T15:00:00.000Z' }),
     ];
     saveOrganizations(db, userId, buffer.state.organizations, clock);
-    const fetchPage = async () => ({ ok: false as const, error: 'network' as const, redirects: [] });
+    fetched = [];
+    const fetchPage = async (url: string) => {
+      fetched.push(url);
+      return { ok: false as const, error: 'network' as const, redirects: [] };
+    };
     gateOpen = false;
     freezeRuns = [];
-    app = createApp({ config, db, fetch: buffer.fetch, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen, onFreezeRun: (job) => freezeRuns.push(job) });
+    chat = [];
+    chatStatus = 204;
+    const routed = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (!/^https:\/\/(discord\.com|hooks\.slack\.com)\//.test(String(url))) return buffer.fetch(url, init);
+      chat.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(null, { status: chatStatus });
+    }) as typeof fetch;
+    app = createApp({ config, db, fetch: routed, now: () => clock, tokens, sleep, fetchPage, autoHoldAllowed: () => gateOpen, onFreezeRun: (job) => freezeRuns.push(job) });
     cookie = await sessionCookie(userId);
   });
   afterEach(() => db.close());
@@ -658,11 +712,11 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain(`value="${channel.id}"`);
       expect(html).toMatch(/value="chan_off"[^>]*disabled/);
       expect(html).toContain('Reconnect it in Buffer');
-      for (const path of ['/products/lastcall-tee', '/events/harbour-gig', '/jobs/barista', '/products/tidewater-cap']) {
+      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/products/lastcall-cap']) {
         expect(html).toContain(`href="https://shop.example.com${path}"`);
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
-      expect(html).toContain('This turns on automatic holds for the demo shop only. Your other rules stay as they are.');
+      expect(html).toContain('Demo shop only. Your other rules stay as they are.');
     });
 
     it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
@@ -675,7 +729,7 @@ describe('timeline, hold and restore', () => {
       expect(res.headers.get('location')).toBe('/?notice=sample_created');
       expect(ledger() - before).toBe(1);
       const html = await (await home('/?notice=sample_created')).text();
-      expect(html).toContain('Sample post created, scheduled 6 months ahead.');
+      expect(html).toContain('<b>Sample post created.</b> It’s scheduled 6 months ahead.');
       expect(html).toContain('Lastcall test post. Safe to delete.');
       expect(html).toContain('>Sample<');
     });
@@ -741,7 +795,7 @@ describe('timeline, hold and restore', () => {
 
       const html = await (await home()).text();
 
-      expect(html).toContain('Buffer is busy. Lastcall will sync again in about 4 minutes.');
+      expect(html).toContain('Buffer asked Lastcall to slow down.</b> Lastcall syncs again in about 4 minutes.');
       expect(html).toContain('class="headline"');
     });
 
@@ -767,7 +821,7 @@ describe('timeline, hold and restore', () => {
       db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
 
       for (const path of ['/?live=1', '/try']) {
-        expect(await (await home(path)).text()).toContain('The demo shop isn&#39;t answering right now. Try again in a minute.');
+        expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now.');
       }
     });
 
@@ -783,11 +837,96 @@ describe('timeline, hold and restore', () => {
     });
   });
 
-  it('W5.6 the first-scan summary links to the coverage report, which lists the host', async () => {
-    expect(await (await home()).text()).toContain('href="/coverage"');
-    const html = await (await home('/coverage')).text();
+  it('W5.6 the first-scan summary links to Insights, which lists the host; the old coverage address redirects', async () => {
+    expect(await (await home()).text()).toContain('href="/insights"');
+    const html = await (await home('/insights')).text();
     expect(html).toContain(new URL(SHOP_URL).hostname);
-    expect(html).toContain('We can read 1 of 1 link.');
+    expect(html).toContain('Lastcall can read 1 of 1 link.');
+    const old = await home('/coverage');
+    expect(old.status).toBe(301);
+    expect(old.headers.get('location')).toBe('/insights');
+  });
+
+  it('docs and info pages keep the app’s rail when signed in, with Docs lit, instead of the signed-out masthead', async () => {
+    await home();
+    const docs = await (await home('/docs/holds')).text();
+    expect(docs).toContain('<aside class="rail" id="rail">');
+    const docsLink = (html: string) => /<a class="button ghost small rail-docs[^>]*>/.exec(html)![0];
+    expect(docsLink(docs)).toContain('aria-current="page"');
+    expect(docs).not.toContain('class="button solid small" href="/auth/login"');
+    const privacy = await (await home('/privacy')).text();
+    expect(privacy).toContain('<aside class="rail" id="rail">');
+    expect(docsLink(privacy)).not.toContain('aria-current');
+  });
+
+  it('Insights filters by channel and period, as links that work without script; an unknown channel shows all', async () => {
+    buffer.state.channels.push({ ...channel, id: 'chan_two', name: 'two.bsky.social' });
+    await home();
+    const all = await (await home('/insights')).text();
+    expect(all).toMatch(/<nav[^>]*class="ins-filters"[^>]*data-keep-place/);
+    expect(all).toMatch(/href="\/insights" aria-current="true"[^>]*>[\s\S]*?All channels/);
+    expect(all).toContain('href="/insights?channel=chan_two"');
+    expect(all).toContain('Lastcall can read 1 of 1 link.');
+
+    const two = await (await home('/insights?channel=chan_two&days=7')).text();
+    expect(two).toMatch(/href="\/insights\?channel=chan_two&amp;days=7" aria-current="true"/);
+    expect(two).toContain('Your next 7 days on two.bsky.social, and what Lastcall did in the last 7.');
+    expect(two).toContain('No links in your queue yet.');
+    expect(two).toContain('href="/insights"');
+
+    expect(await (await home('/insights?channel=nope&days=12')).text()).toContain('Lastcall can read 1 of 1 link.');
+  });
+
+  describe('check links now', () => {
+    const OTHER_URL = 'https://other.example.org/products/mug';
+    const seedOtherUser = () => {
+      db.prepare("INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (99, 'acct_other', 'o@example.com', ?)").run(clock.toISOString());
+      db.prepare(
+        `INSERT INTO posts (user_id, id, org_id, channel_id, status, text_excerpt, text_hash, updated_at)
+         VALUES (99, 'post_other', 'o', 'c', 'scheduled', 'x', 'h', ?)`,
+      ).run(clock.toISOString());
+      db.prepare('INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)').run(matchKey(OTHER_URL), OTHER_URL, 'shopify-feed', clock.toISOString());
+      db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source, ignored) VALUES (99, 'post_other', ?, 'text', 0)").run(matchKey(OTHER_URL));
+    };
+
+    it("checks only the user's own links, with 0 Buffer requests, and says how many", async () => {
+      await home();
+      seedOtherUser();
+      const before = ledger();
+      const res = await submit('/check', { csrf: csrf() });
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/?notice=checked&n=1');
+      expect(fetched.length).toBeGreaterThan(0);
+      expect(fetched.every((url) => url.includes('shop.example.com'))).toBe(true);
+      expect(ledger()).toBe(before);
+      expect(await (await home('/?notice=checked&n=1')).text()).toContain('Checked 1 link.');
+    });
+
+    it('from the calendar, comes back to the calendar', async () => {
+      await home();
+      expect(await (await home('/?view=calendar')).text()).toMatch(/action="\/check"[\s\S]*?name="view" value="calendar"/);
+      const res = await submit('/check', { csrf: csrf(), view: 'calendar' });
+      expect(res.headers.get('location')).toBe('/?view=calendar&notice=checked&n=1');
+    });
+
+    it('runs at most once every 5 minutes per user, and the button shows the wait', async () => {
+      await home();
+      await submit('/check', { csrf: csrf() });
+      const checks = fetched.length;
+      const again = await submit('/check', { csrf: csrf() });
+      expect(again.headers.get('location')).toBe('/?notice=check_wait');
+      expect(fetched.length).toBe(checks);
+      expect(await (await home()).text()).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Check again in 5 min/);
+      clock = new Date(clock.getTime() + 5 * 60_000);
+      expect((await submit('/check', { csrf: csrf() })).headers.get('location')).toBe('/?notice=checked&n=1');
+      expect(fetched.length).toBeGreaterThan(checks);
+    });
+
+    it('needs the CSRF token', async () => {
+      await home();
+      expect((await submit('/check', {})).status).toBe(403);
+      expect(fetched).toEqual([]);
+    });
   });
 
   describe('freeze (FR-F6)', () => {
@@ -797,41 +936,71 @@ describe('timeline, hold and restore', () => {
       return res;
     };
 
-    it('the page lists each organization with what a freeze would hold, and carries no script', async () => {
+    it('the settings page lists each organization with what a hush would hold, and carries no script', async () => {
       await home();
-      const html = await (await home('/freeze')).text();
-      expect(html).toContain('Fake Org One');
-      expect(html).toContain('2 posts upcoming, 0 posts frozen.');
-      expect(html).toContain('Freeze Fake Org One');
-      expect(html).not.toContain('Unfreeze Fake Org One');
-      expect(html).not.toContain('<script');
+      const html = await (await home('/settings')).text();
+      expect(html).toContain('id="freeze"');
+      expect(words(html)).toContain('Fake Org One');
+      expect(words(html)).toContain('2 posts upcoming · 0 hushed');
+      expect(words(html)).toContain('Hush Fake Org One');
+      expect(words(html)).not.toContain('Unhush Fake Org One');
+      expect(withoutUi(html)).not.toContain('<script');
     });
 
-    it('a signed-out visitor sees the sign-in page', async () => {
-      const res = await app.request(`${BASE}/freeze`);
-      expect(await res.text()).toContain('Sign in with Buffer');
+    it('Hush asks first, and for how long: the popover offers 24 hours, 72 hours or everything, each with its count', async () => {
+      await home();
+      const html = await (await home('/settings')).text();
+      const opener = /<button type="button"[^>]*popovertarget="([^"]+)"[^>]*>(?:(?!<\/button>)[\s\S])*Hush Fake Org One/.exec(html);
+      expect(opener).not.toBeNull();
+      const pop = new RegExp(`<div id="${opener![1]}" popover="auto"[\\s\\S]*?</form>\\s*</div>`).exec(html)?.[0] ?? '';
+      expect(words(pop)).toContain('Hush Fake Org One?');
+      expect(pop).toContain('popovertargetaction="hide"');
+      expect(pop).toMatch(/<form method="post" action="\/freeze"/);
+      expect(pop).toContain(`name="csrf" value="${csrf()}"`);
+      expect(pop).toContain(`name="org" value="${ORG}"`);
+      expect([...pop.matchAll(/name="window" value="(\w+)"/g)].map((m) => m[1])).toEqual(['24', '72', 'all']);
+      expect(words(pop)).toContain('Next 24 hours0 postsNext 72 hours1 postEverything, 30 days2 posts');
+      // The 24-hour window is empty here, so the 72-hour one is chosen, never a disabled radio.
+      expect(pop).toMatch(/value="24" disabled/);
+      expect(pop).toMatch(/value="72" checked/);
     });
 
-    it('POST /freeze holds the organization, reports it, and the timeline points to Unfreeze', async () => {
+    it('POST /freeze with window=24 hushes only the posts due in the next 24 hours', async () => {
+      await home();
+      const cutoff = new Date(clock.getTime() + 24 * 3_600_000).toISOString();
+
+      await submit('/freeze', { csrf: csrf(), org: ORG, window: '24' });
+      await Promise.all(freezeRuns);
+
+      for (const p of buffer.state.posts) expect(p.status).toBe(p.dueAt <= cutoff ? 'draft' : 'scheduled');
+    });
+
+    it('GET /freeze moves to the freeze section of settings', async () => {
+      const res = await home('/freeze');
+      expect(res.status).toBe(301);
+      expect(res.headers.get('location')).toBe('/settings#freeze');
+    });
+
+    it('POST /freeze holds the organization, reports it, and the timeline points to Unhush', async () => {
       await home();
 
       const res = await start('/freeze');
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/freeze');
+      expect(res.headers.get('location')).toBe('/settings#freeze');
       expect(buffer.state.posts.every((p) => p.status === 'draft')).toBe(true);
-      const page = await (await home('/freeze')).text();
+      const page = await (await home('/settings')).text();
       expect(page).toContain('2 of 2 posts held.');
-      expect(page).toContain('Unfreeze Fake Org One');
-      expect(await (await home()).text()).toContain('2 posts are frozen in your Buffer drafts.');
+      expect(words(page)).toContain('Unhush Fake Org One');
+      expect(await (await home()).text()).toContain('2 posts are hushed in your Buffer drafts.');
     });
 
-    it('polling the freeze page costs no Buffer requests', async () => {
+    it('polling the settings page during a run costs no Buffer requests', async () => {
       await home();
       const before = buffer.requests.length;
 
-      await home('/freeze');
-      await home('/freeze');
+      await home('/settings');
+      await home('/settings');
 
       expect(buffer.requests).toHaveLength(before);
     });
@@ -854,7 +1023,7 @@ describe('timeline, hold and restore', () => {
       await start('/unfreeze');
 
       expect(buffer.state.posts.every((p) => p.status === 'scheduled')).toBe(true);
-      expect(await (await home('/freeze')).text()).toContain('2 of 2 posts restored.');
+      expect(await (await home('/settings')).text()).toContain('2 of 2 posts restored.');
     });
 
     it('while a run is active the page reloads itself, offers Cancel and disables a second run', async () => {
@@ -877,7 +1046,7 @@ describe('timeline, hold and restore', () => {
       });
       const blocked = async () => {
         await submit('/freeze', { csrf: csrf(), org: ORG });
-        const html = await (await home('/freeze')).text();
+        const html = await (await home('/settings')).text();
         release();
         await Promise.all(freezeRuns);
         return html;
@@ -885,10 +1054,11 @@ describe('timeline, hold and restore', () => {
 
       const html = await blocked();
 
-      expect(html).toContain('http-equiv="refresh"');
-      expect(html).toContain('Freezing: 0 of 2 held.');
+      expect(html).toContain('http-equiv="refresh" content="2;url=/settings"');
+      expect(html).toContain('Hushing: 0 of 2 held.');
       expect(html).toContain('action="/freeze/cancel"');
-      expect(html).toMatch(/<button[^>]*disabled[^>]*>Freeze Fake Org One/);
+      expect(html).toMatch(/<button[^>]*disabled[^>]*>(?:(?!<\/button>)[\s\S])*Hush Fake Org One/);
+      expect(words(html)).toContain('Cancel hush');
     });
 
     it('a post added since the last sync is frozen too: POST /freeze syncs first', async () => {
@@ -916,6 +1086,7 @@ describe('timeline, hold and restore', () => {
       await home();
       const res = await submit('/freeze/cancel', { csrf: csrf() });
       expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/settings#freeze');
       expect(buffer.state.posts.every((p) => p.status === 'scheduled')).toBe(true);
     });
 
@@ -941,6 +1112,7 @@ describe('timeline, hold and restore', () => {
       const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
       expect(boxes).toHaveLength(7);
       for (const box of boxes) expect(box).toContain('disabled');
+      expect(html).toMatch(/<button type="submit" class="primary" disabled="">Save hold rules<\/button>/);
       expect(html).toContain('Automatic holds are off until');
 
       const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
@@ -956,7 +1128,7 @@ describe('timeline, hold and restore', () => {
       expect(new Set(ids).size).toBe(7);
       for (const id of ids) {
         expect(id).not.toContain(' ');
-        expect(html).toMatch(new RegExp(`<small id="${id}">Holds a post when [^<]+\\.</small>`));
+        expect(html).toMatch(new RegExp(`<small class="aside" id="${id}">[^<]+\\.</small>`));
       }
     });
 
@@ -972,12 +1144,13 @@ describe('timeline, hold and restore', () => {
       const res = await submit('/settings', { csrf: csrf(), 'hold:sold out': '1' });
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/settings?saved=1');
+      expect(res.headers.get('location')).toBe('/settings?saved=holds#holds');
       expect(db.prepare("SELECT reason, scope_host, action FROM rules WHERE action = 'hold'").all()).toEqual([
         { reason: 'sold out', scope_host: '', action: 'hold' },
       ]);
-      const html = await (await home('/settings?saved=1')).text();
+      const html = await (await home('/settings?saved=holds')).text();
       expect(html).toMatch(/<input[^>]*name="hold:sold out"[^>]*checked/);
+      expect(html).toMatch(/role="status"[^>]*>(?:(?!<\/form>)[\s\S])*Saved/);
       expect(html).not.toMatch(/<input[^>]*name="hold:job closed"[^>]*checked/);
     });
 
@@ -985,8 +1158,9 @@ describe('timeline, hold and restore', () => {
       const res = await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Asia/Kathmandu' });
 
       expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/settings?saved=emails#emails');
       expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: 'Asia/Kathmandu' });
-      const html = await (await home('/settings?saved=1')).text();
+      const html = await (await home('/settings?saved=emails')).text();
       expect(html).toMatch(/<input[^>]*value="1"[^>]*checked/);
       expect(html).toMatch(/<option[^>]*value="Asia\/Kathmandu"[^>]*selected/);
     });
@@ -995,6 +1169,97 @@ describe('timeline, hold and restore', () => {
       await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Asia/Kathmandu' });
       await submit('/settings/email', { csrf: csrf(), digest: '0', timezone: 'Asia/Kathmandu' });
       expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: null });
+    });
+
+    describe('team alerts (ADR-0012)', () => {
+      const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
+      const SLACK = 'https://hooks.slack.com/services/T000/B0001/slacksecret';
+      const stored = (kind = 'discord') =>
+        (db.prepare('SELECT sealed FROM team_webhooks WHERE user_id = ? AND kind = ?').get(userId, kind) as { sealed: string } | undefined)?.sealed;
+      const connect = (kind: string, url: string) => submit('/settings/webhook', { csrf: csrf(), kind, url });
+
+      it('connecting Discord sends a test message first, then keeps it sealed and shows it masked in its own row', async () => {
+        const res = await connect('discord', HOOK);
+
+        expect(res.status).toBe(303);
+        expect(res.headers.get('location')).toBe('/settings?alerts=connected&to=discord#alerts-discord');
+        expect(chat).toHaveLength(1);
+        expect(chat[0]!.body.content).toContain('Lastcall is connected');
+        expect(stored()).toMatch(/^v1\./);
+        expect(stored()).not.toContain('secret-token');
+        expect(open(stored()!, config.tokenKey)).toBe(HOOK);
+        const html = await (await home('/settings?alerts=connected&to=discord')).text();
+        expect(html).toContain('Connected. Check the channel for the test message.');
+        expect(html).toContain('Discord webhook …3456');
+        expect(html).not.toContain('secret-token');
+        // Slack is still offered beside it
+        expect(html).toMatch(/name="kind" value="slack"[\s\S]*?Connect/);
+      });
+
+      it('Discord and Slack can both be connected, and each disconnects on its own', async () => {
+        await connect('discord', HOOK);
+        clock = new Date(clock.getTime() + 31_000);
+        const slackSaved = await submit('/settings/webhook', { csrf: csrf(), kind: 'slack', url: SLACK });
+        expect(slackSaved.headers.get('location')).toBe('/settings?alerts=connected&to=slack#alerts-slack');
+        expect(stored('discord')).toBeDefined();
+        expect(stored('slack')).toBeDefined();
+        const html = await (await home('/settings')).text();
+        expect(html).toContain('Discord webhook …3456');
+        expect(html).toContain('Slack webhook …0001');
+
+        await submit('/settings/webhook/remove', { csrf: csrf(), kind: 'slack' });
+        expect(stored('slack')).toBeUndefined();
+        expect(stored('discord')).toBeDefined();
+      });
+
+      it('a Slack address pasted under Discord is pointed to the Slack row, and nothing is sent', async () => {
+        const res = await connect('discord', SLACK);
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('That’s a Slack webhook URL. Paste it under Slack instead.');
+        expect(chat).toEqual([]);
+        expect(stored('slack')).toBeUndefined();
+      });
+
+      it('Send a test posts to that service’s webhook, and a webhook that can no longer be read still shows so it can be removed', async () => {
+        await connect('discord', HOOK);
+        clock = new Date(clock.getTime() + 31_000);
+        const res = await submit('/settings/webhook/test', { csrf: csrf(), kind: 'discord' });
+        expect(res.headers.get('location')).toBe('/settings?alerts=tested&to=discord#alerts-discord');
+        expect(chat).toHaveLength(2);
+        db.prepare("UPDATE team_webhooks SET sealed = 'v1.AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA' WHERE user_id = ?").run(userId);
+        const page = await home('/settings');
+        expect(page.status).toBe(200);
+        expect(await page.text()).toContain('Lastcall can’t read this webhook any more');
+      });
+
+      it('refuses anything but that service’s webhook, an empty field included, with no request sent', async () => {
+        for (const url of ['https://evil.example/api/webhooks/1/x', '']) {
+          const res = await connect('discord', url);
+          expect(res.status).toBe(400);
+          expect(await res.text()).toContain('Paste your Discord webhook URL. It starts with https://discord.com/api/webhooks/');
+        }
+        expect((await submit('/settings/webhook', { csrf: csrf(), kind: 'teams', url: HOOK })).status).toBe(400);
+        expect(chat).toEqual([]);
+        expect(stored()).toBeUndefined();
+      });
+
+      it("keeps nothing when the test message doesn't arrive", async () => {
+        chatStatus = 404;
+        const res = await connect('discord', HOOK);
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('Discord didn’t take the test message');
+        expect(stored()).toBeUndefined();
+      });
+
+      it('sends at most one test every 30 seconds, and Disconnect forgets it; CSRF is required', async () => {
+        await connect('discord', HOOK);
+        expect((await connect('discord', HOOK)).status).toBe(429);
+        expect(chat).toHaveLength(1);
+        expect((await submit('/settings/webhook/remove', { kind: 'discord' })).status).toBe(403);
+        const removed = await submit('/settings/webhook/remove', { csrf: csrf(), kind: 'discord' });
+        expect(removed.headers.get('location')).toBe('/settings?alerts=removed&to=discord#alerts-discord');
+        expect(stored()).toBeUndefined();
+      });
     });
 
     it('FR-G3 an unknown zone is refused, and CSRF is required', async () => {
@@ -1020,7 +1285,7 @@ describe('timeline, hold and restore', () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html.startsWith('<!doctype html>')).toBe(true);
-    expect(html).not.toContain('<script');
+    expect(withoutUi(html)).not.toContain('<script');
     expect(html).toContain('&lt;script&gt;');
     expect(html).toContain('Sunday 1 November');
     expect(html).toContain('22:30');
@@ -1052,18 +1317,45 @@ describe('timeline, hold and restore', () => {
     const held = await submit('/posts/post_stale/hold', { csrf: csrf() });
 
     expect(held.status).toBe(303);
-    expect(held.headers.get('location')).toBe('/?notice=held');
+    expect(held.headers.get('location')).toMatch(/^\/\?notice=held#live-post-[\w-]+$/);
     expect(mockPost('post_stale').status).toBe('draft');
     const after = await (await home('/?notice=held')).text();
-    expect(after).toMatch(/Held\. It(&#39;|')s in your Buffer drafts\./);
+    expect(after).toContain('<b>Held.</b> It’s in your Buffer drafts and won’t publish.');
     expect(after).toMatch(/>Held: sold out, was 1 Nov, 22:30</);
     const holdId = /action="\/holds\/(\d+)\/restore"/.exec(after)![1]!;
 
     const restored = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
     expect(restored.status).toBe(303);
-    expect(restored.headers.get('location')).toBe('/?notice=restored');
+    expect(restored.headers.get('location')).toMatch(/^\/\?notice=restored#live-post-[\w-]+$/);
     expect(mockPost('post_stale')).toMatchObject({ status: 'scheduled', dueAt: DUE });
+  });
+
+  it('remembers the view you picked: back on the Timeline from another page, the calendar stays the calendar', async () => {
+    await home();
+    const pick = await home('/?view=calendar');
+    const remembered = pick.headers.getSetCookie().find((c) => c.startsWith('lc_view='))!;
+    expect(remembered).toMatch(/^lc_view=calendar;.*Max-Age=31536000/);
+    const opened = await app.request(`${BASE}/`, { headers: { cookie: `${cookie}; lc_view=calendar` } });
+    expect(await opened.text()).toMatch(/href="\/\?view=calendar" aria-current="page"/);
+    // Picking the list forgets it
+    const list = await home('/?view=list');
+    expect(list.headers.getSetCookie().find((c) => c.startsWith('lc_view='))).toMatch(/Max-Age=0/);
+    expect(await list.text()).toMatch(/href="\/\?view=list" aria-current="page"/);
+  });
+
+  it('an action taken on the calendar comes back to the calendar', async () => {
+    await home();
+    seedStale();
+    const page = await (await home('/?view=calendar')).text();
+    expect(page).toMatch(/action="\/posts\/post_stale\/hold"[\s\S]*?name="view" value="calendar"/);
+
+    const held = await submit('/posts/post_stale/hold', { csrf: csrf(), view: 'calendar' });
+    expect(held.headers.get('location')).toMatch(/^\/\?view=calendar&notice=held#live-post-[\w-]+$/);
+    // Anything but the calendar is the list, as before
+    const holdId = /action="\/holds\/(\d+)\/restore"/.exec(await (await home()).text())![1]!;
+    const restored = await submit(`/holds/${holdId}/restore`, { csrf: csrf(), view: '//evil.example' });
+    expect(restored.headers.get('location')).toMatch(/^\/\?notice=restored#/);
   });
 
   describe('disconnect and delete my data (FR-A5, P3-10)', () => {
@@ -1082,7 +1374,8 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain('Last few tees left');
       expect(html).toContain('name="restoreFirst" value="1"');
       expect(html).toContain('name="restoreFirst" value="0"');
-      expect(await (await home()).text()).toContain('href="/account/delete"');
+      // The way in lives in Settings, under Account.
+      expect(await (await home('/settings')).text()).toContain('href="/account/delete"');
     });
 
     it('P3-10 restore first, then delete: the held post is back in the queue and every row is gone', async () => {
@@ -1178,7 +1471,8 @@ describe('timeline, hold and restore', () => {
     it('P3-16 email link while signed out shows sign-in, not a form', async () => {
       const html = await (await anonymous('/confirm?action=hold&post=post_stale')).text();
       expect(html).toContain('href="/auth/login"');
-      expect(html).not.toContain('<form');
+      // The only forms are the theme switches.
+      expect(html.match(/<form[^>]*action="[^"]*"/g)?.every((f) => f.includes('action="/theme"'))).toBe(true);
     });
 
     it('P3-16 email link while signed in shows a POST form with CSRF, and changes nothing', async () => {
@@ -1186,12 +1480,14 @@ describe('timeline, hold and restore', () => {
       const before = ledger();
 
       const hold = await (await home('/confirm?action=hold&post=post_stale')).text();
+      expect(hold).toContain('moves this post to your Buffer drafts');
+      expect(words(hold)).toContain('Hold this post');
       const ignore = await (await home(`/confirm?action=ignore&post=post_stale&link=${encodeURIComponent(matchKey(SHOP_URL))}`)).text();
 
-      expect(hold).toMatch(/<form method="post" action="\/posts\/post_stale\/hold">/);
+      expect(hold).toMatch(/<form method="post" action="\/posts\/post_stale\/hold"[^>]*>/);
       expect(hold).toContain(`name="csrf" value="${csrf()}"`);
       expect(hold).toContain('Last few tees left');
-      expect(ignore).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
+      expect(ignore).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore"[^>]*>/);
       expect(ignore).toContain(`name="matchKey" value="${matchKey(SHOP_URL)}"`);
       expect(ledger()).toBe(before);
       expect(count(db, 'holds')).toBe(0);
@@ -1205,7 +1501,8 @@ describe('timeline, hold and restore', () => {
 
       const html = await (await home(`/confirm?action=restore&hold=${holdId}`)).text();
 
-      expect(html).toMatch(new RegExp(`<form method="post" action="/holds/${holdId}/restore">`));
+      expect(html).toMatch(new RegExp(`<form method="post" action="/holds/${holdId}/restore"[^>]*>`));
+      expect(words(html)).toContain('Restore this post');
     });
 
     it("an unknown action, post, link or another user's hold on /confirm → 404", async () => {
@@ -1224,9 +1521,9 @@ describe('timeline, hold and restore', () => {
       const res = await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/?notice=ignored');
+      expect(res.headers.get('location')).toMatch(/^\/\?notice=ignored#live-post-[\w-]+$/);
       const page = await (await home('/?notice=ignored')).text();
-      expect(page).toContain('Ignored that link.');
+      expect(page).toContain('<b>Link ignored.</b>');
       expect(page).not.toContain('>Stale: sold out<');
       expect(page).toContain('>Ignored<');
       expect(ledger()).toBe(before);
@@ -1254,7 +1551,7 @@ describe('timeline, hold and restore', () => {
 
       const page = await (await home()).text();
 
-      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|')t let Lastcall add one\./);
+      expect(page).toMatch(/Held without a tag: Buffer didn(&#39;|'|’)t let Lastcall add one\./);
     });
   });
 
@@ -1268,7 +1565,7 @@ describe('timeline, hold and restore', () => {
 
     const res = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
-    expect(res.headers.get('location')).toBe('/?notice=cant_restore');
+    expect(res.headers.get('location')).toMatch(/^\/\?notice=cant_restore#live-post-[\w-]+$/);
     // One re-read (FR-F7), no edit.
     expect(ledger()).toBe(before + 1);
     expect(mockPost('post_stale').status).toBe('draft');
@@ -1313,8 +1610,8 @@ describe('timeline, hold and restore', () => {
 
     const res = await submit('/posts/post_plain/hold', { csrf: csrf() });
 
-    expect(res.headers.get('location')).toBe('/?notice=not_stale');
-    expect(await (await home('/?notice=not_stale')).text()).toContain('Only Stale posts can be held.');
+    expect(res.headers.get('location')).toMatch(/^\/\?notice=not_stale#live-post-[\w-]+$/);
+    expect(await (await home('/?notice=not_stale')).text()).toContain('<b>Nothing to hold.</b> Only Stale posts can be held');
     expect(ledger()).toBe(before);
   });
 
@@ -1323,27 +1620,28 @@ describe('timeline, hold and restore', () => {
     seedStale();
     await submit('/posts/post_stale/hold', { csrf: csrf() });
     const again = await submit('/posts/post_stale/hold', { csrf: csrf() });
-    expect(again.headers.get('location')).toBe('/?notice=already_held');
-    expect(await (await home('/?notice=already_held')).text()).toContain('This post is already held.');
+    expect(again.headers.get('location')).toMatch(/^\/\?notice=already_held#live-post-[\w-]+$/);
+    expect(await (await home('/?notice=already_held')).text()).toContain('<b>Already held.</b>');
 
     const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
     await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
     const twice = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
-    expect(twice.headers.get('location')).toBe('/?notice=not_held');
-    expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|')t held any more\./);
+    expect(twice.headers.get('location')).toMatch(/^\/\?notice=not_held#live-post-[\w-]+$/);
+    expect(await (await home('/?notice=not_held')).text()).toContain('<b>Not held any more.</b>');
   });
 
-  it('GET /activity lists the activity log, newest first', async () => {
+  it('GET /activity?show=all lists the whole activity log, newest first; plain /activity leaves routine syncs out', async () => {
     await home();
 
-    const res = await home('/activity');
+    const res = await home('/activity?show=all');
 
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html.indexOf('Sync finished')).toBeGreaterThan(-1);
     expect(html.indexOf('Sync finished')).toBeLessThan(html.indexOf('Sync started'));
+    expect(await (await home('/activity')).text()).not.toContain('Sync finished');
   });
 
   it('GET /activity signed out → signed-out page', async () => {
@@ -1362,3 +1660,82 @@ async function sessionCookie(userId: number): Promise<string> {
   });
   return (await signer.request('/')).headers.getSetCookie()[0]!.split(';')[0]!;
 }
+
+describe('about and policies', () => {
+  it('serves About, Terms, Cookies and AI transparency, linked from the footer; the cookie list matches the cookies the app sets', async () => {
+    const app = createApp({ config } as AppDeps);
+    for (const [path, heading] of [['/about', 'About Lastcall'], ['/terms', 'Terms of use'], ['/cookies', 'Cookies'], ['/ai-transparency', 'AI transparency']]) {
+      const res = await app.request(path!);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain(`<h1>${heading}</h1>`);
+    }
+    const footer = await (await app.request('/privacy')).text();
+    for (const path of ['/about', '/terms', '/cookies', '/ai-transparency']) expect(footer).toContain(`href="${path}"`);
+    const cookies = await (await app.request('/cookies')).text();
+    for (const name of ['lc_session', 'lc_oauth', 'lc_theme', 'lc_rail', 'lc_view']) expect(cookies).toContain(`<code>${name}</code>`);
+    const source = readFileSync(new URL('./app.tsx', import.meta.url), 'utf8') + readFileSync(new URL('./pages.tsx', import.meta.url), 'utf8');
+    const named = [...source.matchAll(/COOKIE = '(lc_[a-z]+)'/g)].map((m) => m[1]);
+    for (const name of named) expect(cookies).toContain(`<code>${name}</code>`);
+  });
+});
+
+describe('docs', () => {
+  it('/docs opens the first page; each page lists every page and links the next; an unknown page is a 404', async () => {
+    const app = createApp({ config } as AppDeps);
+    expect((await app.request('/docs')).headers.get('location')).toBe('/docs/getting-started');
+    const page = await app.request('/docs/team-alerts');
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    expect(html).toContain('<h1>Team alerts</h1>');
+    expect(html).toContain('href="/docs/team-alerts" aria-current="page"');
+    expect(html).toContain('href="/docs/coverage"');
+    expect((await app.request('/docs/nope')).status).toBe(404);
+    expect(await (await app.request('/privacy')).text()).toContain('href="/docs/getting-started"');
+  });
+});
+
+describe('theme', () => {
+  it('is dark by default; picking light is kept in a cookie and stamped on every page, and picking dark clears it', async () => {
+    const app = createApp({ config } as AppDeps);
+
+    const pick = await app.request('/theme', { method: 'POST', body: new URLSearchParams({ theme: 'light', back: '/privacy' }) });
+    expect(pick.status).toBe(303);
+    expect(pick.headers.get('location')).toBe('/privacy');
+    const cookie = pick.headers.getSetCookie()[0]!.split(';')[0]!;
+    expect(cookie).toBe('lc_theme=light');
+
+    expect(await (await app.request('/privacy', { headers: { cookie } })).text()).toContain('<html lang="en" data-theme="light">');
+    expect(await (await app.request('/privacy')).text()).toContain('<html lang="en">');
+
+    const dark = await app.request('/theme', { method: 'POST', body: new URLSearchParams({ theme: 'dark' }) });
+    expect(dark.headers.getSetCookie()[0]).toMatch(/^lc_theme=;.*Max-Age=0/);
+  });
+
+  it('without script, sends you back to the very page you were on, query and all', async () => {
+    const app = createApp({ config } as AppDeps);
+    const from = (referer: string, back = '/') =>
+      app.request('/theme', { method: 'POST', headers: { host: 'localhost', referer }, body: new URLSearchParams({ theme: 'light', back }) });
+    expect((await from('https://localhost/?view=calendar')).headers.get('location')).toBe('/?view=calendar');
+    expect((await from('https://localhost/activity?show=all', '/activity')).headers.get('location')).toBe('/activity?show=all');
+    // Another site's page is never a way back
+    expect((await from('https://evil.example/x', '/privacy')).headers.get('location')).toBe('/privacy');
+    const rail = await app.request('/rail', { method: 'POST', headers: { host: 'localhost', referer: 'https://localhost/?view=calendar' }, body: new URLSearchParams({ back: '/' }) });
+    expect(rail.headers.get('location')).toBe('/?view=calendar');
+  });
+
+  it('only sends you back within Lastcall', async () => {
+    const app = createApp({ config } as AppDeps);
+    // Browsers drop tabs and newlines from a URL, so "/\t/evil.example" would land on //evil.example.
+    for (const back of ['//evil.example', 'https://evil.example', String.raw`/\evil.example`, '/\t/evil.example', '/\r\n/evil.example', '/ /evil.example']) {
+      const res = await app.request('/theme', { method: 'POST', body: new URLSearchParams({ theme: 'light', back }) });
+      expect(res.headers.get('location')).toBe('/');
+    }
+  });
+
+  it('serves the icon sprite with a long cache', async () => {
+    const res = await createApp({ config } as AppDeps).request('/icons.svg');
+    expect(res.headers.get('content-type')).toBe('image/svg+xml');
+    expect(res.headers.get('cache-control')).toContain('immutable');
+    expect(await res.text()).toContain('<symbol id="check-circle"');
+  });
+});

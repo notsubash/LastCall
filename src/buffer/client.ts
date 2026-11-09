@@ -1,4 +1,5 @@
 import type { EditPostInput, ReadPost } from '../core/edits/edits';
+import { extractLinks } from '../core/url/links';
 import { logActivity } from '../db/activity';
 import { finishLoggedWrite, logWrite } from '../db/holds';
 import { CREATE_TAG, createPostsDocument, createSampleDocument, HELD_TAGS, deletePostsDocument, editPostsDocument, HELD_TAG_COLOR, readPostsDocument } from './documents';
@@ -36,15 +37,18 @@ export async function readPosts(
   grantId: number,
   ids: string[],
   purpose: string,
+  opts: { cards?: boolean } = {},
 ): Promise<(ReadPost | null)[]> {
   const variables = Object.fromEntries(ids.map((id, i) => [`p${i}`, id]));
-  const data = await request<Raw>(gw, grantId, readPostsDocument(ids.length), variables, purpose, { partial: true });
+  const data = await request<Raw>(gw, grantId, readPostsDocument(ids.length, opts), variables, purpose, { partial: true });
   return ids.map((_, i) => {
     const node = data[`p${i}`];
     if (node == null) return null;
     const { values, tagIds } = postFields(node, ['id', 'status', 'dueAt', 'text', 'shareMode'], purpose);
-    const { id, status, dueAt, text, shareMode } = values as Omit<ReadPost, 'tagIds'>;
-    return { id, status, dueAt, text, shareMode, tagIds };
+    const { id, status, dueAt, text, shareMode } = values as Omit<ReadPost, 'tagIds' | 'cardUrls'>;
+    if (!opts.cards) return { id, status, dueAt, text, shareMode, tagIds };
+    const metadata = (node as { metadata?: unknown }).metadata;
+    return { id, status, dueAt, text, shareMode, tagIds, cardUrls: extractLinks('', metadata).map((l) => l.url) };
   });
 }
 

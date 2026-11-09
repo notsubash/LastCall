@@ -7,6 +7,7 @@ import { runAutoActions } from './actions/autoActions';
 import { reconcile } from './actions/holdEngine';
 import { createTokenOwner } from './auth/tokenOwner';
 import { checkDueLinks } from './scheduler/checkJob';
+import { checkDueCards } from './scheduler/cardJob';
 import { checkDueMedia } from './scheduler/mediaJob';
 import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
@@ -15,7 +16,10 @@ import { resetDemo, TOGGLES } from './demo/toggles';
 import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
-import { sendDigests, sendPending } from './notify/outbox';
+import { sendChat, sendDigests, sendPending } from './notify/outbox';
+import { open } from './auth/seal';
+import { adoptLegacyWebhooks } from './db/rules';
+import { webhookKind } from './notify/webhook';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -58,6 +62,19 @@ const holdDeps = { db, gateway: { db, fetch, now, tokens, sleep }, now };
 await reconcile(holdDeps, { olderThanMs: 0 });
 
 // Scheduled syncs, link checks, reconcile and housekeeping, in this process only (there is exactly one app container).
+// Team alerts (ADR-0012): a webhook saved when only one service could be connected moves to its service, once
+adoptLegacyWebhooks(
+  db,
+  (sealed) => {
+    try {
+      return webhookKind(open(sealed, config.tokenKey));
+    } catch {
+      return undefined;
+    }
+  },
+  now(),
+);
+
 startScheduler({
   ...holdDeps,
   checkDueLinks: async () => {
@@ -66,6 +83,9 @@ startScheduler({
   checkMedia: async () => {
     await checkDueMedia({ db, fetchPage, now });
   },
+  checkCards: async () => {
+    await checkDueCards({ db, fetchPage, now });
+  },
   autoActions: () => runAutoActions({ ...holdDeps, autoHoldAllowed: gate }),
   reconcile: async () => {
     await reconcile(holdDeps, { olderThanMs: 60_000 });
@@ -73,10 +93,12 @@ startScheduler({
   resetDemo: () => {
     for (const id of resetDemo(db, now())) makeShopLinksDue(db, config.shopHost, TOGGLES[id]!.path, now());
   },
-  ...(mailer && {
-    sendEmails: async () => {
+  // Emails when Resend is configured; chat alerts (ADR-0012) whenever a user has set a webhook
+  sendEmails: async () => {
+    if (mailer) {
       await sendPending({ db, mailer, appBaseUrl: config.appBaseUrl, now });
       await sendDigests({ db, mailer, appBaseUrl: config.appBaseUrl, now });
-    },
-  }),
+    }
+    await sendChat({ db, fetch, tokenKey: config.tokenKey, appBaseUrl: config.appBaseUrl, now });
+  },
 });

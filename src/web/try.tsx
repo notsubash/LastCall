@@ -1,12 +1,110 @@
 import { MAX_SAMPLES, SAMPLE_ITEMS } from '../actions/samples';
 import { TOGGLES } from '../demo/toggles';
-import { Layout } from './pages';
+import { DemoAssets, DemoScript } from './home';
+import { Brand } from './brands';
+import { Icon, type IconName } from './icons';
+import { BUSY, curly, Layout, Notice } from './pages';
+import { serviceName } from './service';
 import { DEMO_DOWN } from './timeline';
 
-// "Try it with a sample post" (FR-I2, D3): pick a channel and a demo item; the box below scopes automatic holds to
-// the demo shop only.
+// "Try it" (FR-I2, D3): first a practice run on this page that never touches Buffer (src/demo-stage/Practice.tsx),
+// then the real trial: pick a channel and a demo item, create a sample post, break the item in the demo shop. The
+// auto-hold box scopes automatic holds to the demo shop only.
 
 export type TryChannel = { id: string; name: string; service: string; disconnected: boolean };
+
+const ITEM_ICON: Record<string, IconName> = { 'lastcall-tee': 'shopping-bag', 'lastcall-live': 'ticket', barista: 'briefcase', 'lastcall-cap': 'file-x' };
+
+/** "Lastcall Tee (in stock / sold out)" → the item and the states the demo shop can switch it between. */
+const splitLabel = (label: string): [string, string] => {
+  const at = label.indexOf(' (');
+  return at < 0 ? [label, ''] : [label.slice(0, at), label.slice(at + 2, -1)];
+};
+
+function TrialForm({ channels, shopHost, csrf }: { channels: TryChannel[]; shopHost: string; csrf: string }) {
+  const first = channels.findIndex((x) => !x.disconnected);
+  return (
+    <form class="trial" method="post" action="/samples" {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <fieldset>
+        <legend>
+          <span class="step">1</span>Pick a channel
+        </legend>
+        <div class="cards">
+          {channels.map((c, i) => (
+            <label class="pick" for={`channel-${c.id}`}>
+              <input id={`channel-${c.id}`} type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === first} />
+              <span class="pick-logo">
+                <Brand service={c.service} />
+              </span>
+              <span class="pick-text">
+                <span class="pick-title" data-tip={c.name}>
+                  {c.name}
+                </span>
+                <span class="pick-sub">{c.disconnected ? 'Disconnected. Reconnect it in Buffer' : serviceName(c.service)}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>
+          <span class="step">2</span>Pick a demo item
+        </legend>
+        <div class="cards">
+          {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => {
+            const [name, states] = splitLabel(item.label);
+            return (
+              <label class="pick pick-item" for={`item-${id}`}>
+                <span class="pick-row">
+                  <input id={`item-${id}`} type="radio" name="item" value={id} checked={i === 0} />
+                  <span class="pick-logo">
+                    <Icon name={ITEM_ICON[id] ?? 'storefront'} />
+                  </span>
+                  <span class="pick-title">{name}</span>
+                </span>
+                <span class="pick-states">
+                  <span class="sr">Can be: </span>
+                  {states.split(' / ').map((s) => (
+                    <span class="pick-state">{s}</span>
+                  ))}
+                </span>
+                <a class="pick-shop" href={`https://${shopHost}${TOGGLES[id]!.path}`} target="_blank" rel="noopener">
+                  Open demo shop
+                  <Icon name="arrow-square-out" />
+                </a>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>
+          <span class="step">3</span>Create the sample post
+        </legend>
+        <div class="auto-hold">
+          <input id="auto-hold" type="checkbox" name="autoHold" value="1" checked aria-describedby="auto-hold-why" />
+          <div>
+            <label for="auto-hold">Hold automatically if this sample goes stale</label>
+            <small id="auto-hold-why">Demo shop only. Your other rules stay as they are.</small>
+          </div>
+        </div>
+        <p class="submit">
+          <button type="submit" class="primary big">
+            <Icon name="paper-plane-tilt" />
+            Create sample post
+          </button>
+        </p>
+      </fieldset>
+      <p class="then">
+        <span class="step">4</span>
+        <span>
+          Break the item in the demo shop. Watch the post go <b>Stale</b>, then <b>Held</b>.
+        </span>
+      </p>
+    </form>
+  );
+}
 
 export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; csrf: string; demoDown: boolean; error?: string }) {
   const { channels, samples, shopHost, csrf } = props;
@@ -14,66 +112,84 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
   const connected = channels.some((c) => !c.disconnected);
   return (
     <Layout title="Try it · Lastcall" nav="try">
-      <h2>Try it with a sample post</h2>
-      <p>
-        Lastcall schedules a test post in your Buffer queue, 6 months ahead, linking to an item in its demo shop. Mark the item sold out
-        (or cancelled, closed, deleted) in the shop and watch the post go Stale, then Held. Change it back and use Restore now.
-      </p>
-      {props.demoDown && <p class="notice">{DEMO_DOWN}</p>}
+      <header class="try-head">
+        <h1>Try it</h1>
+        <p>Two parts. Both are safe; only the second touches Buffer.</p>
+        {/* The page's two parts, up front, so the real trial is never missed below the practice run */}
+        <ol class="try-map">
+          <li>
+            <a href="#practice-title">
+              <span class="step">1</span>
+              <span>
+                <b>Practice run</b>
+                <small>About a minute, on this page. Nothing touches Buffer.</small>
+              </span>
+            </a>
+          </li>
+          <li>
+            <a href="#trial-title">
+              <span class="step">2</span>
+              <span>
+                <b>Real trial</b>
+                <small>A sample post in your Buffer queue, 6 months ahead.</small>
+              </span>
+              <Icon name="arrow-right" />
+            </a>
+          </li>
+        </ol>
+      </header>
+      {props.demoDown && (
+        <Notice tone="info" icon="storefront" title={DEMO_DOWN}>
+          The real trial needs it. Try again in a minute; the practice run works without it.
+        </Notice>
+      )}
       {props.error && (
-        <p class="notice" role="alert">
-          {props.error}
-        </p>
+        <Notice tone="problem" title="No sample post was made.">
+          {curly(props.error)}
+        </Notice>
       )}
-      {full ? (
-        <p class="panel">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
-      ) : !connected ? (
-        <p class="panel">You have no connected channel. Connect one in Buffer, then reload.</p>
-      ) : (
-        <form method="post" action="/samples">
-          <input type="hidden" name="csrf" value={csrf} />
-          <fieldset>
-            <legend>Channel</legend>
-            {channels.map((c, i) => (
-              <label class="choice">
-                <input type="radio" name="channelId" value={c.id} disabled={c.disconnected} checked={i === channels.findIndex((x) => !x.disconnected)} />
-                <span>
-                  {c.name} · {c.service}
-                  {c.disconnected && ' (disconnected. Reconnect it in Buffer)'}
-                </span>
-              </label>
-            ))}
-          </fieldset>
-          <fieldset>
-            <legend>Demo item</legend>
-            {Object.entries(SAMPLE_ITEMS).map(([id, item], i) => (
-              <div class="choice spread">
-                <label>
-                  <input type="radio" name="item" value={id} checked={i === 0} /> {item.label}
-                </label>
-                <a href={`https://${shopHost}${TOGGLES[id]!.path}`}>Open in the demo shop</a>
-              </div>
-            ))}
-          </fieldset>
-          <label class="choice">
-            <input type="checkbox" name="autoHold" value="1" checked />
-            <span>
-              Hold automatically if this sample goes stale
-              <small>This turns on automatic holds for the demo shop only. Your other rules stay as they are.</small>
-            </span>
-          </label>
-          <button type="submit" class="primary">
-            Create the sample post
-          </button>
-        </form>
-      )}
+      <section class="try-part" aria-labelledby="practice-title">
+        <div class="try-part-head">
+          <h2 id="practice-title">Practice run</h2>
+          <p class="safe">
+            <Icon name="shield-check" />
+            Nothing touches your Buffer queue.
+          </p>
+        </div>
+        <DemoAssets />
+        <div class="practice-frame">
+          <p class="practice-still">The practice run needs JavaScript. The real trial below works without it.</p>
+          <div id="practice" />
+        </div>
+        <DemoScript />
+      </section>
+      <section class="try-part" aria-labelledby="trial-title">
+        <div class="try-part-head">
+          <h2 id="trial-title">Real trial</h2>
+          <p class="safe">
+            <Icon name="calendar-dots" />
+            Scheduled 6 months ahead. Safe to delete.
+          </p>
+        </div>
+        {full ? (
+          <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
+        ) : !connected ? (
+          <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
+        ) : (
+          <TrialForm channels={channels} shopHost={shopHost} csrf={csrf} />
+        )}
+      </section>
       {samples > 0 && (
-        <form class="isolate" method="post" action="/samples/delete">
-          <input type="hidden" name="csrf" value={csrf} />
-          <button type="submit" class="danger">
-            Delete sample posts ({samples})
-          </button>
-        </form>
+        <section class="cleanup" aria-label="Clean up">
+          <p>Done? Remove the sample posts from Buffer.</p>
+          <form method="post" action="/samples/delete" {...BUSY}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <button type="submit" class="danger">
+              <Icon name="trash" />
+              Delete sample posts ({samples})
+            </button>
+          </form>
+        </section>
       )}
     </Layout>
   );

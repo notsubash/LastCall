@@ -1,5 +1,5 @@
 // The demo shop's fixed catalogue (FR-I1). Every state is set here in code, except the items with a demo_items row
-// (lastcall-tee, tidewater-cap, harbour-gig, barista), whose state the public toggles set.
+// (lastcall-tee, lastcall-cap, lastcall-live, barista), whose state the public toggles set.
 
 type Variant = { id: number; name: string; sku: string; available: boolean };
 export type Product = { id: number; title: string; variants: Variant[] };
@@ -18,17 +18,19 @@ export const PRODUCTS: Record<string, Product> = {
       { id: 9100013, name: 'L', sku: 'TT-HOODIE-L', available: true },
     ],
   },
-  'harbour-tee': { id: 9000004, title: 'Harbour Tee', variants: [{ id: 9100004, name: 'One size', sku: 'HB-TEE', available: true }] },
-  'tidewater-cap': { id: 9000005, title: 'Tidewater Cap', variants: [{ id: 9100005, name: 'One size', sku: 'TW-CAP', available: true }] },
+  'night-shift-tee': { id: 9000004, title: 'Night Shift Tee', variants: [{ id: 9100004, name: 'One size', sku: 'NS-TEE', available: true }] },
+  'lastcall-cap': { id: 9000005, title: 'Lastcall Cap', variants: [{ id: 9100005, name: 'One size', sku: 'LC-CAP', available: true }] },
 };
 
-/** Old handle → new handle. The old URL answers 301. */
-export const RENAMED: Record<string, string> = { 'old-name-tee': 'harbour-tee' };
+/** Old handle → new handle. The old URL answers 301. The shop's earlier names stay reachable for old sample posts. */
+export const RENAMED: Record<string, string> = { 'old-name-tee': 'night-shift-tee', 'harbour-tee': 'night-shift-tee', 'tidewater-cap': 'lastcall-cap' };
+/** Old event slug → new slug, answered 301 the same way. */
+export const RENAMED_EVENTS: Record<string, string> = { 'harbour-gig': 'lastcall-live' };
 
 export const EVENTS: Record<string, { name: string; status: 'EventScheduled' | 'EventCancelled'; offer?: 'InStock' | 'SoldOut' }> = {
-  'harbour-gig': { name: 'Harbour Gig', status: 'EventScheduled', offer: 'InStock' },
+  'lastcall-live': { name: 'Lastcall Live', status: 'EventScheduled', offer: 'InStock' },
   'sold-out-gig': { name: 'Sold Out Gig', status: 'EventScheduled', offer: 'SoldOut' },
-  'cancelled-meetup': { name: 'Tidewater Meetup', status: 'EventCancelled' },
+  'cancelled-meetup': { name: 'Lastcall Meetup', status: 'EventCancelled' },
 };
 
 /** `openDays` sets validThrough relative to now: negative means the job has closed. */

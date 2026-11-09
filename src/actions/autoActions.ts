@@ -16,11 +16,13 @@ export type AutoDeps = HoldDeps & { autoHoldAllowed: () => boolean };
 const RESTORE_RETRY_MS = 6 * 3_600_000;
 const NO_ANSWER = "Buffer didn't answer";
 /**
- * Anyone can toggle the demo shop, so automatic actions on a user's sample posts are capped: once 6 emails about
- * them went out in 24 hours (each automatic hold and restore sends one), their samples wait. That bounds a day of
- * toggling at 3 hold-and-restore cycles, 12 Buffer requests (non-negotiable 8). Manual actions are never capped.
+ * Anyone can toggle the demo shop, so automatic actions on a user's sample posts are capped: once 6 automatic holds
+ * and restores (each sends one held, restored or can't-restore email) happened in 24 hours, their samples wait. That
+ * bounds a day of toggling at 3 hold-and-restore cycles, 12 Buffer requests (non-negotiable 8). Stale emails cost no
+ * Buffer request, so they don't use up the actions; they have their own 6 a day. Manual actions are never capped.
  */
 const SAMPLE_EMAILS_PER_DAY = 6;
+const ACTION_EMAILS = "('held', 'restored', 'cant_restore')";
 const DAY_MS = 24 * 3_600_000;
 
 /**
@@ -31,20 +33,21 @@ const DAY_MS = 24 * 3_600_000;
 const attempted = new WeakMap<Database, Map<string, number>>();
 
 /**
- * One pass: stale posts first, then restores. `onlyPosts` limits it to those post IDs (the end-to-end script).
+ * One pass: stale posts first, then restores. `onlyPosts` limits it to those post IDs (the end-to-end script, a demo
+ * toggle); `onlyUser` to one user's posts (their Check links now: two users can hold the same Buffer post ID).
  * Never throws; a failing user is logged by error name and skipped.
  */
-export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<string>): Promise<void> {
+export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<string>, onlyUser?: number): Promise<void> {
   const { db } = deps;
   let tried = attempted.get(db);
   if (!tried) attempted.set(db, (tried = new Map()));
   const now = () => deps.now().getTime();
   const due = (key: string) => (tried.get(key) ?? 0) <= now();
-  const mine = (postId: string) => !onlyPosts || onlyPosts.has(postId);
+  const mine = (c: { userId: number; postId: string }) => (!onlyPosts || onlyPosts.has(c.postId)) && (onlyUser === undefined || c.userId === onlyUser);
   const gateOpen = deps.autoHoldAllowed();
   const allowed = sampleQuota(db, deps.now());
 
-  const stale = staleCandidates(db).filter((c) => mine(c.postId) && due(holdKey(c)) && allowed(c.userId, c.postId));
+  const stale = staleCandidates(db).filter((c) => mine(c) && due(holdKey(c)) && allowed(c.userId, c.postId, true));
   for (const userId of [...new Set(stale.map((c) => c.userId))]) {
     try {
       await actOnStale(deps, userId, stale.filter((c) => c.userId === userId), gateOpen, tried);
@@ -54,7 +57,7 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
   }
 
   const eligible = restoreCandidates(db).filter(
-    (c) => mine(c.postId) && due(`restore:${c.holdId}`) && allowed(c.userId, c.postId) && restoreEligible(c.histories, c),
+    (c) => mine(c) && due(`restore:${c.holdId}`) && allowed(c.userId, c.postId) && restoreEligible(c.histories, c),
   );
   for (const userId of [...new Set(eligible.map((c) => c.userId))]) {
     const mineNow = eligible.filter((c) => c.userId === userId);
@@ -76,14 +79,30 @@ export async function runAutoActions(deps: AutoDeps, onlyPosts?: ReadonlySet<str
 }
 
 /** Whether an automatic action may run on this post now: always for a real post, within the daily quota for a sample. */
-function sampleQuota(db: Database, now: Date): (userId: number, postId: string) => boolean {
+/** Emails about a user's sample posts in the last 24 hours, for actions (held, restored, can't restore) or stale. */
+function sampleEmails(db: Database, userId: number, now: Date, actions: boolean): string[] {
+  const rows = db
+    .prepare(
+      `SELECT n.created_at FROM notifications n JOIN sample_posts s ON s.user_id = n.user_id AND s.post_id = n.post_id
+       WHERE n.user_id = ? AND n.created_at > ? AND n.event ${actions ? '' : 'NOT '}IN ${ACTION_EMAILS} ORDER BY n.created_at`,
+    )
+    .all(userId, new Date(now.getTime() - DAY_MS).toISOString()) as { created_at: string }[];
+  return rows.map((r) => r.created_at);
+}
+
+/** Whether an automatic action may run on this post now: always for a real post; within the day's cap for a sample. */
+function sampleQuota(db: Database, now: Date): (userId: number, postId: string, staleToo?: boolean) => boolean {
   const isSample = db.prepare('SELECT 1 FROM sample_posts WHERE user_id = ? AND post_id = ?');
-  const spent = db.prepare(
-    `SELECT count(*) AS n FROM notifications n JOIN sample_posts s ON s.user_id = n.user_id AND s.post_id = n.post_id
-     WHERE n.user_id = ? AND n.created_at > ?`,
-  );
-  const since = new Date(now.getTime() - DAY_MS).toISOString();
-  return (userId, postId) => !isSample.get(userId, postId) || (spent.get(userId, since) as { n: number }).n < SAMPLE_EMAILS_PER_DAY;
+  return (userId, postId, staleToo = false) =>
+    !isSample.get(userId, postId) ||
+    (sampleEmails(db, userId, now, true).length < SAMPLE_EMAILS_PER_DAY && (!staleToo || sampleEmails(db, userId, now, false).length < SAMPLE_EMAILS_PER_DAY));
+}
+
+/** When a user's sample posts may act automatically again, or undefined when they may now (the Timeline says so). */
+export function samplesPausedUntil(db: Database, userId: number, now: Date): Date | undefined {
+  const spent = sampleEmails(db, userId, now, true);
+  if (spent.length < SAMPLE_EMAILS_PER_DAY) return undefined;
+  return new Date(Date.parse(spent[spent.length - SAMPLE_EMAILS_PER_DAY]!) + DAY_MS);
 }
 
 const holdKey = (c: StaleCandidate) => `hold:${c.userId}:${c.postId}:${c.staleSinceVerdictId}`;

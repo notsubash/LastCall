@@ -82,7 +82,7 @@ describe('demo shop states end to end (P2-11)', () => {
   it('event cancelled and event sold out → Stale; event on sale → Fresh', async () => {
     expect(await check('/events/cancelled-meetup')).toMatchObject({ verdict: 'stale', reason: 'event cancelled', tierUsed: 2 });
     expect(await check('/events/sold-out-gig')).toMatchObject({ verdict: 'stale', reason: 'event sold out', tierUsed: 2 });
-    expect(await check('/events/harbour-gig')).toMatchObject({ verdict: 'fresh', tierUsed: 2 });
+    expect(await check('/events/lastcall-live')).toMatchObject({ verdict: 'fresh', tierUsed: 2 });
   });
 
   it('job closed → Stale; job open → Fresh', async () => {

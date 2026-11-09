@@ -191,9 +191,9 @@ describe('createSample', () => {
 
   it.each([
     { item: 'lastcall-tee', reasons: ['sold out'] },
-    { item: 'harbour-gig', reasons: ['event cancelled', 'event sold out'] },
+    { item: 'lastcall-live', reasons: ['event cancelled', 'event sold out'] },
     { item: 'barista', reasons: ['job closed'] },
-    { item: 'tidewater-cap', reasons: ['page gone'] },
+    { item: 'lastcall-cap', reasons: ['page gone'] },
   ])('D3: auto-hold ticked for $item → hold rules scoped to the shop host only', async ({ item, reasons }) => {
     await createSample(deps, userId, { ...tee, item, autoHold: true });
 

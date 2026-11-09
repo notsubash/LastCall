@@ -239,15 +239,16 @@ export function setHoldError(db: Database, userId: number, holdId: number, error
 }
 
 /** FR-F6: this organization's upcoming scheduled posts with no live hold, soonest first. */
-export function freezablePostIds(db: Database, userId: number, orgId: string, now: Date): string[] {
+export function freezablePostIds(db: Database, userId: number, orgId: string, now: Date, until?: Date): string[] {
   const rows = db
     .prepare(
       `SELECT p.id FROM posts p
        WHERE p.user_id = ? AND p.org_id = ? AND p.status = 'scheduled' AND p.left_queue_at IS NULL AND p.due_at > ?
+         AND (? IS NULL OR p.due_at <= ?)
          AND NOT EXISTS (SELECT 1 FROM holds h WHERE h.user_id = p.user_id AND h.post_id = p.id AND h.state IN ${LIVE})
        ORDER BY p.due_at, p.id`,
     )
-    .all(userId, orgId, now.toISOString()) as { id: string }[];
+    .all(userId, orgId, now.toISOString(), until?.toISOString() ?? null, until?.toISOString() ?? null) as { id: string }[];
   return rows.map((row) => row.id);
 }
 

@@ -123,14 +123,16 @@ const handlers: Record<string, Handler> = {
     return data;
   },
 
-  ReadPosts: (state, _query, v, ctx) =>
+  ReadPosts: (state, query, v, ctx) =>
     Object.fromEntries(
       Object.entries(v).map(([alias, id]) => {
         if (ctx.queuedError(alias)) return [alias, null];
         const p = state.posts.find((post) => post.id === id);
         if (!p) return [alias, ctx.notFound(alias)];
         const { status, dueAt, text, shareMode } = p;
-        return [alias, { id: p.id, status, dueAt, text, shareMode, tags: tagRefs(p) }];
+        // Like Buffer, the link card comes back only when the document asks for it (a Quick Swap's re-read)
+        const card = query.includes('metadata') ? { metadata: p.metadata } : {};
+        return [alias, { id: p.id, status, dueAt, text, shareMode, tags: tagRefs(p), ...card }];
       }),
     ),
 

@@ -6,7 +6,7 @@ export type ExtractedLink = { url: string; source: 'text' | 'metadata' };
 export type CheckerId = 'shopify-feed' | 'youtube-oembed' | JobSource | 'woocommerce' | 'page' | 'shortener' | 'walled' | 'unrouted';
 
 /** Checkers that read a platform's own feed, so they answer for stock or status before any check has run. */
-export const FEED_CHECKERS: CheckerId[] = ['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby'];
+export const FEED_CHECKERS: CheckerId[] = ['shopify-feed', 'youtube-oembed', 'woocommerce', 'greenhouse', 'lever', 'ashby', 'smartrecruiters', 'recruitee'];
 
 /** A URL is not glued to a preceding word character, `.` or `/` (so `Visithttps://` and `x.www.` do not match). */
 const TEXT_URL = /(?<![\w./])(?:https?:\/\/|www\.)\S+/gi;
@@ -78,6 +78,28 @@ function isYouTubeVideo(url: URL): boolean {
   if (url.hostname === 'youtu.be') return /^\/[\w-]+$/.test(url.pathname);
   if (!YOUTUBE_HOSTS.includes(url.hostname)) return false;
   return (url.pathname === '/watch' && url.searchParams.has('v')) || /^\/shorts\/[\w-]+$/.test(url.pathname);
+}
+
+/**
+ * The text with every link whose match key is `oldKey` replaced by `newUrl`, found exactly as textUrls finds links
+ * (whole tokens, trailing punctuation left in place), or null when there is none. Nothing else changes.
+ */
+export function replaceLink(text: string, oldKey: string, newUrl: string): string | null {
+  const spans: [number, number][] = [];
+  for (const token of text.matchAll(/\S+/g)) {
+    if (token[0].startsWith('@') || token[0].startsWith('#')) continue;
+    for (const match of token[0].matchAll(TEXT_URL)) {
+      const cleaned = trimTrailing(match[0]);
+      const url = /^www\./i.test(cleaned) ? `https://${cleaned}` : cleaned;
+      if (!isLinkUrl(url) || matchKey(url) !== oldKey) continue;
+      const start = token.index + match.index;
+      spans.push([start, start + cleaned.length]);
+    }
+  }
+  if (spans.length === 0) return null;
+  let out = text;
+  for (const [start, end] of spans.reverse()) out = out.slice(0, start) + newUrl + out.slice(end);
+  return out;
 }
 
 /** Scans whitespace-delimited tokens. Tokens starting with `@` (handles) or `#` (tags) are skipped. */

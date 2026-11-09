@@ -146,6 +146,7 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
       db.prepare("INSERT INTO held_tags (user_id, org_id, name, tag_id) VALUES (?, ?, 'held: job closed', ?)").run(userId, ORG, `tag-${userId}`);
       db.prepare("INSERT INTO post_assets (user_id, post_id, url) VALUES (?, 'p1', 'https://cdn.test/a.png')").run(userId);
       db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at) VALUES (?, 'createTag', '{}', ?)").run(userId, clock.toISOString());
+      db.prepare("INSERT INTO team_webhooks (user_id, kind, sealed, connected_at) VALUES (?, 'discord', 'v1.x.y.z', ?)").run(userId, clock.toISOString());
     }
     // Every table with a user_id column, found from the schema so a new table can't slip past this test.
     const tables = (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as { name: string }[])
@@ -268,8 +269,8 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
 });
 
 describe('repository signatures (P1-07)', () => {
-  /** Functions with no user to scope by. */
-  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity', 'staleCandidates', 'restoreCandidates']);
+  /** Functions with no user to scope by. adoptLegacyWebhooks is a one-time startup move of every user's old webhook. */
+  const ALLOWLIST = new Set(['unreconciledWrites', 'pruneActivity', 'staleCandidates', 'restoreCandidates', 'adoptLegacyWebhooks']);
   const FILES = ['queue.ts', 'holds.ts', 'activity.ts', 'rules.ts'];
 
   /** The top-level parameter declarations of the parameter list that opens at `open`, whitespace collapsed. */
@@ -309,7 +310,7 @@ describe('repository signatures (P1-07)', () => {
 
     // Guards against an empty or mis-parsed scan passing by accident.
     expect(names).toEqual(expect.arrayContaining(['listTimeline', 'getPostForHold', 'listActivity', 'startWrite']));
-    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['pruneActivity', 'restoreCandidates', 'staleCandidates', 'unreconciledWrites']);
+    expect(names.filter((name) => ALLOWLIST.has(name)).sort()).toEqual(['adoptLegacyWebhooks', 'pruneActivity', 'restoreCandidates', 'staleCandidates', 'unreconciledWrites']);
     expect(offenders).toEqual([]);
   });
 });

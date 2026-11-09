@@ -10,6 +10,8 @@ export type SchedulerDeps = SyncDeps & {
   sendEmails?: () => Promise<void>;
   /** Last in a tick: a slow media host must not delay a pre-flight hold. */
   checkMedia?: () => Promise<void>;
+  /** After media: a link card's image may be on a slow host too (ADR-0011). */
+  checkCards?: () => Promise<void>;
   /** Hourly: the demo shop back to its default state (L18). */
   resetDemo?: () => void;
 };
@@ -84,6 +86,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   await deps.reconcile?.();
   await deps.sendEmails?.();
   await deps.checkMedia?.();
+  await deps.checkCards?.();
 
   const now = deps.now();
   const last = housekept.get(db);

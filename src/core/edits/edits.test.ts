@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { holdEdit, restoreEdit, type ReadPost } from './edits';
+import { holdEdit, restoreEdit, swapEdit, type ReadPost } from './edits';
 
 const DUE = '2027-06-01T09:00:00.000Z';
 const read = (over: Partial<ReadPost> = {}): ReadPost => ({
@@ -66,5 +66,45 @@ describe('restoreEdit', () => {
     const keys = Object.keys(restoreEdit(held, ['tag_a'], DUE));
     expect(keys).not.toContain('assets');
     expect(keys).not.toContain('metadata');
+  });
+});
+
+describe('swapEdit (ADR-0009)', () => {
+  const read = (text: string): ReadPost => ({ id: 'p1', status: 'draft', dueAt: '2026-11-10T09:00:00.000Z', text, shareMode: 'customScheduled', tagIds: ['t-held', 't1'] });
+  const OLD = 'https://shop.test/products/tee';
+  const NEW = 'https://shop.test/collections/hoodies';
+
+  it.each([
+    ['the URL alone', `Tee's back ${OLD}`, `Tee's back ${NEW}`],
+    ['every copy, and a full stop after it', `${OLD} or ${OLD}.`, `${NEW} or ${NEW}.`],
+    ['the link as written, with tracking and a trailing slash', `Get it: ${OLD}/?utm_source=bsky!`, `Get it: ${NEW}!`],
+    ['the host in upper case', 'Get it: https://Shop.TEST/products/tee', `Get it: ${NEW}`],
+    ['in brackets', `(${OLD})`, `(${NEW})`],
+  ])('replaces %s and nothing else', (_, text, swapped) => {
+    expect(swapEdit(read(text), OLD, NEW, ['t1'], '2026-11-10T09:00:00.000Z')).toEqual({
+      id: 'p1',
+      text: swapped,
+      saveToDraft: false,
+      mode: 'customScheduled',
+      dueAt: '2026-11-10T09:00:00.000Z',
+      tagIds: ['t1'],
+    });
+  });
+
+  it.each([
+    ['a longer URL that starts with it', `${OLD}-shirt`],
+    ['a longer path', `${OLD}/size-l`],
+    ['a file extension', `${OLD}.html`],
+    ['a path parameter', `${OLD};size=l`],
+    ['another host that ends in it', 'www.my-shop.test/products/tee or https://www.shop.test.example/products/tee'],
+    ['a bare host with no scheme or www., which sync never reads as a link', 'shop.test/products/tee'],
+    ['a handle', '@shop.test/products/tee'],
+    ['the link only in a link card', 'Tee is back, link below'],
+  ])('leaves %s alone and refuses', (_, text) => {
+    expect(swapEdit(read(text), OLD, NEW, [], '2026-11-10T09:00:00.000Z')).toBeNull();
+  });
+
+  it('treats $ in the new URL as text', () => {
+    expect(swapEdit(read(OLD), OLD, 'https://x.test/?a=$1', [], '2026-11-10T09:00:00.000Z')!.text).toBe('https://x.test/?a=$1');
   });
 });

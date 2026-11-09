@@ -9,5 +9,6 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "scripts", "harness"]
+  "include": ["src", "test", "scripts", "harness"],
+  "exclude": ["src/demo-stage"]
 }

@@ -1,46 +1,399 @@
 import type { Child } from 'hono/jsx';
 import { raw } from 'hono/html';
-import type { ActivityRow } from '../db/activity';
+import { EmptyArt, LeaveArt } from './art';
+import { Icon, type IconName } from './icons';
 import { LIVE_SCRIPT } from './live';
 import { STYLE } from './style';
 
-/** The signed-in pages, for the rail's current marker. */
-export type NavKey = 'timeline' | 'try' | 'coverage' | 'activity' | 'freeze' | 'settings' | 'operator';
+/** The signed-in pages, for the masthead's current marker. */
+export type NavKey = 'timeline' | 'try' | 'insights' | 'activity' | 'settings' | 'operator' | 'docs' | 'info';
+/**
+ * How a public page (docs, privacy, terms) is framed: signed in, inside the app's rail (`docs` lights its Docs link,
+ * `info` lights nothing), so leaving the app for a help page never swaps the whole frame; signed out, the masthead.
+ */
+export type Shell = { nav?: NavKey; email?: string };
 
-const NAV: [NavKey, string, string][] = [
-  ['timeline', '/', 'Timeline'],
-  ['try', '/try', 'Try it'],
-  ['coverage', '/coverage', 'Coverage'],
-  ['activity', '/activity', 'Activity'],
-  ['freeze', '/freeze', 'Freeze'],
-  ['settings', '/settings', 'Settings'],
+const NAV: [NavKey, string, string, IconName][] = [
+  ['timeline', '/', 'Timeline', 'calendar-dots'],
+  ['try', '/try', 'Try it', 'flask'],
+  ['insights', '/insights', 'Insights', 'chart-bar'],
+  ['activity', '/activity', 'Activity', 'pulse'],
+  ['settings', '/settings', 'Settings', 'gear-six'],
 ];
 
-/** The logo mark (docs/brand). `reversed` is the version for the slate rail. */
-function Mark({ reversed }: { reversed?: boolean }) {
-  const stack = reversed ? '#fff' : '#284B63';
+/** The logo mark (docs/brand): the stack in the text colour, the lifted square in pink. */
+export function Mark() {
   return (
-    <svg viewBox="0 0 96 96" aria-hidden="true">
-      <rect x="20" y="22" width="24" height="24" rx="6" fill={stack} />
-      <rect x="20" y="50" width="24" height="24" rx="6" fill={stack} />
-      <rect x="48" y="50" width="24" height="24" rx="6" fill={stack} />
-      <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke={reversed ? '#9fb6c4' : '#667c80'} stroke-width="3" stroke-dasharray="5 4" />
-      <rect x="56" y="10" width="24" height="24" rx="6" fill={reversed ? '#8fcfc9' : '#3C6E71'} transform="rotate(12 68 22)" />
+    <svg class="logo" viewBox="0 0 96 96" aria-hidden="true">
+      <rect x="20" y="22" width="24" height="24" rx="6" fill="currentColor" />
+      <rect x="20" y="50" width="24" height="24" rx="6" fill="currentColor" />
+      <rect x="48" y="50" width="24" height="24" rx="6" fill="currentColor" />
+      <rect class="gap" x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke-width="3" stroke-dasharray="5 4" />
+      <g transform="rotate(12 68 22)">
+        <rect class="lift" x="56" y="10" width="24" height="24" rx="6" />
+      </g>
     </svg>
   );
 }
 
+/** The favicon (docs/brand/lastcall-favicon.svg): no dashed gap, the pink square nearer its slot, cropped tight, so
+ * the mark fills the tab. It follows the system's light or dark mode. */
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect x="20" y="22" width="24" height="24" rx="6" fill="#284B63"/><rect x="20" y="50" width="24" height="24" rx="6" fill="#284B63"/><rect x="48" y="50" width="24" height="24" rx="6" fill="#284B63"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#3C6E71" transform="rotate(12 68 22)"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="18.6 13.4 61 61"><style>.s{fill:#0a0a0a}@media(prefers-color-scheme:dark){.s{fill:#fafafa}}</style><rect class="s" x="20" y="22" width="24" height="24" rx="6"/><rect class="s" x="20" y="50" width="24" height="24" rx="6"/><rect class="s" x="48" y="50" width="24" height="24" rx="6"/><rect x="52" y="16" width="24" height="24" rx="6" fill="#ff2e93" transform="rotate(12 64 28)"/></svg>',
 )}`;
 
+/** The rail's state, kept in a cookie and stamped on <html> as data-rail="collapsed" by app.tsx, so it never flashes. */
+export const RAIL_COOKIE = 'lc_rail';
+/** The Timeline's view (list or calendar), remembered once picked; app.tsx owns it. */
+export const VIEW_COOKIE = 'lc_view';
+
 /**
- * Every page: a doctype, `lang` and one `<h1>`. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
+ * One tooltip for the whole app: any element with `data-tip` (and an optional second line, `data-tip-sub`) shows it on
+ * hover or keyboard focus, above the element, kept inside the viewport. Decorative: what it says is also in the
+ * element's own words or screen-reader text.
+ */
+export const UI_SCRIPT = `(() => {
+  const tip = document.createElement('div');
+  tip.className = 'tip';
+  tip.setAttribute('aria-hidden', 'true');
+  document.body.append(tip);
+  let on = null, timer = 0;
+  const show = (el) => {
+    on = el;
+    tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: el.dataset.tip }));
+    if (el.dataset.tipSub) tip.append(Object.assign(document.createElement('span'), { textContent: el.dataset.tipSub }));
+    tip.dataset.show = '';
+    const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    tip.dataset.side = el.dataset.tipSide || 'top';
+    if (el.dataset.tipSide === 'right') {
+      tip.style.left = r.right + 12 + 'px';
+      tip.style.top = r.top + r.height / 2 - t.height / 2 + 'px';
+      return;
+    }
+    const below = r.top - t.height - 10 < 4;
+    if (below) tip.dataset.below = ''; else delete tip.dataset.below;
+    tip.style.left = Math.max(8, Math.min(innerWidth - t.width - 8, r.left + r.width / 2 - t.width / 2)) + 'px';
+    tip.style.top = (below ? r.bottom + 10 : r.top - t.height - 10) + 'px';
+  };
+  const hide = () => { clearTimeout(timer); on = null; delete tip.dataset.show; };
+  // The rail's own places only need a tip while it is folded to icons
+  const find = (e) => {
+    const el = e.target.closest?.('[data-tip]');
+    return el?.classList.contains('has-rail-tip') && document.documentElement.dataset.rail !== 'collapsed' ? null : el;
+  };
+  document.addEventListener('pointerover', (e) => { const el = find(e); if (el === on) return; hide(); if (el) timer = setTimeout(() => show(el), 280); });
+  document.addEventListener('focusin', (e) => { const el = find(e); hide(); if (el && el.matches(':focus-visible')) show(el); });
+  document.addEventListener('focusout', hide);
+  addEventListener('scroll', hide, { passive: true, capture: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+  // The rail folds to icons and back, at once, and remembers it for a year
+  document.querySelector('.rail-toggle button')?.setAttribute('aria-expanded', String(document.documentElement.dataset.rail !== 'collapsed'));
+  document.querySelector('.rail-toggle')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const html = document.documentElement, folded = html.dataset.rail !== 'collapsed';
+    if (folded) html.dataset.rail = 'collapsed'; else delete html.dataset.rail;
+    document.cookie = '${'lc_rail'}=' + (folded ? 'collapsed' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (folded ? 31536000 : 0);
+    e.target.querySelector('button').setAttribute('aria-expanded', String(!folded));
+  });
+  // The theme switches in place and remembers it for a year. No reload, so the page keeps its view, its scroll, an
+  // open drawer and a practice run half done. The masthead hides the button you pressed, so focus moves to its twin.
+  document.querySelectorAll('form[action="/theme"]').forEach((form) => form.addEventListener('submit', (e) => {
+    const value = e.submitter?.value;
+    if (value !== 'light' && value !== 'dark') return;
+    e.preventDefault();
+    const html = document.documentElement;
+    if (value === 'light') html.dataset.theme = 'light'; else delete html.dataset.theme;
+    document.cookie = '${'lc_theme'}=' + (value === 'light' ? 'light' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (value === 'light' ? 31536000 : 0);
+    if (form.classList.contains('theme-switch')) form.querySelector('button:not([value="' + value + '"])')?.focus();
+  }));
+  // A message that came from the URL (?notice=held, ?saved=…) shows once: the address drops it, so a reload, a theme
+  // switch or a bookmark doesn't bring it back
+  {
+    const u = new URL(location.href);
+    const once = ['notice', 'n', 'saved', 'alerts', 'to', 'signed_out'].filter((k) => u.searchParams.has(k));
+    if (once.length) { once.forEach((k) => u.searchParams.delete(k)); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+  }
+  // Forms check themselves in Lastcall's words, under the field, instead of the browser's bubble: the field is marked
+  // invalid (and described by the message) for screen readers, focused, and cleared as you fix it. It runs before a
+  // form's busy state, so a refused submit never looks like it's sending. Without script, the browser's check stands.
+  document.querySelectorAll('form').forEach((form) => { if (form.querySelector('[required], input[type=url], input[type=email]')) form.noValidate = true; });
+  const problemOf = (field) => {
+    const v = field.validity;
+    if (v.valid) return '';
+    if (field.dataset.error) return field.dataset.error;
+    if (v.valueMissing) return field.type === 'radio' || field.type === 'checkbox' ? 'Choose one.' : 'Fill this in.';
+    if (v.typeMismatch && field.type === 'url') return 'Paste a full link, starting with https://.';
+    return 'Check this.';
+  };
+  const mark = (field, text) => {
+    const id = 'err-' + (field.id || field.name);
+    let msg = document.getElementById(id);
+    if (!text) {
+      msg?.remove();
+      field.removeAttribute('aria-invalid');
+      field.setAttribute('aria-describedby', (field.getAttribute('aria-describedby') || '').replace(id, '').trim());
+      return;
+    }
+    if (!msg) {
+      msg = Object.assign(document.createElement('p'), { id, className: 'field-error' });
+      (field.closest('.alerts-input, .swap-row') || field).after(msg);
+    }
+    msg.textContent = text;
+    field.setAttribute('aria-invalid', 'true');
+    const described = (field.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+    if (!described.includes(id)) field.setAttribute('aria-describedby', [...described, id].join(' '));
+  };
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form.noValidate) return;
+    const bad = [...form.elements].filter((el) => el.willValidate && !el.checkValidity());
+    if (!bad.length) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    bad.forEach((el) => mark(el, problemOf(el)));
+    bad[0].focus();
+  }, true);
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.getAttribute?.('aria-invalid') === 'true' && el.checkValidity()) mark(el, '');
+  });
+  // A switch that reloads the page (List / Calendar, a filter) keeps your place: the switch lands where it was on
+  // screen, instead of the page jumping back to the top.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('[data-keep-place] a[href^="/"]');
+    if (!a) return;
+    const top = a.closest('[data-keep-place]').getBoundingClientRect().top;
+    try { sessionStorage.setItem('lc-place', JSON.stringify({ to: a.pathname + a.search, id: a.closest('[data-keep-place]').dataset.keepPlace, top })); } catch {}
+  });
+  try {
+    const place = JSON.parse(sessionStorage.getItem('lc-place') || 'null');
+    sessionStorage.removeItem('lc-place');
+    const el = place && place.to === location.pathname + location.search && document.querySelector('[data-keep-place="' + place.id + '"]');
+    if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - place.top, behavior: 'instant' });
+  } catch {}
+  // A page that takes a moment shows a thin pink line rather than nothing
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest?.('a[href^="/"]');
+    if (!a || e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || a.target || a.hash && a.pathname === location.pathname) return;
+    document.documentElement.dataset.going = '';
+  });
+  addEventListener('pageshow', () => delete document.documentElement.dataset.going);
+})();`;
+
+/** How a notice reads: `done` (it worked), `info` (nothing went wrong, here's why nothing happened), `problem` (it didn't work). */
+export type Tone = 'done' | 'info' | 'problem';
+const TONE: Record<Tone, [string, IconName]> = { done: ['', 'check-circle'], info: [' notice-info', 'info'], problem: [' notice-bad', 'warning-circle'] };
+
+/**
+ * Every message one way: an icon and colour for its tone (never colour alone), a short bold headline that says what
+ * happened, then what it means or what to do next. A problem is announced at once (role="alert"); the rest politely.
+ * `dismiss` adds a close link to that address, for a notice that came from the URL.
+ */
+export function Notice({ tone, title, children, icon, dismiss, extra }: { tone: Tone; title: string; children?: Child; icon?: IconName; dismiss?: string; extra?: string }) {
+  const [cls, glyph] = TONE[tone];
+  return (
+    <p class={`notice${cls}${extra ? ` ${extra}` : ''}`} role={tone === 'problem' ? 'alert' : 'status'}>
+      <Icon name={icon ?? glyph} />
+      <span>
+        <b>{title}</b>
+        {children && <> {children}</>}
+      </span>
+      {dismiss && (
+        <a class="notice-close" href={dismiss} aria-label="Dismiss this message" data-tip="Dismiss">
+          <Icon name="x" />
+        </a>
+      )}
+    </p>
+  );
+}
+
+/** A quiet link to the docs page that explains what's in front of you: "How holds work", "How Lastcall decides". */
+export function DocLink({ to, children }: { to: string; children: Child }) {
+  return (
+    <a class="doc-link" href={`/docs/${to}`}>
+      <Icon name="book-open-text" />
+      {children}
+    </a>
+  );
+}
+
+/** The theme a visitor picked, kept in a cookie; app.tsx stamps it on <html> and owns POST /theme. */
+export type Theme = 'light' | 'dark';
+export const THEME_COOKIE = 'lc_theme';
+
+/** The masthead's switch: one button, the one for the theme you're not in (CSS shows the right one). Works without script. */
+function ThemeSwitch({ back }: { back: string }) {
+  return (
+    <form class="theme-switch" method="post" action="/theme">
+      <input type="hidden" name="back" value={back} />
+      <button type="submit" class="ghost to-dark" name="theme" value="dark" aria-label="Switch to dark theme" data-tip="Dark theme">
+        <Icon name="moon" />
+      </button>
+      <button type="submit" class="ghost to-light" name="theme" value="light" aria-label="Switch to light theme" data-tip="Light theme">
+        <Icon name="sun" />
+      </button>
+    </form>
+  );
+}
+
+const THEMES: [Theme, string, IconName][] = [
+  ['dark', 'Dark', 'moon'],
+  ['light', 'Light', 'sun'],
+];
+
+/** The theme choice as three buttons. `compact` (the rail) shows icons only, with the words for screen readers. */
+function ThemeChoice({ back, compact }: { back: string; compact?: boolean }) {
+  return (
+    <form class={compact ? 'seg seg-icons' : 'seg'} method="post" action="/theme" aria-label="Theme">
+      <input type="hidden" name="back" value={back} />
+      {THEMES.map(([value, label, icon]) => (
+        <button type="submit" name="theme" value={value} data-theme-option={value} data-tip={`${label} theme`}>
+          <Icon name={icon} />
+          <span class={compact ? 'sr' : ''}>{label}</span>
+        </button>
+      ))}
+    </form>
+  );
+}
+
+/** Signed in, the rail already holds the places and the theme, so the footer is one quiet line. */
+function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
+  if (signedIn)
+    return (
+      <footer class="site-foot slim">
+        <div class="foot-in">
+          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <ul>
+            <li>
+              <a href="/docs/getting-started">Docs</a>
+            </li>
+            <li>
+              <a href="/about">About</a>
+            </li>
+            <li>
+              <a href="/terms">Terms</a>
+            </li>
+            <li>
+              <a href="/privacy">Privacy</a>
+            </li>
+            <li>
+              <a href="/cookies">Cookies</a>
+            </li>
+          </ul>
+        </div>
+      </footer>
+    );
+  return (
+    <footer class="site-foot">
+      <div class="foot-in">
+        <div class="foot-brand">
+          <a class="brand" href="/">
+            <Mark />
+            Lastcall
+          </a>
+          <p>Everything in your queue is still true when it publishes.</p>
+        </div>
+        <nav class="foot-col" aria-label="Product">
+          <h2>Product</h2>
+          <ul>
+            <li>
+              <a href="/#how">How it works</a>
+            </li>
+            <li>
+              <a href="/docs/getting-started">Docs</a>
+            </li>
+            <li>
+              <a href="/about">About</a>
+            </li>
+            <li>
+              <a href="/auth/login">Sign in with Buffer</a>
+            </li>
+          </ul>
+        </nav>
+        <nav class="foot-col" aria-label="Trust">
+          <h2>Trust</h2>
+          <ul>
+            <li>
+              <a href="/privacy">Privacy</a>
+            </li>
+            <li>
+              <a href="/about-checker">About the checker</a>
+            </li>
+            <li>
+              <a href="/ai-transparency">AI transparency</a>
+            </li>
+          </ul>
+        </nav>
+        <nav class="foot-col" aria-label="Policies">
+          <h2>Policies</h2>
+          <ul>
+            <li>
+              <a href="/terms">Terms</a>
+            </li>
+            <li>
+              <a href="/cookies">Cookies</a>
+            </li>
+          </ul>
+        </nav>
+        <div class="foot-col">
+          <h2>Promise</h2>
+          <ul>
+            <li>
+              <span>Never publishes.</span>
+            </li>
+            <li>
+              <span>Never edits your words on its own.</span>
+            </li>
+            <li>
+              <span>Never acts on a guess.</span>
+            </li>
+          </ul>
+        </div>
+        <div class="foot-base">
+          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <ThemeChoice back={back} />
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+/** The marks a proofreader makes, drawn by hand. Rare moments only: everyday rows stay ruled and exact. */
+const PENCIL = {
+  tick: { box: '0 0 24 24', d: 'M4 13.5c2 1.4 3.9 3.8 5.4 6.3C12 13 16 7.6 21 3.6' },
+  caret: { box: '0 0 40 24', d: 'M3 21.5C8 17 15 9 20.4 3c4.4 6 10.6 13.5 16.6 18.4' },
+} as const;
+
+export function Pencil({ mark }: { mark: keyof typeof PENCIL }) {
+  const { box, d } = PENCIL[mark];
+  return (
+    <svg class={`pencil pencil-${mark}`} viewBox={box} preserveAspectRatio="none" aria-hidden="true">
+      <path d={d} pathLength="1" />
+    </svg>
+  );
+}
+
+/**
+ * On a form that waits for Buffer: shows the press at once, and that it is still going. The one script outside live
+ * pages, because a second press would spend the shared budget. Without it the form still works.
+ */
+export const BUSY = { onsubmit: 'this.dataset.busy = 1' };
+
+/** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
+export const curly = (text: string): string => text.replaceAll("'", '’');
+
+/**
+ * Every page: a doctype, `lang`, and the page's own `<h1>` in its children. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
  * with a script (see live.ts). `nav` marks a signed-in page, which shows the links and the way to leave; `email` names
  * the account.
  */
-export function Layout({ title, children, refresh, nav, email }: { title: string; children?: Child; refresh?: string; nav?: NavKey; email?: string }) {
+/**
+ * `refresh` reloads only without script (live pages swap their own parts); `reload` reloads every N seconds regardless,
+ * for a page with nothing yet to keep, such as a skeleton waiting on the first sync.
+ */
+export function Layout({ title, children, refresh, reload, nav, email }: { title: string; children?: Child; refresh?: string; reload?: number; nav?: NavKey; email?: string }) {
   const [seconds, url] = refresh?.split(';url=') ?? [];
+  const back = nav ? (NAV.find(([key]) => key === nav)?.[1] ?? '/') : '/';
   return (
     <>
       {raw('<!doctype html>')}
@@ -54,33 +407,78 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
               <meta http-equiv="refresh" content={refresh} />
             </noscript>
           )}
-          <link rel="icon" href={FAVICON} />
+          {reload !== undefined && <meta http-equiv="refresh" content={String(reload)} />}
+          <link rel="icon" href={FAVICON} type="image/svg+xml" />
+          <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
           <style>{raw(STYLE)}</style>
         </head>
-        <body>
+        <body class={nav ? 'app' : undefined}>
           <a class="skip" href="#main">
             Skip to content
           </a>
-          <header class="rail">
-            <div class="rail-in">
-              <h1>
+          {nav ? (
+            <aside class="rail" id="rail">
+              <a class="brand" href="/">
+                <Mark />
+                <span class="rail-label">Lastcall</span>
+              </a>
+              <nav aria-label="Main">
+                {NAV.map(([key, href, label, icon]) => (
+                  <a href={href} data-tip={label} data-tip-side="right" class="has-rail-tip" {...(key === nav && { 'aria-current': 'page' })}>
+                    <Icon name={icon} />
+                    <span class="rail-label">{label}</span>
+                  </a>
+                ))}
+              </nav>
+              <div class="rail-foot">
+                {email && (
+                  <p class="who" data-tip={`Signed in as ${email}`}>
+                    {email}
+                  </p>
+                )}
+                <a class="button ghost small rail-docs has-rail-tip" href="/docs/getting-started" aria-label="Docs" data-tip="Docs" data-tip-side="right" {...(nav === 'docs' && { 'aria-current': 'page' })}>
+                  <Icon name="book-open-text" />
+                  <span class="rail-label">Docs</span>
+                </a>
+                <ThemeChoice back={back} compact />
+                <ThemeSwitch back={back} />
+                <form class="sign-out" method="post" action="/auth/logout">
+                  <button type="submit" class="ghost small has-rail-tip" aria-label="Sign out" data-tip="Sign out" data-tip-side="right">
+                    <Icon name="sign-out" />
+                    <span class="rail-label">Sign out</span>
+                  </button>
+                </form>
+                <form class="rail-toggle" method="post" action="/rail">
+                  <input type="hidden" name="back" value={back} />
+                  <button type="submit" class="ghost small" aria-controls="rail" aria-expanded="true" data-tip="Fold or unfold the sidebar" data-tip-side="right">
+                    <Icon name="sidebar-simple" />
+                    <span class="rail-label">Collapse</span>
+                  </button>
+                </form>
+              </div>
+            </aside>
+          ) : (
+            <header class="masthead">
+              <div class="masthead-in">
                 <a class="brand" href="/">
-                  <Mark reversed />
+                  <Mark />
                   Lastcall
                 </a>
-              </h1>
-              {nav && (
-                <nav aria-label="Main">
-                  {NAV.map(([key, href, label]) => (
-                    <a href={href} {...(key === nav && { 'aria-current': 'page' })}>
-                      {label}
-                    </a>
-                  ))}
-                </nav>
-              )}
-            </div>
-          </header>
-          <main id="main">{children}</main>
+                <div class="head-end">
+                  <ThemeSwitch back={back} />
+                  <a class="button solid small" href="/auth/login">
+                    Sign in
+                  </a>
+                </div>
+              </div>
+            </header>
+          )}
+          <div class="shell">
+            <main id="main">{children}</main>
+            <Footer signedIn={nav !== undefined} back={back} />
+          </div>
+          <span class="going" aria-hidden="true" />
+          <script>{raw(UI_SCRIPT)}</script>
           {refresh && (
             <>
               <p id="said" class="sr" role="status" />
@@ -89,17 +487,6 @@ export function Layout({ title, children, refresh, nav, email }: { title: string
               </script>
             </>
           )}
-          <footer>
-            {nav && (
-              <p class="leave">
-                {email && <>Signed in as {email}. </>}
-                <a href="/account/delete">Disconnect and delete my data</a>
-              </p>
-            )}
-            <p>
-              <a href="/privacy">Privacy</a> · <a href="/about-checker">About the checker</a> · Built on the Buffer API
-            </p>
-          </footer>
         </body>
       </html>
     </>
@@ -114,6 +501,8 @@ export function ConfirmPage(props: {
   question: string;
   excerpt: string;
   channelName: string;
+  /** What pressing the button does, in one plain statement. */
+  consequence: string;
   action: string;
   fields: Record<string, string>;
   csrf: string;
@@ -121,22 +510,42 @@ export function ConfirmPage(props: {
 }) {
   return (
     <Layout title="Confirm · Lastcall">
-      <h2>{props.question}</h2>
-      <p class="panel">
-        {props.channelName}: {props.excerpt}
-      </p>
-      <form method="post" action={props.action}>
-        <input type="hidden" name="csrf" value={props.csrf} />
-        {Object.entries(props.fields).map(([name, value]) => (
-          <input type="hidden" name={name} value={value} />
-        ))}
-        <button type="submit" class="primary">
-          {props.button}
-        </button>
-      </form>
-      <p>
-        <a href="/">Back to the timeline</a>
-      </p>
+      <div class="narrow ask">
+        <div class="page-head">
+          <div>
+            <p class="eyebrow">
+              <Icon name="envelope-simple" />
+              From your email
+            </p>
+            <h1>{props.question}</h1>
+          </div>
+        </div>
+        <dl class="summary-list">
+          <div>
+            <dt>Channel</dt>
+            <dd>{props.channelName}</dd>
+          </div>
+          <div>
+            <dt>Post</dt>
+            <dd class="words">{props.excerpt}</dd>
+          </div>
+        </dl>
+        <p class="ask-then">{props.consequence}</p>
+        <div class="ask-act">
+          <a class="button ghost big" href="/">
+            Back to the timeline
+          </a>
+          <form method="post" action={props.action} {...BUSY}>
+            <input type="hidden" name="csrf" value={props.csrf} />
+            {Object.entries(props.fields).map(([name, value]) => (
+              <input type="hidden" name={name} value={value} />
+            ))}
+            <button type="submit" class="primary big">
+              {props.button}
+            </button>
+          </form>
+        </div>
+      </div>
     </Layout>
   );
 }
@@ -144,38 +553,74 @@ export function ConfirmPage(props: {
 /** A held post as the delete pages list it. */
 export type HeldLine = { excerpt: string; channelName: string };
 
-/** FR-A5: offers to restore held posts first, then deletes. */
+function HeldList({ posts }: { posts: HeldLine[] }) {
+  return (
+    <ul class="ask-list">
+      {posts.map((h) => (
+        <li>
+          <span class="channel">{h.channelName}</span>
+          <span class="words">{h.excerpt}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** FR-A5: offers to restore held posts first, then deletes. Both buttons call Buffer, so both say they're busy. */
 export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: string }) {
-  const form = (restoreFirst: '0' | '1', label: string, kind: string) => (
-    <form method="post" action="/account/delete">
+  const form = (restoreFirst: '0' | '1', label: string, kind: string, icon: IconName) => (
+    <form method="post" action="/account/delete" {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="restoreFirst" value={restoreFirst} />
       <button type="submit" class={kind}>
+        <Icon name={icon} />
         {label}
       </button>
     </form>
   );
   return (
     <Layout title="Delete my data · Lastcall" nav="settings">
-      <h2>Disconnect and delete my data</h2>
-      <p>This deletes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
-      {held.length > 0 && (
-        <>
-          <p>These posts are held in your Buffer drafts:</p>
-          <ul>
-            {held.map((h) => (
-              <li>
-                {h.channelName}: {h.excerpt}
-              </li>
-            ))}
-          </ul>
-          {form('1', 'Restore held posts, then delete', 'primary')}
-        </>
-      )}
-      <div class={held.length > 0 ? 'isolate' : ''}>{form('0', held.length > 0 ? 'Delete without restoring' : 'Delete my data', 'danger')}</div>
-      <p>
-        <a href="/">Back to the timeline</a>
-      </p>
+      <div class="narrow ask">
+        <LeaveArt />
+        <div class="page-head">
+          <div>
+            <h1>Disconnect and delete my data</h1>
+            <p>Removes your tokens, cached posts, checks, holds, settings and activity log from Lastcall.</p>
+          </div>
+        </div>
+        {held.length > 0 && (
+          <section class="card ask-card" aria-labelledby="held-title">
+            <header class="set-head">
+              <h2 id="held-title">
+                <span class="tile">
+                  <Icon name="pause-circle" />
+                </span>
+                Held posts
+              </h2>
+              <p>These are in your Buffer drafts. Put them back first, or leave them there.</p>
+            </header>
+            <HeldList posts={held} />
+            <div class="set-foot">{form('1', 'Restore held posts, then delete', 'primary', 'arrow-counter-clockwise')}</div>
+          </section>
+        )}
+        <section class="card ask-card set-danger" aria-labelledby="delete-title">
+          <header class="set-head">
+            <h2 id="delete-title">
+              <span class="tile">
+                <Icon name="trash" />
+              </span>
+              {held.length > 0 ? 'Delete without restoring' : 'Delete my data'}
+            </h2>
+            <p>{held.length > 0 ? 'Held posts stay in your Buffer drafts.' : 'This can’t be undone.'}</p>
+          </header>
+          <div class="set-foot">
+            <a class="button ghost" href="/settings#account">
+              Keep my data
+            </a>
+            {form('0', held.length > 0 ? 'Delete my data without restoring' : 'Delete my data', 'danger', 'trash')}
+          </div>
+        </section>
+      </div>
     </Layout>
   );
 }
@@ -183,80 +628,49 @@ export function DeleteAccountPage({ held, csrf }: { held: HeldLine[]; csrf: stri
 export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: HeldLine[]; samplesLeft?: number }) {
   return (
     <Layout title="Deleted · Lastcall">
-      <h2>Your data is deleted</h2>
-      <p>Your Lastcall data is deleted. To remove Lastcall's access in Buffer, open Buffer, then Settings, then Apps.</p>
-      {samplesLeft > 0 && (
-        <p>
-          {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6
-          months ahead. Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts "Lastcall test post".
-        </p>
-      )}
-      {leftInDrafts.length > 0 && (
-        <>
-          <p>These posts are still in your Buffer drafts. Schedule them again in Buffer if you want them:</p>
-          <ul>
-            {leftInDrafts.map((h) => (
-              <li>
-                {h.channelName}: {h.excerpt}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-    </Layout>
-  );
-}
-
-/** The stack as it looks in use. Every line is an example, and the page says so. */
-const EXAMPLE: { time: string; state: string; status: string; text: string; host: string }[] = [
-  { time: '09:00', state: 'post-fresh', status: 'Fresh', text: 'New this week: the Harbour Tee, in every size.', host: 'lastcall-shop.subash-pandey.com' },
-  { time: '12:30', state: 'post-held', status: 'Held: sold out', text: 'Last few Tidewater Caps. Get yours before the weekend.', host: 'lastcall-shop.subash-pandey.com' },
-  { time: '17:45', state: 'post-fresh', status: 'Fresh', text: "We're hiring a barista. Come and work by the water.", host: 'lastcall-shop.subash-pandey.com' },
-];
-
-export function SignedOutPage() {
-  return (
-    <Layout title="Lastcall">
-      <h2 class="promise">Everything in your queue is still true when it publishes.</h2>
-      <p class="lead">
-        Lastcall watches the links in your scheduled Buffer posts. When what a post points at stops being true, it tells you or holds the post, then puts it back
-        at its original time when the link is fresh again.
-      </p>
-      <p>
-        <a class="button primary" href="/auth/login">
-          Sign in with Buffer
-        </a>
-      </p>
-      <section class="example" aria-label="Example">
-        <h3>An example queue</h3>
-        <ul class="posts">
-          {EXAMPLE.map((e) => (
-            <li class={`post ${e.state}`}>
-              <div class="slot">
-                <span class="ticket">{e.time}</span>
-              </div>
-              <div>
-                <p class="row-head">
-                  <span class="badge">{e.status}</span>
-                </p>
-                <p class="excerpt">{e.text}</p>
-                <p class="hosts">{e.host}</p>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <div class="narrow ask">
+        <EmptyArt />
+        <div class="page-head">
+          <div>
+            <h1>Your Lastcall data is deleted</h1>
+            <p>To remove Lastcall’s access, open Buffer, then Settings, then Apps.</p>
+          </div>
+        </div>
+        {samplesLeft > 0 && (
+          <p class="notice">
+            <Icon name="info" />
+            <span>
+              {samplesLeft === 1 ? '1 Lastcall sample post is' : `${samplesLeft} Lastcall sample posts are`} still scheduled in Buffer, about 6 months ahead.
+              Delete {samplesLeft === 1 ? 'it' : 'them'} in Buffer: the text starts “Lastcall test post”.
+            </span>
+          </p>
+        )}
+        {leftInDrafts.length > 0 && (
+          <section class="card ask-card" aria-labelledby="left-title">
+            <header class="set-head">
+              <h2 id="left-title">
+                <span class="tile">
+                  <Icon name="pause-circle" />
+                </span>
+                Still in your drafts
+              </h2>
+              <p>Schedule them again in Buffer if you want them.</p>
+            </header>
+            <HeldList posts={leftInDrafts} />
+          </section>
+        )}
+      </div>
     </Layout>
   );
 }
 
 /** A page with one thing to say: the mark, what happened, and the way on. */
-function Message({ heading, children }: { heading: string; children?: Child }) {
+function Message({ heading, children, mood }: { heading: string; children?: Child; mood?: 'lost' }) {
   return (
     <Layout title={`${heading} · Lastcall`}>
-      <div class="message">
+      <div class={`message${mood ? ` message-${mood}` : ''}`}>
         <Mark />
-        <h2>{heading}</h2>
+        <h1>{heading}</h1>
         {children}
       </div>
     </Layout>
@@ -278,8 +692,8 @@ export function SignInAgainPage() {
 
 export function BufferUnavailablePage() {
   return (
-    <Message heading="Buffer isn't answering">
-      <p>Couldn't reach Buffer, try again in a minute.</p>
+    <Message heading="Buffer isn’t answering">
+      <p>Couldn’t reach Buffer. Try again in a minute.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -289,8 +703,8 @@ export function BufferUnavailablePage() {
 
 export function NotFoundPage() {
   return (
-    <Message heading="Nothing here">
-      <p>This page doesn't exist, or it isn't yours to see.</p>
+    <Message heading="Nothing here" mood="lost">
+      <p>This page doesn’t exist, or it isn’t yours to see.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -301,7 +715,7 @@ export function NotFoundPage() {
 export function ServerErrorPage() {
   return (
     <Message heading="Something went wrong">
-      <p>Lastcall hit an error it didn't expect. Lastcall never publishes, but check the timeline to see what happened before you try again.</p>
+      <p>Lastcall hit an unexpected error. Nothing was published. Check the timeline before you try again.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -332,30 +746,16 @@ export function utcTime(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
-export function ActivityPage({ rows }: { rows: ActivityRow[] }) {
+export function PrivacyPage({ shell }: { shell?: Shell }) {
   return (
-    <Layout title="Activity · Lastcall" nav="activity">
-      <h2>Activity</h2>
-      {rows.length === 0 ? (
-        <p>Nothing yet.</p>
-      ) : (
-        <ul class="log">
-          {rows.map((row) => (
-            <li>
-              <span>{utcTime(new Date(row.at))}</span> {row.message}
-            </li>
-          ))}
-        </ul>
-      )}
-    </Layout>
-  );
-}
-
-export function PrivacyPage() {
-  return (
-    <Layout title="Lastcall privacy">
-      <h2>Privacy</h2>
-      <h3>What Lastcall stores</h3>
+    <Layout title="Lastcall privacy" {...shell}>
+      <div class="prose">
+      <p class="eyebrow">
+        <Icon name="lock-simple" />
+        Privacy
+      </p>
+      <h1>What Lastcall keeps, and why</h1>
+      <h2>What Lastcall stores</h2>
       <ul>
         <li>Your Buffer account ID and email.</li>
         <li>Your Buffer access and refresh tokens, encrypted.</li>
@@ -367,28 +767,48 @@ export function PrivacyPage() {
         <li>The addresses of the images and videos on those posts.</li>
         <li>The results of checking those links and addresses.</li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
+        <li>
+          If you set one, your Discord or Slack webhook, encrypted. Each change is posted there with the post’s first 80
+          characters, its channel and time, and what Lastcall read.
+        </li>
       </ul>
-      <h3>Why</h3>
+      <h2>Why</h2>
       <p>To show your queue, check the links in your scheduled posts, and hold or restore posts when you ask.</p>
-      <h3>What Lastcall doesn't do</h3>
-      <p>Nothing is sold. No trackers, no analytics.</p>
-      <h3>Deleting your data</h3>
+      <h2>Who handles it</h2>
+      <ul>
+        <li>Buffer, to read your queue and hold or restore posts, with the access you grant.</li>
+        <li>Hetzner, whose server runs Lastcall and stores the data above.</li>
+        <li>Resend, which delivers Lastcall’s emails to you.</li>
+        <li>Discord or Slack, only if you connect team alerts: each change is posted to the channel you chose.</li>
+      </ul>
       <p>
-        "Disconnect and delete my data" on the timeline deletes everything above. It offers to restore your held posts
-        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer's rate
+        Lastcall’s cookies are listed on <a href="/cookies">Cookies</a>. No AI service sees your data: see <a href="/ai-transparency">AI transparency</a>.
+      </p>
+      <h2>What Lastcall doesn’t do</h2>
+      <p>Nothing is sold. No trackers, no analytics.</p>
+      <h2>Deleting your data</h2>
+      <p>
+        “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts
+        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
       </p>
+      </div>
     </Layout>
   );
 }
 
-export function AboutCheckerPage() {
+export function AboutCheckerPage({ shell }: { shell?: Shell }) {
   return (
-    <Layout title="About the Lastcall checker">
-      <h2>About the checker</h2>
+    <Layout title="About the Lastcall checker" {...shell}>
+      <div class="prose">
+      <p class="eyebrow">
+        <Icon name="magnifying-glass" />
+        About the checker
+      </p>
+      <h1>A polite reader of public pages</h1>
       <p>
         Lastcall checks the public pages linked from your scheduled posts, so it can tell you when what a post points at
-        stops being true. Its requests identify themselves as "Lastcall" with a link to this page.
+        stops being true. Its requests identify themselves as “Lastcall” with a link to this page.
       </p>
       <ul>
         <li>At most one request per site every 5 seconds.</li>
@@ -396,6 +816,7 @@ export function AboutCheckerPage() {
         <li>It respects Retry-After.</li>
       </ul>
       <p>To reach the operator, use the address on the Lastcall listing for this app.</p>
+      </div>
     </Layout>
   );
 }

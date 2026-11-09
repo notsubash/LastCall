@@ -72,6 +72,33 @@ describe('demo shop', () => {
     expect((await shop.request(path)).status).toBe(404);
   });
 
+  it.each([
+    ['/products/tidewater-cap', '/products/lastcall-cap'],
+    ['/products/tidewater-cap.js', '/products/lastcall-cap.js'],
+    ['/products/harbour-tee', '/products/night-shift-tee'],
+    ['/events/harbour-gig', '/events/lastcall-live'],
+  ])('the shop’s old name %s answers 301 to %s, so an old sample post stays Fresh', async (from, to) => {
+    const res = await shop.request(from);
+    expect(res.status).toBe(301);
+    expect(res.headers.get('location')).toBe(to);
+  });
+
+  it('its toys are visible and need no script: the bell, the swatches, the ticket stub, the teapot, a friendly 404', async () => {
+    const tee = await (await shop.request('/products/lastcall-tee')).text();
+    expect(tee).toContain('for="bell"');
+    expect(tee).toContain('Last orders!');
+    expect([...tee.matchAll(/name="dye" value="(\w+)"/g)].map((m) => m[1])).toEqual(['ink', 'pink', 'violet', 'bone']);
+    expect(tee).toContain('href="/teapot"');
+    expect(tee).not.toMatch(/<script(?! type="application\/ld\+json")/);
+    expect(await (await shop.request('/events/lastcall-live')).text()).toContain('for="tear"');
+    const pot = await shop.request('/teapot');
+    expect(pot.status).toBe(418);
+    expect(await pot.text()).toContain('for="pour"');
+    const lost = await shop.request('/no/such/page');
+    expect(lost.status).toBe(404);
+    expect(await lost.text()).toContain('left before last orders');
+  });
+
   it('the parser reads the demo feed: available, then unavailable after the toggle', async () => {
     const read = async () => {
       const res = await shop.request('/products/lastcall-tee.js');
@@ -103,7 +130,7 @@ describe('demo shop catalogue', () => {
     const html = await res.text();
     expect(html.startsWith('<!doctype html>')).toBe(true);
     expect(html).toContain('<html lang="en">');
-    expect(html).toContain('This is a demo shop for Lastcall. It isn&#39;t a real store, and nothing here is for sale.');
+    expect(html).toContain('This is a demo shop for Lastcall. It isn’t a real store, and nothing here is for sale.');
     expect(html).not.toMatch(/buffer/i);
     return jsonLd(html);
   }
@@ -162,8 +189,8 @@ describe('demo shop catalogue', () => {
   });
 
   it.each([
-    { path: '/products/old-name-tee', location: '/products/harbour-tee' },
-    { path: '/products/old-name-tee.js', location: '/products/harbour-tee.js' },
+    { path: '/products/old-name-tee', location: '/products/night-shift-tee' },
+    { path: '/products/old-name-tee.js', location: '/products/night-shift-tee.js' },
   ])('$path → 301 to $location', async ({ path, location }) => {
     const res = await shop.request(path);
 
@@ -171,13 +198,13 @@ describe('demo shop catalogue', () => {
     expect(res.headers.get('location')).toBe(location);
   });
 
-  it('harbour-tee (the renamed product) is in stock on the feed and the page', async () => {
-    expect(await feed('/products/harbour-tee.js')).toMatchObject({ handle: 'harbour-tee', available: true, variants: [{ available: true }] });
-    expect(await page('/products/harbour-tee')).toMatchObject({ '@type': 'Product', offers: { availability: IN } });
+  it('night-shift-tee (the renamed product) is in stock on the feed and the page', async () => {
+    expect(await feed('/products/night-shift-tee.js')).toMatchObject({ handle: 'night-shift-tee', available: true, variants: [{ available: true }] });
+    expect(await page('/products/night-shift-tee')).toMatchObject({ '@type': 'Product', offers: { availability: IN } });
   });
 
   it.each([
-    { path: '/events/harbour-gig', eventStatus: 'https://schema.org/EventScheduled', offers: { '@type': 'Offer', availability: IN } },
+    { path: '/events/lastcall-live', eventStatus: 'https://schema.org/EventScheduled', offers: { '@type': 'Offer', availability: IN } },
     { path: '/events/sold-out-gig', eventStatus: 'https://schema.org/EventScheduled', offers: { '@type': 'Offer', availability: 'https://schema.org/SoldOut' } },
     { path: '/events/cancelled-meetup', eventStatus: 'https://schema.org/EventCancelled', offers: undefined },
   ])('$path → an Event 30 days out with $eventStatus', async ({ path, eventStatus, offers }) => {
@@ -224,25 +251,25 @@ describe('demo shop catalogue', () => {
     { state: 'on_sale', eventStatus: 'https://schema.org/EventScheduled', availability: 'https://schema.org/InStock' },
     { state: 'sold_out', eventStatus: 'https://schema.org/EventScheduled', availability: 'https://schema.org/SoldOut' },
     { state: 'cancelled', eventStatus: 'https://schema.org/EventCancelled', availability: undefined },
-  ])('harbour-gig $state in demo_items → its Event JSON-LD', async ({ state, eventStatus, availability }) => {
-    db.prepare("UPDATE demo_items SET state = ? WHERE id = 'harbour-gig'").run(state);
+  ])('lastcall-live $state in demo_items → its Event JSON-LD', async ({ state, eventStatus, availability }) => {
+    db.prepare("UPDATE demo_items SET state = ? WHERE id = 'lastcall-live'").run(state);
 
-    const ld = await page('/events/harbour-gig');
+    const ld = await page('/events/lastcall-live');
 
     expect(ld.eventStatus).toBe(eventStatus);
     expect((ld.offers as { availability?: string } | undefined)?.availability).toBe(availability);
   });
 
-  it('tidewater-cap live → the feed and the page are in stock', async () => {
-    expect(await feed('/products/tidewater-cap.js')).toMatchObject({ handle: 'tidewater-cap', available: true });
-    expect(await page('/products/tidewater-cap')).toMatchObject({ '@type': 'Product', offers: { availability: IN } });
+  it('lastcall-cap live → the feed and the page are in stock', async () => {
+    expect(await feed('/products/lastcall-cap.js')).toMatchObject({ handle: 'lastcall-cap', available: true });
+    expect(await page('/products/lastcall-cap')).toMatchObject({ '@type': 'Product', offers: { availability: IN } });
   });
 
-  it('tidewater-cap deleted → the feed and the page are both 404', async () => {
-    db.prepare("UPDATE demo_items SET state = 'deleted' WHERE id = 'tidewater-cap'").run();
+  it('lastcall-cap deleted → the feed and the page are both 404', async () => {
+    db.prepare("UPDATE demo_items SET state = 'deleted' WHERE id = 'lastcall-cap'").run();
 
-    expect((await shop.request('/products/tidewater-cap.js')).status).toBe(404);
-    expect((await shop.request('/products/tidewater-cap')).status).toBe(404);
+    expect((await shop.request('/products/lastcall-cap.js')).status).toBe(404);
+    expect((await shop.request('/products/lastcall-cap')).status).toBe(404);
   });
 
   it('stacked links stay big enough to tap (WCAG 2.5.8)', async () => {
@@ -338,9 +365,9 @@ describe('public toggles', () => {
 
   it.each([
     { path: '/products/lastcall-tee', id: 'lastcall-tee', others: ['sold_out'] },
-    { path: '/events/harbour-gig', id: 'harbour-gig', others: ['sold_out', 'cancelled'] },
+    { path: '/events/lastcall-live', id: 'lastcall-live', others: ['sold_out', 'cancelled'] },
     { path: '/jobs/barista', id: 'barista', others: ['closed'] },
-    { path: '/products/tidewater-cap', id: 'tidewater-cap', others: ['deleted'] },
+    { path: '/products/lastcall-cap', id: 'lastcall-cap', others: ['deleted'] },
   ])('$path shows a toggle form for every other state', async ({ path, id, others }) => {
     const html = await (await shop.request(path)).text();
 
@@ -362,9 +389,9 @@ describe('public toggles', () => {
   });
 
   it('a deleted cap answers 404 with a form to restore it', async () => {
-    await toggle('tidewater-cap', 'deleted');
+    await toggle('lastcall-cap', 'deleted');
 
-    const res = await shop.request('/products/tidewater-cap');
+    const res = await shop.request('/products/lastcall-cap');
     expect(res.status).toBe(404);
     const html = await res.text();
     expect(html).toContain('name="state" value="live"');

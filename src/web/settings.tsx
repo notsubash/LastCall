@@ -1,80 +1,177 @@
+import type { Child } from 'hono/jsx';
+import type { FreezeRun } from '../actions/freeze';
 import type { Reason } from '../core/evidence';
 import type { Rule } from '../core/policy/rules';
-import { Layout } from './pages';
+import type { TeamKind } from '../db/rules';
+import { BoardArt } from './art';
+import { Icon, type IconName } from './icons';
+import { ChatLogo } from './brands';
+import { BUSY, DocLink, Layout, Mark, Notice } from './pages';
 
-/** Every Stale reason, in the order the settings page lists them: the reason, its label, and what its box does. */
-export const REASONS: [Reason, string, string][] = [
-  ['sold out', 'Sold out', 'Holds a post when the product it links to has no stock left.'],
-  ['event sold out', 'Event sold out', 'Holds a post when the event it links to has no tickets left.'],
-  ['job closed', 'Job closed', 'Holds a post when the job it links to stops taking applications.'],
-  ['event cancelled', 'Event cancelled', 'Holds a post when the event it links to is cancelled.'],
-  ['page gone', 'Page gone', 'Holds a post when its link answers "not found" on two checks at least 10 minutes apart.'],
-  ['page moved', 'Page moved', 'Holds a post when its link redirects to a listing or home page on two checks at least 10 minutes apart.'],
-  ['video removed', 'Video removed', 'Holds a post when the video it links to is no longer on YouTube.'],
+/** Every Stale reason, in the order the settings page lists them: the reason, its label, what its switch does, its icon. */
+export const REASONS: [Reason, string, string, IconName][] = [
+  ['sold out', 'Sold out', 'The product has no stock left.', 'shopping-bag'],
+  ['event sold out', 'Event sold out', 'No tickets left.', 'ticket'],
+  ['job closed', 'Job closed', 'No longer taking applications.', 'briefcase'],
+  ['event cancelled', 'Event cancelled', 'The event is off.', 'calendar-x'],
+  ['page gone', 'Page gone', '“Not found” twice, 10 minutes apart.', 'file-x'],
+  ['page moved', 'Page moved', 'Sends you to a listing or home page, twice, 10 minutes apart.', 'arrow-bend-up-right'],
+  ['video removed', 'Video removed', 'Gone from YouTube.', 'video-camera-slash'],
 ];
 
-/** The form field for a reason's "Hold automatically" box. */
+/** The form field for a reason's "Hold automatically" switch. */
 export const ruleField = (reason: Reason) => `hold:${reason}`;
 
 /** An element ID for a reason's sentence: `aria-describedby` splits on spaces. */
 const explainId = (reason: Reason) => `why-${reason.replaceAll(' ', '-')}`;
 
-/** FR-F5: one "Hold automatically" box per reason, all off by default; disabled while the accuracy gate is closed. */
-export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: string; saved: boolean; digestTimeZone?: string; defaultTimeZone: string }) {
-  const digest = props.digestTimeZone !== undefined;
-  const zone = props.digestTimeZone ?? props.defaultTimeZone;
-  const holds = new Set(props.rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
+/** An organization as the Hush section lists it (FR-F6): its upcoming posts in all, and within each shorter window. */
+export type FreezeOrg = { id: string; name: string; upcoming: number; frozen: number; within: Record<HushHours, number> };
+
+/** The windows a hush can cover besides the whole 30-day sync window (ADR-0010). */
+export const HUSH_HOURS = [24, 72] as const;
+type HushHours = (typeof HUSH_HOURS)[number];
+
+/** Which form was just saved, for the "Saved" beside its button. */
+export type Saved = 'holds' | 'emails';
+
+const SECTIONS: [string, string, IconName][] = [
+  ['holds', 'Holds', 'pause-circle'],
+  ['emails', 'Emails', 'envelope-simple'],
+  ['chat', 'Team alerts', 'broadcast'],
+  ['freeze', 'Hush', 'hush'],
+  ['account', 'Account', 'shield-check'],
+];
+
+/** While a hush or unhush runs, the page fetches itself every 2 seconds and swaps the `live-` parts. */
+const LIVE_REFRESH = '2;url=/settings';
+const posts = (n: number) => (n === 1 ? '1 post' : `${n} posts`);
+
+function runLine(run: FreezeRun): string {
+  const verb = run.kind === 'freeze' ? 'held' : 'restored';
+  if (!run.finished) return `${run.kind === 'freeze' ? 'Hushing' : 'Unhushing'}: ${run.done} of ${run.total} ${verb}.`;
+  const parts = [`${run.done} of ${posts(run.total)} ${verb}.`];
+  if (run.cancelled) parts.push('Cancelled.');
+  if (run.skipped > 0) parts.push(`${posts(run.skipped)} left as ${run.skipped === 1 ? 'it was' : 'they were'}: see Activity.`);
+  if (run.error) parts.push(run.error);
+  return parts.join(' ');
+}
+
+/** A card's foot: an optional note on the left, the "Saved" line and the form's button on the right. */
+function Foot({ note, saved, button }: { note?: string; saved: boolean; button: Child }) {
   return (
-    <Layout title="Settings · Lastcall" nav="settings">
-      <h2>When a link goes stale</h2>
-      {props.saved && (
-        <p class="notice" role="status">
-          Saved.
-        </p>
-      )}
-      <p>
-        By default Lastcall notifies you: it emails you and changes nothing in Buffer. Tick a reason to hold those posts
-        automatically instead. Lastcall moves the post to your Buffer drafts with a <code>held:</code> tag, and puts it back at
-        its time when the link is fresh again.
-      </p>
-      {!props.gateOpen && (
-        <p class="notice" role="status">
-          Automatic holds are off until Lastcall's accuracy check shows no false Stale verdicts.
+    <div class="set-foot">
+      {note && <p class="set-note">{note}</p>}
+      <div class="set-act">
+        {saved && (
+          <span class="saved" role="status">
+            <Icon name="check" />
+            Saved
+          </span>
+        )}
+        {button}
+      </div>
+    </div>
+  );
+}
+
+function Head({ id, title, icon, children }: { id: string; title: string; icon: IconName; children?: Child }) {
+  return (
+    <header class="set-head">
+      <h2 id={`${id}-title`}>
+        <span class="tile">
+          <Icon name={icon} />
+        </span>
+        {title}
+      </h2>
+      {children}
+    </header>
+  );
+}
+
+/** FR-F5: one "Hold automatically" switch per reason, all off by default; disabled while the accuracy gate is closed. */
+function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: boolean; csrf: string; saved: boolean }) {
+  const holds = new Set(rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
+  return (
+    <section id="holds" class="card set-card" aria-labelledby="holds-title">
+      <Head id="holds" title="When a link goes stale" icon="pause-circle">
+        <p>Off: Lastcall emails you. On: it holds the post as a draft and puts it back when the link is fresh.</p>
+        <DocLink to="holds">How holds and restores work</DocLink>
+      </Head>
+      {!gateOpen && (
+        <p class="notice set-gate" role="status">
+          <Icon name="lock-simple" />
+          Automatic holds are off until Lastcall’s accuracy check shows no false Stale verdicts.
         </p>
       )}
       <form method="post" action="/settings">
-        <input type="hidden" name="csrf" value={props.csrf} />
+        <input type="hidden" name="csrf" value={csrf} />
         <fieldset>
-          <legend>Hold automatically when</legend>
-          {REASONS.map(([reason, label, explains]) => (
-            <div class="choice">
-              <input id={`box-${explainId(reason)}`} type="checkbox" name={ruleField(reason)} value="1" checked={holds.has(reason)} disabled={!props.gateOpen} aria-describedby={explainId(reason)} />
-              <div>
-                <label for={`box-${explainId(reason)}`}>{label}</label>
-                <small id={explainId(reason)}>{explains}</small>
+          <legend class="sr">Hold automatically when</legend>
+          <p class="set-cap" aria-hidden="true">
+            Hold automatically when
+          </p>
+          {REASONS.map(([reason, label, explains, icon]) => (
+            <div class="set-row">
+              <span class="tile">
+                <Icon name={icon} />
+              </span>
+              <div class="set-text">
+                <label class="set-name" for={`box-${explainId(reason)}`}>
+                  {label}
+                </label>
+                <small class="aside" id={explainId(reason)}>
+                  {explains}
+                </small>
               </div>
+              <input
+                id={`box-${explainId(reason)}`}
+                type="checkbox"
+                name={ruleField(reason)}
+                value="1"
+                checked={holds.has(reason)}
+                disabled={!gateOpen}
+                aria-describedby={explainId(reason)}
+              />
             </div>
           ))}
         </fieldset>
-        <button type="submit" class="primary" disabled={!props.gateOpen}>
-          Save
-        </button>
+        <Foot
+          saved={saved}
+          button={
+            <button type="submit" class="primary" disabled={!gateOpen}>
+              Save hold rules
+            </button>
+          }
+        />
       </form>
-      <h2>Emails</h2>
-      <p>The reconnect email is always sent straight away, because Lastcall stops working for you until you sign in again.</p>
+    </section>
+  );
+}
+
+function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZone?: string; defaultTimeZone: string; csrf: string; saved: boolean }) {
+  const digest = digestTimeZone !== undefined;
+  const zone = digestTimeZone ?? defaultTimeZone;
+  return (
+    <section id="emails" class="card set-card" aria-labelledby="emails-title">
+      <Head id="emails" title="Emails" icon="envelope-simple">
+        <p>How Lastcall tells you a post changed.</p>
+      </Head>
       <form method="post" action="/settings/email">
-        <input type="hidden" name="csrf" value={props.csrf} />
+        <input type="hidden" name="csrf" value={csrf} />
         <fieldset>
-          <legend>Tell me about changes</legend>
-          <label class="choice">
-            <input type="radio" name="digest" value="0" checked={!digest} /> As they happen
+          <legend class="sr">Tell me about changes</legend>
+          <label class="set-row set-radio" for="digest-0">
+            <input id="digest-0" type="radio" name="digest" value="0" checked={!digest} />
+            <span class="set-name">As they happen</span>
           </label>
-          <label class="choice">
-            <input type="radio" name="digest" value="1" checked={digest} /> In one email a day, at 08:00
-          </label>
-          <p>
-            <label>
-              Time zone{' '}
+          <div class="set-row set-radio set-digest">
+            <input id="digest-1" type="radio" name="digest" value="1" checked={digest} />
+            <label class="set-name" for="digest-1">
+              In one email a day, at 08:00
+            </label>
+            <label class="zone">
+              <span>Time zone</span>
               <select name="timezone">
                 {[...new Set([zone, ...Intl.supportedValuesOf('timeZone')])].map((name) => (
                   <option value={name} selected={name === zone}>
@@ -83,12 +180,381 @@ export function SettingsPage(props: { rules: Rule[]; gateOpen: boolean; csrf: st
                 ))}
               </select>
             </label>
-          </p>
+          </div>
         </fieldset>
-        <button type="submit" class="primary">
-          Save email settings
-        </button>
+        <Foot
+          note="The reconnect email always goes out at once."
+          saved={saved}
+          button={
+            <button type="submit" class="primary">
+              Save email settings
+            </button>
+          }
+        />
       </form>
+    </section>
+  );
+}
+
+/** A connected team-alert webhook as Settings shows it: a masked name, and whether Lastcall can still read it. */
+export type WebhookView = { label: string; readable: boolean };
+/** What a team-alert form just did, and to which service. */
+export type AlertsSaved = { said: keyof typeof ALERTS_SAID; kind: TeamKind };
+
+const SERVICE: Record<TeamKind, { name: string; example: string; steps: string[] }> = {
+  discord: {
+    name: 'Discord',
+    example: 'https://discord.com/api/webhooks/…',
+    steps: ['Open the channel’s settings (the cog beside its name).', 'Choose Integrations, then Webhooks, then New Webhook.', 'Choose Copy Webhook URL, and paste it here.'],
+  },
+  slack: {
+    name: 'Slack',
+    example: 'https://hooks.slack.com/services/…',
+    steps: ['At api.slack.com/apps, create an app for your workspace.', 'Turn on Incoming Webhooks, then Add New Webhook, and pick a channel.', 'Copy the webhook URL, and paste it here.'],
+  },
+};
+
+const ALERTS_SAID = { connected: 'Connected. Check the channel for the test message.', tested: 'Test message sent.', removed: 'Disconnected.' };
+
+/** One service's row: connected (its masked name, Send a test, Disconnect) or a field to connect it. */
+function TeamService({ kind, webhook, error, saved, csrf }: { kind: TeamKind; webhook?: WebhookView | undefined; error?: string | undefined; saved?: AlertsSaved | undefined; csrf: string }) {
+  const { name, example, steps } = SERVICE[kind];
+  const field = `webhook-${kind}`;
+  return (
+    <div class="alerts-row" id={`alerts-${kind}`}>
+      <div class="alerts-row-head">
+        <span class="tile alerts-logo">
+          <ChatLogo kind={kind} />
+        </span>
+        <div class="set-text">
+          <p class="set-name">{name}</p>
+          <span class="set-desc">{webhook ? webhook.label : 'Not connected'}</span>
+        </div>
+        {webhook?.readable && (
+          <span class="chip is-fresh">
+            <Icon name="check-circle" />
+            Connected
+          </span>
+        )}
+      </div>
+      {error && (
+        <Notice tone="problem" title="Not connected.">
+          {error}
+        </Notice>
+      )}
+      {saved?.kind === kind && <Notice tone="done" title={ALERTS_SAID[saved.said]} />}
+      {webhook ? (
+        <div class="alerts-actions">
+          {webhook.readable && (
+            <form method="post" action="/settings/webhook/test" {...BUSY}>
+              <input type="hidden" name="csrf" value={csrf} />
+              <input type="hidden" name="kind" value={kind} />
+              <button type="submit" class="ghost small">
+                <Icon name="paper-plane-tilt" />
+                Send a test
+              </button>
+            </form>
+          )}
+          <form method="post" action="/settings/webhook/remove">
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="kind" value={kind} />
+            <button type="submit" class="ghost small">
+              <Icon name="trash" />
+              Disconnect
+            </button>
+          </form>
+        </div>
+      ) : (
+        <form class="alerts-connect" method="post" action="/settings/webhook" {...BUSY}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <input type="hidden" name="kind" value={kind} />
+          <label class="sr" for={field}>
+            {name} webhook URL
+          </label>
+          <div class="alerts-input">
+            <span class="alerts-input-logo" aria-hidden="true">
+              <Icon name="link" />
+            </span>
+            <input
+              id={field}
+              name="url"
+              type="url"
+              inputmode="url"
+              required
+              autocomplete="off"
+              spellcheck={false}
+              placeholder={example}
+              data-error={`Paste your ${name} webhook URL. It starts with ${example.slice(0, -1)}`}
+            />
+            <button type="submit" class="primary">
+              Connect
+            </button>
+          </div>
+          <details class="alerts-how">
+            <summary>Where do I find this?</summary>
+            <ol>
+              {steps.map((step) => (
+                <li>{step}</li>
+              ))}
+            </ol>
+          </details>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/**
+ * ADR-0012, Team alerts: the changes Lastcall emails about, also posted to Discord, Slack, or both. Each service is
+ * connected on its own; connecting sends a test message first and keeps the address only if it arrives, and once
+ * connected only a masked name shows.
+ */
+function TeamAlerts({ webhooks, error, csrf, saved }: { webhooks: Partial<Record<TeamKind, WebhookView>>; error?: { kind: TeamKind; why: string }; csrf: string; saved?: AlertsSaved }) {
+  return (
+    <section id="chat" class="card set-card alerts" aria-labelledby="chat-title">
+      <Head id="chat" title="Team alerts" icon="broadcast">
+        <p>Tell your team in Discord, Slack or both the moment a post needs someone, not just your inbox.</p>
+        <DocLink to="team-alerts">Setting up team alerts</DocLink>
+      </Head>
+      {(['discord', 'slack'] as const).map((kind) => (
+        <TeamService kind={kind} webhook={webhooks[kind]} error={error?.kind === kind ? error.why : undefined} saved={saved} csrf={csrf} />
+      ))}
+      <figure class="alerts-preview">
+        <figcaption>What your channel sees</figcaption>
+        <div class="alerts-msg" aria-hidden="true">
+          <span class="alerts-avatar">
+            <Mark />
+          </span>
+          <span class="alerts-msg-text">
+            <span class="alerts-who">
+              Lastcall <span class="alerts-bot">APP</span>
+            </span>
+            <b>Stale: sold out · yourshop.bsky.social</b>
+            <span>“Last few tees left, grab yours.” Publishes Fri 14 Nov, 14:30.</span>
+            <span class="alerts-ev">Shopify feed: available: false · checked 13:05</span>
+          </span>
+        </div>
+      </figure>
+      <p class="set-foot">Posts when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
+    </section>
+  );
+}
+
+/** FR-F6, shown as Hush: hold an organization's next 24 hours, 72 hours or everything at once, for the moments a queue should stop. */
+function Freeze({ orgs, run, csrf }: { orgs: FreezeOrg[]; run?: FreezeRun; csrf: string }) {
+  const running = run?.finished === false;
+  const form = (action: string, org: FreezeOrg, verb: string, kind: string, icon: IconName) => (
+    <form method="post" action={action} {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="org" value={org.id} />
+      <button type="submit" class={kind} disabled={running}>
+        <Icon name={icon} />
+        <span class="label">
+          {verb} {org.name}
+        </span>
+      </button>
+    </form>
+  );
+  /** Hush asks first, and for how long (a native popover, no script); a browser without popovers shows the dialog in place. */
+  const freeze = (org: FreezeOrg) => {
+    const id = `confirm-freeze-${org.id}`;
+    const windows: [string, string, number][] = [
+      ...HUSH_HOURS.map((h): [string, string, number] => [String(h), `Next ${h} hours`, org.within[h]]),
+      ['all', 'Everything, 30 days', org.upcoming],
+    ];
+    /** The shortest window with something in it is the default, never an empty one. */
+    const first = windows.findIndex(([, , n]) => n > 0);
+    return (
+      <>
+        <button type="button" class="solid pop-opener" popovertarget={id} disabled={running}>
+          <Icon name="hush" />
+          <span class="label">Hush {org.name}</span>
+        </button>
+        <div id={id} popover="auto" class="dialog" role="dialog" aria-labelledby={`${id}-title`}>
+          <div class="dialog-icon">
+            <Icon name="hush" />
+          </div>
+          <h2 id={`${id}-title`}>Hush {org.name}?</h2>
+          <p>Posts move to Buffer drafts and wait for Unhush.</p>
+          <form method="post" action="/freeze" {...BUSY}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="org" value={org.id} />
+            <fieldset class="hush-windows">
+              <legend class="sr">How far ahead</legend>
+              {windows.map(([value, label, n], i) => (
+                <label class="hush-window">
+                  <input type="radio" name="window" value={value} checked={i === first} disabled={n === 0} />
+                  <span>{label}</span>
+                  <b>{posts(n)}</b>
+                </label>
+              ))}
+            </fieldset>
+            <div class="dialog-actions">
+              <button type="button" class="ghost pop-keep" popovertarget={id} popovertargetaction="hide" autofocus>
+                Keep publishing
+              </button>
+              <button type="submit" class="primary" disabled={running}>
+                <Icon name="hush" />
+                Hush
+              </button>
+            </div>
+          </form>
+        </div>
+      </>
+    );
+  };
+  return (
+    <section id="freeze" class="card set-card" aria-labelledby="freeze-title">
+      <div class="set-head-art">
+        <Head id="freeze" title="Hush" icon="hush">
+          <p>
+            Bad news, an outage, the wrong mood? Stop the queue in one press. Unhush puts every post back at its time.
+          </p>
+          <DocLink to="holds#hush">How Hush works</DocLink>
+        </Head>
+        <BoardArt />
+      </div>
+      {run && (
+        <div class={running ? 'run is-running' : 'run'}>
+          <div id="live-run" class="run-state">
+            <p role="status" data-say>
+              <Icon name={running ? 'circle-notch' : 'check-circle'} spin={running} />
+              {runLine(run)}
+            </p>
+            {running && <progress value={run.done} max={run.total} aria-label="Posts done so far" />}
+          </div>
+          <div id="live-cancel" class="run-cancel">
+            {running && (
+              <form method="post" action="/freeze/cancel">
+                <input type="hidden" name="csrf" value={csrf} />
+                <button type="submit" class="small" disabled={run.cancelled}>
+                  {run.cancelled ? 'Cancelling after this batch' : run.kind === 'freeze' ? 'Cancel hush' : 'Cancel unhush'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+      {orgs.length === 0 ? (
+        <p class="set-empty">
+          No organizations yet. <a href="/">Reload the timeline</a> to sync.
+        </p>
+      ) : (
+        <ul class="orgs">
+          {orgs.map((org) => (
+            <li id={`live-org-${org.id}`} class="set-row org">
+              <div class="set-text">
+                <h3 class="set-name">{org.name}</h3>
+                <p class="org-count">
+                  <span>
+                    <Icon name="calendar-dots" />
+                    {posts(org.upcoming)} upcoming
+                  </span>{' '}
+                  <span class="dot" aria-hidden="true">
+                    ·
+                  </span>{' '}
+                  <span class={org.frozen > 0 ? 'is-frozen' : ''}>
+                    <Icon name="hush" />
+                    {org.frozen} hushed
+                  </span>
+                </p>
+              </div>
+              <div class="org-act">
+                {org.upcoming > 0 && freeze(org)}
+                {org.frozen > 0 && form('/unfreeze', org, 'Unhush', 'primary', 'arrow-counter-clockwise')}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p class="set-foot set-note">
+        Drafts are tagged <code>held: frozen</code>. A post you edit in Buffer meanwhile stays as you left it.
+      </p>
+    </section>
+  );
+}
+
+function Account({ email }: { email?: string }) {
+  return (
+    <section id="account" class="card set-card set-danger" aria-labelledby="account-title">
+      <Head id="account" title="Account" icon="shield-check">
+        {email ? (
+          <p>
+            Signed in with Buffer as <strong>{email}</strong>.
+          </p>
+        ) : (
+          <p>Signed in with Buffer.</p>
+        )}
+      </Head>
+      <div class="set-row">
+        <div class="set-text">
+          <span class="set-name">Disconnect and delete my data</span>
+          <small class="set-desc">
+            Removes your tokens, posts, checks, holds, settings and activity log from Lastcall.
+          </small>
+        </div>
+        <a class="button danger" href="/account/delete">
+          <Icon name="trash" />
+          Delete my data
+        </a>
+      </div>
+    </section>
+  );
+}
+
+export function SettingsPage(props: {
+  rules: Rule[];
+  gateOpen: boolean;
+  csrf: string;
+  saved?: Saved;
+  digestTimeZone?: string;
+  defaultTimeZone: string;
+  orgs: FreezeOrg[];
+  run?: FreezeRun;
+  email?: string;
+  /** The connected team-alert webhooks, by service, masked ("Discord webhook …3456"). None when left out. */
+  webhooks?: Partial<Record<TeamKind, WebhookView>>;
+  /** What a team-alert form just did, and to which service. */
+  alertsSaved?: AlertsSaved;
+  /** Why a webhook wasn't connected, and for which service. */
+  chatError?: { kind: TeamKind; why: string };
+}) {
+  const running = props.run?.finished === false;
+  return (
+    <Layout title="Settings · Lastcall" nav="settings" {...(props.email !== undefined && { email: props.email })} {...(running && { refresh: LIVE_REFRESH })}>
+      <div class="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p>What Lastcall does when a link stops being true.</p>
+        </div>
+      </div>
+      <div class="settings">
+        <nav class="set-tabs" aria-label="Settings sections">
+          {SECTIONS.map(([id, label, icon]) => (
+            <a href={`#${id}`}>
+              <Icon name={icon} />
+              {label}
+            </a>
+          ))}
+        </nav>
+        <div class="set-body">
+          <Holds rules={props.rules} gateOpen={props.gateOpen} csrf={props.csrf} saved={props.saved === 'holds'} />
+          <Emails
+            {...(props.digestTimeZone !== undefined && { digestTimeZone: props.digestTimeZone })}
+            defaultTimeZone={props.defaultTimeZone}
+            csrf={props.csrf}
+            saved={props.saved === 'emails'}
+          />
+          <TeamAlerts
+            webhooks={props.webhooks ?? {}}
+            {...(props.chatError !== undefined && { error: props.chatError })}
+            {...(props.alertsSaved !== undefined && { saved: props.alertsSaved })}
+            csrf={props.csrf}
+          />
+          <Freeze orgs={props.orgs} csrf={props.csrf} {...(props.run && { run: props.run })} />
+          <Account {...(props.email !== undefined && { email: props.email })} />
+        </div>
+      </div>
     </Layout>
   );
 }

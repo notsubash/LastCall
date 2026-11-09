@@ -1,0 +1,6 @@
+{
+  "source": "https://channable.recruitee.com/api/offers/ (first 3 offers, 5 fields each)",
+  "capturedAt": "2026-11-08T12:00:00.000Z",
+  "status": 200,
+  "body": "{\"offers\":[{\"id\":2814054,\"slug\":\"technical-writer-customer-education\",\"title\":\"Technical Writer, Customer Education\",\"status\":\"published\",\"careers_url\":\"https://jobs.channable.com/o/technical-writer-customer-education\"},{\"id\":2793226,\"slug\":\"senior-engineering-manager-core\",\"title\":\"Senior Engineering Manager - Core\",\"status\":\"published\",\"careers_url\":\"https://jobs.channable.com/o/senior-engineering-manager-core\"},{\"id\":2789218,\"slug\":\"haskell-software-engineer-creatives-team\",\"title\":\"Haskell Software Engineer - Creatives Team\",\"status\":\"published\",\"careers_url\":\"https://jobs.channable.com/o/haskell-software-engineer-creatives-team\"}]}"
+}

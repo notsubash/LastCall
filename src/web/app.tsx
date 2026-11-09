@@ -8,9 +8,10 @@ import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
 import { challengeFor, createState, createVerifier } from '../auth/pkce';
 import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
-import { runAutoActions } from '../actions/autoActions';
+import { runAutoActions, samplesPausedUntil } from '../actions/autoActions';
+import { matchKey } from '../core/url/links';
 import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
-import { hold, NOT_HELD, restore, type HoldDeps } from '../actions/holdEngine';
+import { hold, NOT_HELD, restore, swapLink, type HoldDeps, type SwapRefusal } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
 import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
@@ -18,23 +19,26 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
-import { listActivity } from '../db/activity';
-import { digestTimeZone, listRules, setDigestTimeZone, setRule } from '../db/rules';
-import { makeShopLinksDue, nextCheckAt } from '../db/checks';
+import { linkHistory, listActivity } from '../db/activity';
+import { digestTimeZone, listRules, listWebhooks, setDigestTimeZone, setRule, setWebhook, type TeamKind } from '../db/rules';
+import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
+import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
+import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations } from '../db/queue';
+import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { TOGGLES } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
-import { CoveragePage, coverageReport } from './coverage';
-import { FreezePage } from './freeze';
+import { ActivityPage, windowStart } from './activity';
+import { DOC_SLUGS, DocsPage } from './docs';
+import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
+import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill, type InsightsFilter, type Period } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
-  ActivityPage,
   BufferUnavailablePage,
   RateLimitedPage,
   ConfirmPage,
@@ -43,13 +47,20 @@ import {
   NotFoundPage,
   PrivacyPage,
   ServerErrorPage,
-  SignedOutPage,
   SignInAgainPage,
+  RAIL_COOKIE,
+  type NavKey,
+  type Shell,
+  VIEW_COOKIE,
+  THEME_COOKIE,
   waitMinutes,
 } from './pages';
+import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
+import { SignedOutPage } from './home';
+import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
-import { REASONS, ruleField, SettingsPage } from './settings';
-import { BADGES, badgeFor, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
+import { HUSH_HOURS, REASONS, ruleField, SettingsPage, type WebhookView } from './settings';
+import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
 import { TryPage } from './try';
 
 export type AppDeps = {
@@ -70,7 +81,10 @@ export type AppDeps = {
 };
 
 const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
-const FONTS = new Map(['sofia-sans.woff2', 'sofia-sans-condensed.woff2'].map((name) => [name, fontFile(name)]));
+const FONTS = new Map(['sofia-sans.woff2'].map((name) => [name, fontFile(name)]));
+const BRAND_IMAGES = new Map(
+  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
+);
 
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
@@ -126,6 +140,12 @@ export function createApp(deps: AppDeps): Hono {
     deps.onDemoChecked?.(demoChecks);
   };
 
+  // "Check links now": when each user last asked, in memory. A restart forgets it, which costs at most one early check.
+  const checkedNowAt = new Map<number, number>();
+  const swappedAt = new Map<number, number>();
+  /** When each user last sent a chat webhook a test message (ADR-0012). */
+  const testedAt = new Map<number, number>();
+
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
@@ -138,19 +158,84 @@ export function createApp(deps: AppDeps): Hono {
     console.error(`Request failed: ${errorLabel(err)}`);
     return c.html(<ServerErrorPage />, 500);
   });
+  // Dark is the default; a visitor who picks light gets it stamped on <html> of every page, and a folded rail likewise.
+  app.use('*', async (c, next) => {
+    await next();
+    const light = getCookie(c, THEME_COOKIE) === 'light';
+    const folded = getCookie(c, RAIL_COOKIE) === 'collapsed';
+    if ((!light && !folded) || !c.res.headers.get('content-type')?.startsWith('text/html')) return;
+    const attrs = `${light ? ' data-theme="light"' : ''}${folded ? ' data-rail="collapsed"' : ''}`;
+    const html = (await c.res.text()).replace('<html lang="en">', `<html lang="en"${attrs}>`);
+    c.res = new Response(html, c.res);
+  });
+  /**
+   * Where a theme or rail switch without script sends you back: the very page you were on (its Referer on this host,
+   * query and all, so the calendar stays the calendar), else the form's `back`, else the timeline. A path on this site
+   * only: one leading slash, then visible ASCII. Browsers drop tabs and newlines from URLs, so "/\t/evil.example"
+   * would otherwise reach //evil.example.
+   */
+  const wayBack = async (c: Context): Promise<string> => {
+    const local = (path: unknown): path is string => typeof path === 'string' && /^\/(?![/\\])[\x21-\x7e]*$/.test(path);
+    try {
+      const from = new URL(c.req.header('referer') ?? '');
+      if (from.host === c.req.header('host') && local(from.pathname + from.search)) return from.pathname + from.search;
+    } catch {}
+    const back = (await c.req.parseBody())['back'];
+    return local(back) ? back : '/';
+  };
+  // Without script, the rail's button posts here; with it, the page folds the rail itself and sets the same cookie.
+  app.post('/rail', async (c) => {
+    const back = await wayBack(c);
+    if (getCookie(c, RAIL_COOKIE) === 'collapsed') deleteCookie(c, RAIL_COOKIE, { path: '/' });
+    else setCookie(c, RAIL_COOKIE, 'collapsed', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    return c.redirect(back, 303);
+  });
+  app.post('/theme', async (c) => {
+    const back = await wayBack(c);
+    const theme = (await c.req.parseBody())['theme'];
+    if (theme === 'light') setCookie(c, THEME_COOKIE, theme, { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    else deleteCookie(c, THEME_COOKIE, { path: '/' });
+    return c.redirect(back, 303);
+  });
+  app.get('/icons.svg', (c) =>
+    c.body(new Uint8Array(ICON_SPRITE), 200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=31536000, immutable' }),
+  );
+  app.get('/demo.js', (c) => c.body(new Uint8Array(DEMO_JS), 200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
+  app.get('/demo.css', (c) => c.body(new Uint8Array(DEMO_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
+  app.get('/kit/stageshow.css', (c) => c.body(new Uint8Array(DEMO_KIT_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/health', (c) => c.json({ ok: true }));
+  // The brand images the emails and home screens use (src/web/static/brand), cached for a day.
+  app.get('/brand/:file{[a-z0-9-]+\.png}', (c) => {
+    const image = BRAND_IMAGES.get(c.req.param('file'));
+    if (!image) return c.notFound();
+    return c.body(new Uint8Array(image), 200, { 'content-type': 'image/png', 'cache-control': 'public, max-age=86400' });
+  });
   app.get('/fonts/:file', (c) => {
     const font = FONTS.get(c.req.param('file'));
     if (!font) return c.notFound();
     return c.body(new Uint8Array(font), 200, { 'content-type': 'font/woff2', 'cache-control': 'public, max-age=31536000, immutable' });
   });
-  app.get('/privacy', (c) => c.html(<PrivacyPage />));
-  app.get('/about-checker', (c) => c.html(<AboutCheckerPage />));
+  /** A public page's frame: inside the app's rail when signed in, so a help page never swaps the whole screen. */
+  const shellFor = async (c: Context, nav: NavKey): Promise<Shell | undefined> => {
+    const session = await readSession(c, deps);
+    return session ? { nav, email: session.user.email } : undefined;
+  };
+  const optional = (shell: Shell | undefined) => (shell ? { shell } : {});
+  app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/cookies', async (c) => c.html(<CookiesPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/docs', (c) => c.redirect(`/docs/${DOC_SLUGS[0]}`, 302));
+  app.get('/docs/:slug', async (c) =>
+    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
+  );
 
   app.get('/', async (c) => {
     const { db, now } = deps;
     const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
+    if (!session) return c.html(<SignedOutPage signedOut={c.req.query('signed_out') === '1'} />);
     const { user, grant } = session;
     if (grant.status === 'needs_reconnect') return c.html(<SignInAgainPage />);
 
@@ -169,7 +254,12 @@ export function createApp(deps: AppDeps): Hono {
       }
     }
 
-    const rows = listTimeline(db, user.id);
+    // The view you picked is remembered, so the rail's Timeline (and every redirect to /) opens it again
+    const asked = c.req.query('view');
+    if (asked === 'calendar') setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    if (asked === 'list') deleteCookie(c, VIEW_COOKIE, { path: '/' });
+    const view = asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar') ? 'calendar' : 'list';
+    const rows = withRestoreWait(db, user.id, listTimeline(db, user.id), now());
     const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
     for (const row of rows) counts[badgeFor(row)] += 1;
     const sync = syncTimes(db, user.id, now());
@@ -189,6 +279,10 @@ export function createApp(deps: AppDeps): Hono {
         shopHost={deps.config.shopHost}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         notice={c.req.query('notice')}
+        {...(/^\d{1,5}$/.test(c.req.query('n') ?? '') && { noticeCount: Number(c.req.query('n')) })}
+        view={view}
+        {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
+        checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
       />,
     );
   });
@@ -196,14 +290,39 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/activity', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(<ActivityPage rows={listActivity(deps.db, session.user.id, ACTIVITY_PAGE_ROWS)} />);
+    const userId = session.user.id;
+    const now = deps.now();
+    return c.html(<ActivityPage links={linkHistory(deps.db, userId, windowStart(now))} rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)} now={now} showAll={c.req.query('show') === 'all'} />);
   });
 
-  app.get('/coverage', async (c) => {
+  app.get('/insights', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(<CoveragePage report={coverageReport(listTimeline(deps.db, session.user.id))} />);
+    const userId = session.user.id;
+    const now = deps.now();
+    // Filters: one channel or all, the next and last 7 or 30 days. An unknown channel or period is the default.
+    const channels = (deps.db.prepare('SELECT id, name, service FROM channels WHERE user_id = ? ORDER BY name, id').all(userId) as InsightsFilter['channels']);
+    const channel = channels.find((ch) => ch.id === c.req.query('channel'))?.id;
+    const days: Period = c.req.query('days') === '7' ? 7 : 30;
+    const since = windowStart(now, days);
+    const rows = listTimeline(deps.db, userId, channel);
+    const watched = linkHistory(deps.db, userId, since, channel);
+    return c.html(
+      <InsightsPage
+        report={coverageReport(rows)}
+        queue={queueInsights(rows, now, days)}
+        stats={holdStats(deps.db, userId, since, channel)}
+        health={linkHealth(watched)}
+        healthDays={healthDays(watched, now, days)}
+        checks={watched.reduce((n, l) => n + l.checks.length, 0)}
+        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now, days)}
+        loading={rows.length === 0 && isSyncing(userId) && channel === undefined}
+        now={now}
+        filter={{ channels, ...(channel && { channel }), days }}
+      />,
+    );
   });
+  app.get('/coverage', (c) => c.redirect('/insights', 301));
 
   /** The session behind a form with a valid CSRF token, or the 403 to send. */
   const formSession = async (c: Context) => {
@@ -231,15 +350,37 @@ export function createApp(deps: AppDeps): Hono {
     }
   };
 
-  /** Runs a hold or restore and redirects with its notice; an unknown post or hold is a 404. */
-  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>) => {
+  /** A timeline form sent from the calendar says so, and its answer comes back to the calendar. */
+  const viewQuery = async (c: Context) => ((await c.req.parseBody())['view'] === 'calendar' ? 'view=calendar&' : '');
+
+  /** Runs a hold or restore and redirects with its notice to the post it acted on; an unknown post or hold is a 404. */
+  const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>, postId: (userId: number) => string | undefined) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     const notice = await bufferAction(c, () => run(session.user.id));
     if (notice instanceof Response) return notice;
     if (notice === 'not_found') return c.notFound();
-    return c.redirect(`/?notice=${notice}`, 303);
+    const post = postId(session.user.id);
+    return c.redirect(`/?${await viewQuery(c)}notice=${notice}${post ? `#live-post-${post}` : ''}`, 303);
   };
+
+  // Checks the user's own links now instead of at their next due time, at most once every 5 minutes per user. The
+  // check itself makes no Buffer request (the fetcher's per-domain politeness still applies); the automatic actions
+  // then run for this user's posts only, as after the demo toggle.
+  app.post('/check', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const { db, now } = deps;
+    const userId = session.user.id;
+    const view = await viewQuery(c);
+    if (checkWaitMs(checkedNowAt.get(userId), now()) > 0) return c.redirect(`/?${view}notice=check_wait`, 303);
+    checkedNowAt.set(userId, now().getTime());
+    const keys = userLinkKeys(db, userId);
+    await checkLinksNow({ db, fetchPage: deps.fetchPage, now }, keys, userId);
+    const mine = new Set(keys.flatMap((key) => queuedPostsWithLink(db, key).filter((p) => p.userId === userId).map((p) => p.postId)));
+    if (mine.size > 0) await runAutoActions({ ...holdDeps, autoHoldAllowed: gateOpen }, mine, userId);
+    return c.redirect(`/?${view}notice=checked&n=${keys.length}`, 303);
+  });
 
   app.post('/posts/:id/hold', (c) =>
     act(c, async (userId) => {
@@ -247,7 +388,7 @@ export function createApp(deps: AppDeps): Hono {
       if (outcome!.kind === 'held') return 'held';
       if (outcome!.kind !== 'skipped') return 'failed';
       return outcome!.why === 'not found' ? 'not_found' : HOLD_SKIPPED[outcome!.why];
-    }),
+    }, () => c.req.param('id')),
   );
 
   app.post('/holds/:id{[0-9]+}/restore', (c) =>
@@ -256,7 +397,22 @@ export function createApp(deps: AppDeps): Hono {
       if (outcome!.kind === 'failed') return outcome!.message === NOT_HELD ? 'not_held' : 'failed';
       if (outcome!.kind === 'restored') return outcome!.slot ? 'restored_slot' : 'restored';
       return outcome!.kind === 'uncertain' ? 'failed' : outcome!.kind;
-    }),
+    }, (userId) => getHold(deps.db, userId, Number(c.req.param('id')))?.postId),
+  );
+
+  // Quick Swap (ADR-0009): the user gives a held post a new link; Lastcall checks it, then swaps it in and restores.
+  app.post('/holds/:id{[0-9]+}/swap', (c) =>
+    act(c, async (userId) => {
+      // Each try can cost a Buffer read and fetches a page the user chose: one every 30 seconds per user
+      if (deps.now().getTime() - (swappedAt.get(userId) ?? 0) < SWAP_EVERY_MS) return 'swap_wait';
+      swappedAt.set(userId, deps.now().getTime());
+      const form = await c.req.parseBody();
+      const field = (name: string) => (typeof form[name] === 'string' ? (form[name] as string) : '');
+      const outcome = await swapLink({ ...holdDeps, fetchPage: deps.fetchPage }, userId, Number(c.req.param('id')), field('oldUrl'), field('newUrl'));
+      if (outcome.kind === 'swapped') return outcome.slot ? 'swapped_slot' : 'swapped';
+      if (outcome.kind === 'refused') return SWAP_REFUSED[outcome.why];
+      return outcome.kind === 'released' ? 'released' : 'failed';
+    }, (userId) => getHold(deps.db, userId, Number(c.req.param('id')))?.postId),
   );
 
   /** The try page for this user, with an optional error line. */
@@ -304,36 +460,28 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/?notice=samples_deleted', 303);
   });
 
-  app.get('/freeze', async (c) => {
-    const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
-    const { user } = session;
-    const { db, now } = deps;
-    const orgs = listOrganizations(db, user.id).map((org) => ({
-      ...org,
-      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
-      frozen: frozenHoldIds(db, user.id, org.id).length,
-    }));
-    const run = currentRun(db, user.id);
-    return c.html(<FreezePage orgs={orgs} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} {...(run && { run })} />);
-  });
+  // Freeze (Hush on screen) is a section of settings now; an old link or bookmark still lands on it.
+  const FREEZE_SECTION = '/settings#freeze';
+  app.get('/freeze', (c) => c.redirect(FREEZE_SECTION, 301));
 
   /** Starts a freeze or an unfreeze of one of the user's organizations; a second run while one is active does nothing. */
   const startRun = async (c: Context, begin: typeof startFreeze) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
-    const { org } = await c.req.parseBody();
+    const { org, window } = await c.req.parseBody();
     if (!listOrganizations(deps.db, session.user.id).some((o) => o.id === org)) return c.notFound();
-    const started = begin(holdDeps, session.user.id, org as string);
+    // A hush of the next 24 or 72 hours (ADR-0010); anything else is the whole sync window.
+    const hours = HUSH_HOURS.find((h) => String(h) === window);
+    const started = begin(holdDeps, session.user.id, org as string, hours);
     if (started) deps.onFreezeRun?.(started.job);
-    return c.redirect('/freeze', 303);
+    return c.redirect(FREEZE_SECTION, 303);
   };
 
   app.post('/freeze', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     // A run holds the user's lock, so a sync would wait behind it: a second press just shows the run.
-    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect('/freeze', 303);
+    if (currentRun(deps.db, session.user.id)?.finished === false) return c.redirect(FREEZE_SECTION, 303);
     // A post added since the last sync must not slip through, so this skips the debounce: 1 request per organization.
     const synced = await bufferAction(c, () => maybeAppOpenSync({ db: deps.db, gateway, now: deps.now }, session.user.id, { force: true }));
     if (synced instanceof Response) return synced;
@@ -345,25 +493,52 @@ export function createApp(deps: AppDeps): Hono {
     const session = await formSession(c);
     if (session instanceof Response) return session;
     cancelRun(deps.db, session.user.id);
-    return c.redirect('/freeze', 303);
+    return c.redirect(FREEZE_SECTION, 303);
   });
 
-  app.get('/settings', async (c) => {
-    const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
-    const { user } = session;
-    const digest = digestTimeZone(deps.db, user.id);
+  /**
+   * The settings page for this user: `saved` names the form just saved, `alerts` and `to` what a team-alert form did
+   * and for which service, `chatError` why a webhook wasn't connected.
+   */
+  const settingsPage = (
+    user: { id: number; email: string; sessionEpoch: number },
+    { saved, alerts, to, chatError }: { saved?: string | undefined; alerts?: string | undefined; to?: string | undefined; chatError?: { kind: TeamKind; why: string } } = {},
+  ) => {
+    const { db, now } = deps;
+    const digest = digestTimeZone(db, user.id);
+    // The Hush section: each organization with what a hush of each window would hold, and the run if there is one. No Buffer requests.
+    const within = (orgId: string, hours: number) => freezablePostIds(db, user.id, orgId, now(), new Date(now().getTime() + hours * 3_600_000)).length;
+    const orgs = listOrganizations(db, user.id).map((org) => ({
+      ...org,
+      upcoming: freezablePostIds(db, user.id, org.id, now()).length,
+      within: { 24: within(org.id, 24), 72: within(org.id, 72) },
+      frozen: frozenHoldIds(db, user.id, org.id).length,
+    }));
+    const run = currentRun(db, user.id);
+    const webhooks = Object.fromEntries(listWebhooks(db, user.id).map((w) => [w.kind, readableWebhook(w.sealed)]));
     const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
-    return c.html(
+    return (
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
         defaultTimeZone={channel?.timezone ?? 'UTC'}
         {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
-        saved={c.req.query('saved') === '1'}
-      />,
+        {...((saved === 'holds' || saved === 'emails') && { saved })}
+        {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && isTeamKind(to) && { alertsSaved: { said: alerts, kind: to } })}
+        orgs={orgs}
+        {...(run && { run })}
+        email={user.email}
+        webhooks={webhooks}
+        {...(chatError && { chatError })}
+      />
     );
+  };
+
+  app.get('/settings', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    return c.html(settingsPage(session.user, { saved: c.req.query('saved'), alerts: c.req.query('alerts'), to: c.req.query('to') }));
   });
 
   app.post('/settings', async (c) => {
@@ -375,7 +550,88 @@ export function createApp(deps: AppDeps): Hono {
     deps.db.transaction(() => {
       for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
-    return c.redirect('/settings?saved=1', 303);
+    return c.redirect('/settings?saved=holds#holds', 303);
+  });
+
+  /** A saved webhook as Settings shows it. One that can't be decrypted (a rotated key) still shows, so it can be removed. */
+  const readableWebhook = (sealed: string): WebhookView => {
+    try {
+      return { label: maskWebhook(open(sealed, deps.config.tokenKey)), readable: true };
+    } catch {
+      return { label: 'Lastcall can’t read this webhook any more. Disconnect it, then connect it again.', readable: false };
+    }
+  };
+  const isTeamKind = (kind: unknown): kind is TeamKind => kind === 'discord' || kind === 'slack';
+  const SERVICE_NAME: Record<TeamKind, string> = { discord: 'Discord', slack: 'Slack' };
+
+  /**
+   * ADR-0012: sends one test message, at most one per user every 30 seconds, so the form can't be used to flood
+   * someone's channel. Undefined when it arrived, else why not. The address is never logged.
+   */
+  const testWebhook = async (userId: number, url: string): Promise<{ why: string; status: 400 | 429 } | undefined> => {
+    if (deps.now().getTime() - (testedAt.get(userId) ?? 0) < SWAP_EVERY_MS) return { why: 'Lastcall just sent a test. Try again in 30 seconds.', status: 429 };
+    testedAt.set(userId, deps.now().getTime());
+    try {
+      await postWebhook(deps.fetch, url, { title: 'Lastcall is connected', lines: ['Changes to your scheduled posts will show up here.'], url: `${deps.config.appBaseUrl}/` });
+      return undefined;
+    } catch (err) {
+      console.error(`Team alert test failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      return { why: `${SERVICE_NAME[webhookKind(url) ?? 'discord']} didn’t take the test message. Check the URL and that the webhook still exists.`, status: 400 };
+    }
+  };
+
+  /** The service a team-alert form is about, or a 400 for anything else. */
+  const formKind = async (c: Context): Promise<TeamKind | Response> => {
+    const kind = (await c.req.parseBody())['kind'];
+    return isTeamKind(kind) ? kind : c.text('Unknown service', 400);
+  };
+
+  // A team-alert webhook is connected per service, and kept only after a test message reaches it; then only its masked
+  // name is ever shown. A Slack address pasted under Discord (or the other way) is pointed to the right row.
+  app.post('/settings/webhook', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
+    const { user } = session;
+    const form = await c.req.parseBody();
+    const url = typeof form.url === 'string' ? form.url.trim() : '';
+    const found = webhookKind(url);
+    const refuse = (why: string, status: 400 | 429) => c.html(settingsPage(user, { chatError: { kind, why } }), status);
+    if (!found) return refuse(`Paste your ${SERVICE_NAME[kind]} webhook URL. It starts with ${kind === 'discord' ? 'https://discord.com/api/webhooks/' : 'https://hooks.slack.com/services/'}`, 400);
+    if (found !== kind) return refuse(`That’s a ${SERVICE_NAME[found]} webhook URL. Paste it under ${SERVICE_NAME[found]} instead.`, 400);
+    const failed = await testWebhook(user.id, url);
+    if (failed) return refuse(failed.why, failed.status);
+    setWebhook(deps.db, user.id, kind, seal(url, deps.config.tokenKey), deps.now());
+    return c.redirect(`/settings?alerts=connected&to=${kind}#alerts-${kind}`, 303);
+  });
+
+  app.post('/settings/webhook/test', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
+    const { user } = session;
+    const sealed = listWebhooks(deps.db, user.id).find((w) => w.kind === kind)?.sealed;
+    let url: string | undefined;
+    try {
+      url = sealed ? open(sealed, deps.config.tokenKey) : undefined;
+    } catch {
+      url = undefined;
+    }
+    if (!url) return c.redirect(`/settings#alerts-${kind}`, 303);
+    const failed = await testWebhook(user.id, url);
+    if (failed) return c.html(settingsPage(user, { chatError: { kind, why: failed.why } }), failed.status);
+    return c.redirect(`/settings?alerts=tested&to=${kind}#alerts-${kind}`, 303);
+  });
+
+  app.post('/settings/webhook/remove', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
+    setWebhook(deps.db, session.user.id, kind, null, deps.now());
+    return c.redirect(`/settings?alerts=removed&to=${kind}#alerts-${kind}`, 303);
   });
 
   // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.
@@ -386,7 +642,7 @@ export function createApp(deps: AppDeps): Hono {
     const zone = typeof form.timezone === 'string' ? form.timezone : '';
     if (form.digest === '1' && !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
     setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
-    return c.redirect('/settings?saved=1', 303);
+    return c.redirect('/settings?saved=emails#emails', 303);
   });
 
   // Email action links land here. GET only shows a form; the POST to the action's own route does the work.
@@ -401,7 +657,7 @@ export function createApp(deps: AppDeps): Hono {
       const post = found && postSummary(deps.db, user.id, found.postId);
       if (!found || !post) return c.notFound();
       return c.html(
-        <ConfirmPage question="Restore this post?" {...post} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore" />,
+        <ConfirmPage question="Restore this post?" {...post} consequence={CONSEQUENCE.restore} action={`/holds/${found.id}/restore`} fields={{}} csrf={csrf} button="Restore this post" />,
       );
     }
     const postId = c.req.query('post') ?? '';
@@ -409,12 +665,12 @@ export function createApp(deps: AppDeps): Hono {
     if (!post) return c.notFound();
     const path = `/posts/${encodeURIComponent(postId)}`;
     if (action === 'hold') {
-      return c.html(<ConfirmPage question="Hold this post?" {...post} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold" />);
+      return c.html(<ConfirmPage question="Hold this post?" {...post} consequence={CONSEQUENCE.hold} action={`${path}/hold`} fields={{}} csrf={csrf} button="Hold this post" />);
     }
     const link = c.req.query('link') ?? '';
     if (action === 'ignore' && post.matchKeys.includes(link)) {
       return c.html(
-        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
+        <ConfirmPage question={`Ignore ${link} on this post?`} {...post} consequence={CONSEQUENCE.ignore} action={`${path}/ignore`} fields={{ matchKey: link }} csrf={csrf} button="Ignore this link" />,
       );
     }
     return c.notFound();
@@ -425,7 +681,7 @@ export function createApp(deps: AppDeps): Hono {
       const form = await c.req.parseBody();
       const key = typeof form.matchKey === 'string' ? form.matchKey : '';
       return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
-    }),
+    }, () => c.req.param('id')),
   );
 
   /** The user's held posts, for the delete pages. */
@@ -475,6 +731,13 @@ export function createApp(deps: AppDeps): Hono {
     });
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
+  });
+
+  // Sign out: drop the session cookie and show the signed-out page. No CSRF token: the cookie is SameSite=Lax, so no
+  // other site's form can send it, and the worst a forged request could do is sign the visitor out.
+  app.post('/auth/logout', (c) => {
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.redirect('/?signed_out=1', 303);
   });
 
   app.route('/operator', createOperatorApp(deps));
@@ -570,6 +833,13 @@ export function createApp(deps: AppDeps): Hono {
   return app;
 }
 
+/** What each confirm page's button does. */
+const CONSEQUENCE = {
+  hold: 'Lastcall moves this post to your Buffer drafts with a held tag, so it won’t publish, and remembers its original time.',
+  restore: 'Lastcall puts this post back in your queue at its original time, or at the next free slot if that time is too close or has passed. Restoring never publishes.',
+  ignore: 'The post’s badge stops counting this link. Nothing changes in Buffer.',
+};
+
 const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'], string> = {
   'unknown item': 'Pick one of the demo items.',
   'unknown channel': 'Pick one of your channels.',
@@ -578,6 +848,44 @@ const SAMPLE_REFUSED: Record<Extract<SampleOutcome, { kind: 'refused' }>['why'],
 };
 
 const HOLD_SKIPPED = { 'not stale': 'not_stale', 'already held': 'already_held', changed: 'changed' } as const;
+/**
+ * Says why each held post is still waiting, when the wait is Lastcall's: its counted links are Fresh again and the
+ * last of their next checks confirms them, or the user's sample posts have used today's automatic actions.
+ */
+function withRestoreWait(db: Database, userId: number, rows: TimelineRow[], now: Date): TimelineRow[] {
+  const paused = samplesPausedUntil(db, userId, now);
+  const nextCheck = db.prepare('SELECT next_check_at FROM links WHERE match_key = ?');
+  for (const row of rows) {
+    if (row.hold?.state !== 'held' || row.hold.reason === 'frozen') continue;
+    const counted = (row.links ?? []).filter((l) => !l.ignored);
+    const allFresh = counted.length > 0 && counted.every((l) => l.verdict?.verdict === 'fresh');
+    if (row.sample && paused) row.restoreWait = { kind: 'paused', at: paused.toISOString() };
+    else if (allFresh) {
+      const at = counted
+        .map((l) => (nextCheck.get(matchKey(l.displayUrl)) as { next_check_at: string } | undefined)?.next_check_at)
+        .filter((t): t is string => t !== undefined)
+        .sort()
+        .at(-1);
+      if (at && Date.parse(at) > now.getTime()) row.restoreWait = { kind: 'confirming', at };
+    }
+  }
+  return rows;
+}
+
+/** Quick Swap runs at most this often per user (in memory, like Check links now). */
+const SWAP_EVERY_MS = 30_000;
+const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {
+  not_held: 'not_held',
+  bad_url: 'swap_bad_url',
+  same_url: 'swap_bad_url',
+  not_a_link: 'swap_not_a_link',
+  other_stale: 'swap_other_stale',
+  in_card: 'swap_in_card',
+  not_fresh: 'swap_not_fresh',
+  cant_check: 'swap_cant_check',
+  not_in_text: 'swap_not_in_text',
+  no_slot: 'cant_restore',
+};
 
 type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
 

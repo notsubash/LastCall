@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
 import { createMemoryMailer } from '../../test/support/memoryMailer';
-import { digestDay, enqueue, sendDigests, sendPending } from './outbox';
+import { open, seal } from '../auth/seal';
+import { adoptLegacyWebhooks, listWebhooks, setDigestTimeZone, setWebhook } from '../db/rules';
+import { digestDay, enqueue, sendChat, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -274,5 +276,146 @@ describe('email outbox (P3-08)', () => {
       await sendDigests(at(EIGHT));
       expect(listActivity(db, 1, 5).map((r) => r.message)).toContain('Emailed you: Lastcall digest: 1 change');
     });
+  });
+});
+
+describe('team alerts (ADR-0012)', () => {
+  const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
+  const SLACK = 'https://hooks.slack.com/services/T000/B000/slacksecret';
+  const KEY32 = Buffer.alloc(32, 7);
+  /** Webhooks connect a minute before the changes in these tests are queued. */
+  const CONNECTED = new Date(NOW.getTime() - 60_000);
+  let db: Database;
+  let posted: { url: string; body: Record<string, unknown> }[];
+  let failFor: (url: string) => number | undefined;
+  const fakeFetch = (async (url: string, init: RequestInit) => {
+    posted.push({ url, body: JSON.parse(String(init.body)) });
+    return new Response(null, { status: failFor(url) ?? 204 });
+  }) as unknown as typeof fetch;
+  const deps = () => ({ db, fetch: fakeFetch, tokenKey: KEY32, appBaseUrl: APP, now: () => NOW });
+  const delivery = (key: string, kind: string) =>
+    db
+      .prepare('SELECT d.posted_at, d.attempts FROM alert_deliveries d JOIN notifications n ON n.id = d.notification_id WHERE n.dedupe_key = ? AND d.kind = ?')
+      .get(key, kind);
+
+  beforeEach(() => {
+    db = openDb(':memory:');
+    posted = [];
+    failFor = () => undefined;
+    db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (1, 'a', 'a@example.com', ?)`).run(NOW.toISOString());
+    db.prepare(
+      `INSERT INTO channels (user_id, id, org_id, name, service, timezone, fetched_at)
+       VALUES (1, 'c1', 'o1', 'fake.bsky.social', 'bluesky', 'America/New_York', ?)`,
+    ).run(NOW.toISOString());
+    db.prepare(
+      `INSERT INTO posts (user_id, id, org_id, channel_id, status, due_at, text_excerpt, text_hash, updated_at)
+       VALUES (1, 'p1', 'o1', 'c1', 'scheduled', '2026-11-02T03:30:00.000Z', 'Last few tees left', 'h', ?)`,
+    ).run(NOW.toISOString());
+  });
+  afterEach(() => db.close());
+
+  it('posts nothing for a user without a webhook', async () => {
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    expect(await sendChat(deps())).toBe(0);
+    expect(posted).toEqual([]);
+  });
+
+  it("posts the change with the email's words to the user's webhook at once, digest or not, then marks it and logs it", async () => {
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    setDigestTimeZone(db, 1, 'Europe/London');
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY, reason: 'sold out' }, NOW);
+
+    expect(await sendChat(deps())).toBe(1);
+
+    expect(posted).toHaveLength(1);
+    expect(posted[0]!.url).toBe(HOOK);
+    const content = posted[0]!.body.content as string;
+    expect(content).toContain('**Stale: sold out · fake.bsky.social**');
+    expect(content).toContain('Last few tees left');
+    expect(content).toContain('Sun 1 Nov, 22:30');
+    expect(delivery('stale:p1:1', 'discord')).toMatchObject({ posted_at: NOW.toISOString() });
+    const logged = listActivity(db, 1, 10).map((a) => a.message).join(' ');
+    expect(logged).toContain('Posted to Discord: Stale: sold out');
+    expect(logged).not.toContain('secret-token');
+    // Once only
+    expect(await sendChat(deps())).toBe(0);
+  });
+
+  it('with Discord and Slack both connected, each change goes to both', async () => {
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    setWebhook(db, 1, 'slack', seal(SLACK, KEY32), CONNECTED);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY, reason: 'sold out' }, NOW);
+    expect(await sendChat(deps())).toBe(2);
+    expect(posted.map((p) => p.url).sort()).toEqual([HOOK, SLACK].sort());
+    expect(posted.find((p) => p.url === SLACK)!.body.text).toContain('*Stale: sold out · fake.bsky.social*');
+  });
+
+  it('one service failing never holds the other back: Slack posts, Discord retries on its own', async () => {
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    setWebhook(db, 1, 'slack', seal(SLACK, KEY32), CONNECTED);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    failFor = (url) => (url === HOOK ? 500 : undefined);
+    expect(await sendChat(deps())).toBe(1);
+    expect(delivery('stale:p1:1', 'slack')).toMatchObject({ posted_at: NOW.toISOString() });
+    expect(delivery('stale:p1:1', 'discord')).toMatchObject({ posted_at: null, attempts: 1 });
+    failFor = () => undefined;
+    expect(await sendChat(deps())).toBe(1);
+    expect(posted.filter((p) => p.url === SLACK)).toHaveLength(1);
+    log.mockRestore();
+  });
+
+  it('a new webhook starts with the next change: nothing already queued is replayed', async () => {
+    enqueue(db, 1, 'stale', 'stale:p1:old', 'p1', { matchKey: KEY }, CONNECTED);
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), NOW);
+    expect(await sendChat(deps())).toBe(0);
+  });
+
+  it('a webhook removed while a batch is posting gets nothing more', async () => {
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    enqueue(db, 1, 'stale', 'stale:p1:2', 'p1', { matchKey: KEY }, NOW);
+    const removeAfterFirst = (async (url: string, init: RequestInit) => {
+      posted.push({ url, body: JSON.parse(String(init.body)) });
+      setWebhook(db, 1, 'discord', null, NOW);
+      return new Response(null, { status: 204 });
+    }) as unknown as typeof fetch;
+    expect(await sendChat({ ...deps(), fetch: removeAfterFirst })).toBe(1);
+    expect(posted).toHaveLength(1);
+  });
+
+  it("posts at most 5 of one user's changes per service per run, so one busy or broken webhook can't hold up everyone else", async () => {
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (2, 'b', 'b@example.com', ?)`).run(NOW.toISOString());
+    setWebhook(db, 2, 'discord', seal('https://discord.com/api/webhooks/2/other', KEY32), CONNECTED);
+    for (let i = 0; i < 8; i++) enqueue(db, 1, 'reconnect', `r:1:${i}`, null, {}, NOW);
+    enqueue(db, 2, 'reconnect', 'r:2:0', null, {}, NOW);
+    expect(await sendChat(deps())).toBe(6);
+    expect(posted.filter((p) => p.url.endsWith('/other'))).toHaveLength(1);
+  });
+
+  it('a failed post is retried, up to 5 tries, and never logs the address', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    setWebhook(db, 1, 'discord', seal(HOOK, KEY32), CONNECTED);
+    enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+    failFor = () => 429;
+    for (let i = 0; i < 7; i++) await sendChat(deps());
+    expect(posted).toHaveLength(5);
+    expect(delivery('stale:p1:1', 'discord')).toMatchObject({ posted_at: null, attempts: 5 });
+    expect(log.mock.calls.flat().join(' ')).toContain('Discord HTTP 429');
+    expect(log.mock.calls.flat().join(' ')).not.toContain('secret-token');
+    log.mockRestore();
+  });
+
+  it('a webhook saved before both services could connect moves to its service at startup, and gets only later changes', async () => {
+    db.prepare('UPDATE users SET webhook_sealed = ? WHERE id = 1').run(seal(SLACK, KEY32));
+    enqueue(db, 1, 'stale', 'stale:p1:before', 'p1', { matchKey: KEY }, CONNECTED);
+    const kindOf = (sealed: string) => (open(sealed, KEY32).includes('hooks.slack.com') ? ('slack' as const) : ('discord' as const));
+    expect(adoptLegacyWebhooks(db, kindOf, CONNECTED)).toBe(1);
+    expect(db.prepare('SELECT webhook_sealed FROM users WHERE id = 1').get()).toEqual({ webhook_sealed: null });
+    expect(listWebhooks(db, 1).map((w) => w.kind)).toEqual(['slack']);
+    enqueue(db, 1, 'stale', 'stale:p1:after', 'p1', { matchKey: KEY }, NOW);
+    expect(await sendChat(deps())).toBe(1);
+    expect(posted[0]!.url).toBe(SLACK);
   });
 });

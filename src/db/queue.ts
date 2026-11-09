@@ -95,6 +95,27 @@ export function ignoreLink(db: Database, userId: number, postId: string, matchKe
   return true;
 }
 
+/** A channel as Insights shows it: its Buffer posting schedule and when its queued, scheduled posts are due. */
+export type ChannelSchedule = { name: string; service: string; timeZone: string; disconnected: boolean; schedule: ScheduleDay[]; dueAts: Date[] };
+
+/** Every channel of the user's (or just `channelId`), by name, with its posting schedule (read at sync, so no extra Buffer request). */
+export function channelSchedules(db: Database, userId: number, channelId?: string): ChannelSchedule[] {
+  const channels = db
+    .prepare('SELECT id, name, service, timezone, is_disconnected, posting_schedule FROM channels WHERE user_id = ? AND (? IS NULL OR id = ?) ORDER BY name, id')
+    .all(userId, channelId ?? null, channelId ?? null) as { id: string; name: string; service: string; timezone: string | null; is_disconnected: number; posting_schedule: string | null }[];
+  const due = db.prepare(
+    `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND status = 'scheduled' AND left_queue_at IS NULL AND due_at IS NOT NULL ORDER BY due_at`,
+  );
+  return channels.map((c) => ({
+    name: c.name,
+    service: c.service,
+    timeZone: c.timezone ?? 'UTC',
+    disconnected: c.is_disconnected === 1,
+    schedule: c.posting_schedule ? (JSON.parse(c.posting_schedule) as ScheduleDay[]) : [],
+    dueAts: (due.all(userId, c.id) as { due_at: string }[]).map((r) => new Date(r.due_at)),
+  }));
+}
+
 /** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
 export function occupiedTimes(db: Database, userId: number, channelId: string, exceptPostId: string): Date[] {
   const rows = db
@@ -256,21 +277,29 @@ export type TimelineRow = {
   sample?: true;
   /** What's wrong with the post's images or videos (FR-C4). Notify-only. */
   mediaProblems?: string[];
+  /** ADR-0011: what's wrong with the link cards of this post's links. Notify-only. */
+  cardProblems?: string[];
+  /**
+   * Why a held post hasn't gone back yet, when it's waiting on Lastcall: its links are Fresh again and one more check
+   * (`at`) confirms them, or automatic actions on sample posts are paused until `at` (set by the Timeline route).
+   */
+  restoreWait?: { kind: 'confirming' | 'paused'; at: string };
   /** The post's latest hold, in any state. */
   hold?: { id: number; state: string; reason: string; originalDueAt: string; tagless: boolean; lastError?: string; updatedAt?: string };
 };
 
 /** The user's posts still in the queue, by due time, with their channel, links' latest verdicts and latest hold. */
-export function listTimeline(db: Database, userId: number): TimelineRow[] {
+/** The user's queue as the Timeline shows it; with `channelId`, that channel's posts only (Insights' filter). */
+export function listTimeline(db: Database, userId: number, channelId?: string): TimelineRow[] {
   const posts = db
     .prepare(
       `SELECT p.id, p.due_at, p.text_excerpt, c.name, c.service, c.timezone, c.is_disconnected,
          EXISTS (SELECT 1 FROM sample_posts s WHERE s.user_id = p.user_id AND s.post_id = p.id) AS sample
        FROM posts p LEFT JOIN channels c ON c.user_id = p.user_id AND c.id = p.channel_id
-       WHERE p.user_id = ? AND p.left_queue_at IS NULL
+       WHERE p.user_id = ? AND p.left_queue_at IS NULL AND (? IS NULL OR p.channel_id = ?)
        ORDER BY p.due_at, p.id`,
     )
-    .all(userId) as {
+    .all(userId, channelId ?? null, channelId ?? null) as {
     id: string;
     due_at: string;
     text_excerpt: string;
@@ -288,6 +317,10 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
      WHERE pl.user_id = ? AND pl.post_id = ? ORDER BY pl.match_key`,
   );
   const assetProblems = db.prepare('SELECT DISTINCT problem FROM post_assets WHERE user_id = ? AND post_id = ? AND problem IS NOT NULL ORDER BY problem');
+  const linkCardProblems = db.prepare(
+    `SELECT DISTINCT l.card_problem AS problem FROM post_links pl JOIN links l ON l.match_key = pl.match_key
+     WHERE pl.user_id = ? AND pl.post_id = ? AND l.card_problem IS NOT NULL ORDER BY l.card_problem`,
+  );
   const latestHold = db.prepare(
     'SELECT id, state, reason, original_due_at, tagless, last_error, updated_at FROM holds WHERE user_id = ? AND post_id = ? ORDER BY id DESC LIMIT 1',
   );
@@ -312,6 +345,8 @@ export function listTimeline(db: Database, userId: number): TimelineRow[] {
     if (p.sample === 1) row.sample = true;
     const problems = (assetProblems.all(userId, p.id) as { problem: string }[]).map((a) => a.problem);
     if (problems.length > 0) row.mediaProblems = problems;
+    const cards = (linkCardProblems.all(userId, p.id) as { problem: string }[]).map((c) => c.problem);
+    if (cards.length > 0) row.cardProblems = cards;
     const stale = verdicts.find((v) => v?.verdict === 'stale');
     if (stale) row.staleReason = stale.reason ?? '';
     const hold = latestHold.get(userId, p.id) as

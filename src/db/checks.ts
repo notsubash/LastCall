@@ -227,3 +227,17 @@ export function makeShopLinksDue(db: Database, shopHost: string, path: string, n
   })();
   return keys;
 }
+
+/** The routed links on the user's own queued posts that still count (not ignored): what "Check links now" checks. */
+export function userLinkKeys(db: Database, userId: number): string[] {
+  const rows = db
+    .prepare(
+      `SELECT DISTINCT pl.match_key FROM post_links pl
+       JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+       JOIN links l ON l.match_key = pl.match_key
+       WHERE pl.user_id = ? AND p.left_queue_at IS NULL AND pl.ignored = 0 AND l.checker_id <> 'unrouted'
+       ORDER BY pl.match_key`,
+    )
+    .all(userId) as { match_key: string }[];
+  return rows.map((row) => row.match_key);
+}

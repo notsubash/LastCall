@@ -70,18 +70,44 @@ export function nextFreeSlot(
     const date = new Date(Date.UTC(y, mo - 1, d + i));
     const today = schedule.find((s) => s.day === WEEKDAYS[date.getUTCDay()]);
     if (!today || today.paused) continue;
-    const times = today.times
-      .map((t) => /^(\d{2}):(\d{2})$/.exec(t))
-      .filter((m): m is RegExpExecArray => m !== null)
-      .map((m) => Number(m[1]) * 60 + Number(m[2]))
-      .sort((a, b) => a - b);
-    for (const minutes of times) {
+    for (const minutes of minutesOf(today.times)) {
       const utc = localToUtc(z, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), Math.floor(minutes / 60), minutes % 60);
       if (utc === undefined || utc < notBefore.getTime() || taken.has(Math.floor(utc / MINUTE_MS))) continue;
       return new Date(utc);
     }
   }
   return null;
+}
+
+/** "HH:MM" times as minutes after midnight, earliest first; malformed times are dropped. */
+function minutesOf(times: string[]): number[] {
+  return times
+    .map((t) => /^(\d{2}):(\d{2})$/.exec(t))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => Number(m[1]) * 60 + Number(m[2]))
+    .sort((a, b) => a - b);
+}
+
+/** One local day of a channel's posting schedule: its date ("YYYY-MM-DD"), whether it's paused, and its slots. */
+export type ScheduleDate = { date: string; paused: boolean; slots: Date[] };
+
+/**
+ * The schedule's days from `from`'s local date, for `days` days, in the channel's zone. A paused day keeps its slots
+ * so they can be shown as paused. Slots before `from` are left out. Empty when the zone is unknown.
+ */
+export function scheduleDates(schedule: ScheduleDay[], timeZone: string, from: Date, days: number): ScheduleDate[] {
+  const z = zone(timeZone);
+  if (!z) return [];
+  const [y, mo, d] = z.ymd(from.getTime());
+  return Array.from({ length: days }, (_, i) => {
+    const date = new Date(Date.UTC(y, mo - 1, d + i));
+    const today = schedule.find((s) => s.day === WEEKDAYS[date.getUTCDay()]);
+    const slots = minutesOf(today?.times ?? [])
+      .map((m) => localToUtc(z, date.getUTCFullYear(), date.getUTCMonth() + 1, date.getUTCDate(), Math.floor(m / 60), m % 60))
+      .filter((utc): utc is number => utc !== undefined && utc >= from.getTime())
+      .map((utc) => new Date(utc));
+    return { date: date.toISOString().slice(0, 10), paused: today?.paused ?? false, slots };
+  });
 }
 
 /** The original time if it's at least 10 minutes away, else the next free slot after that, else null. */

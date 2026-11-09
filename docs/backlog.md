@@ -74,3 +74,5 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 3.15 | The toggle rate limiter is in memory: fine with one app container | Decision log 4.7 |
 | 3.16 | Live updates are a small script with a meta refresh fallback, not SSE (supersedes deferred 1.7) | Decision log 4.2 |
 | 3.17 | knip reports the 4 standalone scripts as unused files | Phase 4 bloat review |
+| 3.18 | Fetcher DNS rebinding window and missing NAT64 / 6to4 ranges in the private-address check | Decision log 5.64 |
+| 3.19 | Quick Swap route tests: 403 without CSRF, `swap_wait` within 30 s, an unconfirmed swap reconciled to restored, a swap under 10 minutes going to the next slot | Safety re-review, 2026-11-08 |

@@ -66,11 +66,13 @@ function aliasesFor(name: string, prefix: string, n: number): string[] {
 }
 
 /** The batched re-read before a write, aliased p0…p(n−1). Variables are `{ p0: postIds[0], … }`. */
-export function readPostsDocument(n: number): string {
+/** With `cards`, it also reads the link-card URL (the metadata field sync reads), so a Quick Swap can see it. */
+export function readPostsDocument(n: number, opts: { cards?: boolean } = {}): string {
   const aliases = aliasesFor('readPostsDocument', 'p', n);
   const params = aliases.map((a) => `$${a}: PostId!`).join(', ');
+  const card = opts.cards ? ` metadata { ${METADATA_LINKS} }` : '';
   const fields = aliases
-    .map((a) => `  ${a}: post(input: { id: $${a} }) { id status dueAt text shareMode tags { id } }`)
+    .map((a) => `  ${a}: post(input: { id: $${a} }) { id status dueAt text shareMode tags { id }${card} }`)
     .join('\n');
   return `query ReadPosts(${params}) {\n${fields}\n}`;
 }

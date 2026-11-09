@@ -134,6 +134,21 @@ describe('link checks', () => {
       expect(ledger()).toBe(0);
     });
 
+    it('a link back to Fresh after Stale is checked again in 5 minutes, then every 15 (a held post needs two Fresh checks)', async () => {
+      pages.set(TEE_FEED, fixture('sold-out'));
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
+
+      pages.set(TEE_FEED, fixture('in-stock'));
+      clock = new Date(clock.getTime() + MINUTE);
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 5 * MINUTE).toISOString());
+
+      clock = new Date(clock.getTime() + 5 * MINUTE);
+      await checkLink(deps, link(TEE));
+      expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
+    });
+
     it('logs to every user whose queued post carries the link', async () => {
       addPost(bob, 'p9', [TEE]);
       pages.set(TEE_FEED, fixture('sold-out'));
@@ -141,6 +156,29 @@ describe('link checks', () => {
 
       expect(kinds(alice)).toEqual(['check']);
       expect(kinds(bob)).toEqual(['check']);
+    });
+
+    it("a user's own check (Check links now) logs and counts only for that user, but a verdict change reaches everyone", async () => {
+      addPost(bob, 'p2', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+      await checkLink(deps, link(TEE));
+      pages.set(TEE_FEED, fixture('sold-out'));
+
+      await checkLink(deps, link(TEE), alice);
+
+      expect(kinds(alice)).toEqual(['check', 'check', 'verdict_changed']);
+      expect(kinds(bob)).toEqual(['check', 'verdict_changed']);
+    });
+
+    it("a user's own check at that user's cap fetches nothing and leaves the link's schedule alone", async () => {
+      addPost(bob, 'p2', [TEE]);
+      const insert = db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, ?, 'check', 'x')");
+      for (let i = 0; i < 2000; i++) insert.run(alice, clock.toISOString());
+      const before = nextCheckAt(TEE);
+
+      expect(await checkLink(deps, link(TEE), alice)).toBeUndefined();
+      expect(fetched).toEqual([]);
+      expect(nextCheckAt(TEE)).toBe(before);
     });
 
     it("passes the link's ?variant= through to the parser", async () => {
@@ -291,6 +329,19 @@ describe('link checks', () => {
       expect(ledger()).toBe(0);
     });
 
+    it('a check in a post’s last 15 minutes says “Last call” in Activity; an earlier one does not', async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      pages.set(TEE_FEED, fixture('in-stock'));
+
+      setDue(alice, 'p1', new Date(clock.getTime() + 40 * MINUTE));
+      await checkLink(deps, link(TEE));
+      setDue(alice, 'p1', new Date(clock.getTime() + 12 * MINUTE));
+      await checkLink(deps, link(TEE));
+
+      expect(listActivity(db, alice, 2).map((a) => a.message)).toEqual(['Last call: checked shop.example: Fresh (in stock)', 'Checked shop.example: Fresh (in stock)']);
+    });
+
     it('§8.5-10 / P2-09 two users with the same match key → one fetch, both see the verdict', async () => {
       addLink(TEE, 'shopify-feed');
       addPost(alice, 'p1', [TEE]);
@@ -375,6 +426,26 @@ describe('link checks', () => {
     ])('%s', (_name, verdict, soonest, minutes) => {
       expect(nextCheckDelayMs(verdict, soonest, NOW)).toBe(minutes * MINUTE);
     });
+
+    it('confirms a link that has just turned Fresh again in 5 minutes, so a held post restores without a 15-minute wait', () => {
+      expect(nextCheckDelayMs('fresh', undefined, NOW, true)).toBe(5 * MINUTE);
+    });
+
+    it.each<VerdictValue>(['fresh', 'stale', 'cant_check', 'checking'])(
+      'Last call: from any first check of a %s link, one check always lands 10 to 15 minutes before the post is due',
+      (verdict) => {
+        for (let firstDueIn = 21; firstDueIn <= 24 * 60; firstDueIn += 7) {
+          const due = dueIn(firstDueIn);
+          let at = NOW;
+          const minutesBefore: number[] = [];
+          while (at < due) {
+            minutesBefore.push((due.getTime() - at.getTime()) / MINUTE);
+            at = new Date(at.getTime() + nextCheckDelayMs(verdict, due, at));
+          }
+          expect(minutesBefore.some((m) => m >= 10 && m <= 15), `first check ${firstDueIn} min before`).toBe(true);
+        }
+      },
+    );
   });
 
   describe('checkDueLinks', () => {

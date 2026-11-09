@@ -9,7 +9,7 @@ import { createTokenOwner } from '../auth/tokenOwner';
 import { createMockTokenServer } from '../../test/support/mockTokenServer';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { syncUser } from '../sync/sync';
-import { hold as holdPosts, reconcile, restore as restoreHolds, type HoldDeps } from './holdEngine';
+import { hold as holdPosts, reconcile, restore as restoreHolds, swapLink, type HoldDeps } from './holdEngine';
 
 /** One post through the batch API: most tests here are about a single post. */
 const hold = async (deps: HoldDeps, userId: number, postId: string) => (await holdPosts(deps, userId, [postId], 'manual'))[0]!;
@@ -1001,6 +1001,135 @@ describe('hold engine', () => {
       deps.gateway.fetch = real;
       expect(await reconcileLater(2 * MINUTE)).toBe(1);
       expect(ledger()).toBe(afterFailure + 1);
+    });
+  });
+
+  describe('Quick Swap (ADR-0009)', () => {
+    const NEW = 'https://www.youtube.com/watch?v=fresh0001';
+    const pages: Record<string, { status: number; body: string } | 'network'> = {};
+    const fetchPage = async (url: string) => {
+      const page = Object.entries(pages).find(([k]) => url.includes(encodeURIComponent(k)) || url.includes(k))?.[1];
+      if (!page || page === 'network') return { ok: false as const, error: 'network' as const, redirects: [] };
+      return { ok: true as const, status: page.status, url, finalUrl: url, redirects: [], contentType: 'application/json', body: page.body };
+    };
+    const swap = (holdId: number, newUrl = NEW, oldUrl = URL_A) => swapLink({ ...deps, fetchPage }, userId, holdId, oldUrl, newUrl);
+    beforeEach(() => {
+      for (const k of Object.keys(pages)) delete pages[k];
+      pages[NEW] = { status: 200, body: '{"title":"A video"}' };
+    });
+
+    /** A held post whose link is in its words only (no link card), so it can be swapped. */
+    const heldTextPost = async () => {
+      await syncPosts(post('post_1', { metadata: { __typename: 'BlueskyPostMetadata', linkAttachment: null } }));
+      seedVerdict('post_1', 'stale');
+      const outcome = await hold(deps, userId, 'post_1');
+      if (outcome.kind !== 'held') throw new Error(`setup: hold returned ${outcome.kind}`);
+      buffer.requests.length = 0;
+      db.prepare('DELETE FROM buffer_requests').run();
+      return outcome.holdId;
+    };
+
+    it('checks the new link, then re-reads and sends one edit: the old link swapped, the rest of the text and the content unchanged, restored at its time', async () => {
+      const holdId = await heldTextPost();
+      const original = holdRow(holdId).original_due_at;
+      const before = mockPost('post_1').text;
+
+      expect(await swap(holdId)).toEqual({ kind: 'swapped', at: original, slot: false });
+
+      const after = mockPost('post_1');
+      expect(after.text).toBe(before!.replace(URL_A, NEW));
+      expect(after).toMatchObject({ status: 'scheduled', dueAt: original });
+      expect(after.tags.map((t) => t.id)).toEqual([USER_TAG.id]);
+      expect(after.metadata).toEqual({ __typename: 'BlueskyPostMetadata', linkAttachment: null });
+      expect(after.assets).toEqual(ASSETS);
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts']);
+      expect(Object.keys(edits()[0]!.variables.e0 as object).sort()).toEqual(['dueAt', 'id', 'mode', 'saveToDraft', 'tagIds', 'text']);
+      expect(holdRow(holdId).state).toBe('restored');
+      expect(writes().map((w) => [w.kind, w.result])).toEqual([
+        ['hold', 'ok'],
+        ['restore', 'ok'],
+      ]);
+      expect(messages()[0]).toBe('Swapped the link for www.youtube.com and restored to its original time');
+    });
+
+    it.each([
+      ['a new link that is Stale too', () => (pages[NEW] = { status: 404, body: '' }), 'not_fresh'],
+      ['a new link Lastcall can’t check', () => (pages[NEW] = 'network'), 'cant_check'],
+    ])('refuses %s with 0 Buffer requests and leaves the post held', async (_, setup, why) => {
+      const holdId = await heldPost();
+      setup();
+      expect(await swap(holdId)).toMatchObject({ kind: 'refused', why });
+      expect(ledger()).toBe(0);
+      expect(holdRow(holdId).state).toBe('held');
+    });
+
+    it.each([
+      ['not a web address', 'javascript:alert(1)', 'bad_url'],
+      ['the same link', URL_A, 'same_url'],
+    ])('refuses %s before any check', async (_, newUrl, why) => {
+      const holdId = await heldPost();
+      expect(await swap(holdId, newUrl)).toMatchObject({ kind: 'refused', why });
+      expect(ledger()).toBe(0);
+    });
+
+    it('refuses a post that is not held', async () => {
+      const holdId = await heldPost();
+      await restore(deps, userId, holdId);
+      buffer.requests.length = 0;
+      expect(await swap(holdId)).toMatchObject({ kind: 'refused', why: 'not_held' });
+      expect(operations()).toEqual([]);
+    });
+
+    it('refuses a link that is also in the link card, after the re-read and with no edit: Lastcall never sends metadata', async () => {
+      const holdId = await heldPost();
+      expect(await swap(holdId)).toMatchObject({ kind: 'refused', why: 'in_card' });
+      expect(operations()).toEqual(['ReadPosts']);
+      expect(holdRow(holdId).state).toBe('held');
+    });
+
+    it.each([
+      ['not one of the post’s links (a word in its text)', 'sale', 'not_a_link'],
+      ['one of its links that is not Stale', 'https://other.example.com/x', 'not_a_link'],
+    ])('refuses %s with 0 Buffer requests and no fetch', async (_, oldUrl, why) => {
+      const holdId = await heldTextPost();
+      delete pages[NEW];
+      expect(await swap(holdId, NEW, oldUrl)).toMatchObject({ kind: 'refused', why });
+      expect(ledger()).toBe(0);
+    });
+
+    it('refuses while another counted link on the post is Stale too: the post would publish with a dead link', async () => {
+      const holdId = await heldTextPost();
+      const other = 'https://shop.example.com/products/cap';
+      db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify-feed', ?)").run(other, other, clock.toISOString());
+      db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'post_1', ?, 'text')").run(userId, other);
+      db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'stale', 'sold out', 1, '[]', ?)").run(other, clock.toISOString());
+      expect(await swap(holdId)).toMatchObject({ kind: 'refused', why: 'other_stale' });
+      expect(ledger()).toBe(0);
+    });
+
+    it('a swap Buffer refuses leaves the post held, the write failed, the reason on the hold, and no retry', async () => {
+      const holdId = await heldTextPost();
+      buffer.failNext('e0', 'InvalidInputError', 'Text is too long');
+      expect(await swap(holdId)).toMatchObject({ kind: 'failed' });
+      expect(operations()).toEqual(['ReadPosts', 'EditPosts']);
+      expect(holdRow(holdId)).toMatchObject({ state: 'held', last_error: expect.stringContaining('Swap failed') });
+      expect(writes().at(-1)!.result).toMatch(/^failed/);
+    });
+
+    it('FR-F7 releases, without an edit, a post the user changed in Buffer', async () => {
+      const holdId = await heldPost();
+      mockPost('post_1').status = 'scheduled';
+      expect(await swap(holdId)).toEqual({ kind: 'released' });
+      expect(operations()).toEqual(['ReadPosts']);
+      expect(holdRow(holdId).state).toBe('released');
+    });
+
+    it('refuses, after the re-read, a link that is not in the words (a link card only)', async () => {
+      const holdId = await heldTextPost();
+      mockPost('post_1').text = 'Last few tees left, link below';
+      expect(await swap(holdId)).toMatchObject({ kind: 'refused', why: 'not_in_text' });
+      expect(operations()).toEqual(['ReadPosts']);
+      expect(holdRow(holdId).state).toBe('held');
     });
   });
 
