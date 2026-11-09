@@ -162,6 +162,11 @@ button:active { transform: scale(0.97); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }`;
 
+/** The shop's tab icon: its sign, inline, so the shop asks for no /favicon.ico. */
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 2 76 76"><rect x="20" y="22" width="24" height="24" rx="6"/><rect x="20" y="50" width="24" height="24" rx="6"/><rect x="48" y="50" width="24" height="24" rx="6"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#ff2e93" transform="rotate(12 68 22)"/></svg>',
+)}`;
+
 /** The shop's sign: Lastcall's mark in ink, the lifted square in pink. */
 const Sign = () => (
   <svg class="sign" viewBox="12 2 76 76" aria-hidden="true">
@@ -265,6 +270,7 @@ function render(title: string, jsonLd: object | null, body: Child, section?: 'sh
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{`${title} · ${BRAND}`}</title>
+        <link rel="icon" href={FAVICON} />
         <style>{raw(STYLE)}</style>
         {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />}
       </head>
@@ -553,7 +559,8 @@ export function createShopApp(deps: {
               <p class="kicker">Live in the back room</p>
               <h2>{event.name}</h2>
               <p class="lede">Doors 21:00. Last orders 23:45. No encore for dead links.</p>
-              <p class="flaps" aria-label={startDate.slice(0, 10)}>
+              <p class="flaps">
+                <span class="sr">{startDate.slice(0, 10)}</span>
                 {tiles.map((ch) => (
                   <span class={ch === ' ' ? 'flap sep' : 'flap'} aria-hidden="true">
                     {ch === ' ' ? '·' : ch}

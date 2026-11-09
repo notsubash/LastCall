@@ -487,7 +487,7 @@ function ScheduleChart({ fill }: { fill: ScheduleFill[] }) {
               slots taken. {open === 0 ? 'No open slots.' : `${plural(open, 'open slot')}: a restored post that missed its time goes into the first one.`}
             </span>
           </p>
-          <div class="sc-scroll">
+          <div class="sc-scroll" tabindex={0} role="region" aria-label="Posting schedule, scrolls sideways">
             <div class={days.length > 7 ? 'sc sc-long' : 'sc'} style={`--days: ${days.length}`}>
               <span class="sc-corner" aria-hidden="true" />
               {days.map((d) => (
