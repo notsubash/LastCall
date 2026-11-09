@@ -42,6 +42,7 @@ h2 { margin: 0 0 0.75rem; font-size: clamp(2.5rem, 7vw, 4.5rem); line-height: 1;
 .pill::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 2px; background: currentcolor; }
 .pill.is-out { background: #f6e3de; color: #a33a24; }
 .buy { display: flex; width: fit-content; align-items: center; justify-content: center; min-height: 48px; margin-top: 1.5rem; padding: 0 1.5rem; border-radius: 999px; font: 600 1rem/1 system-ui, sans-serif; background: #0a0a0a; color: #fafafa; border: 0; }
+a.buy { text-decoration: none; }
 .buy[aria-disabled] { background: #e5e5e5; color: #737373; cursor: not-allowed; }
 .note { margin: 0.75rem 0 0; font: 0.875rem/1.5 system-ui, sans-serif; color: #737373; }
 main > :nth-last-child(2) { margin-bottom: 3rem; }
@@ -57,7 +58,7 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .art svg { width: 72%; height: auto; }
 .sizes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; padding: 0; }
 .sizes li { padding: 0.375rem 0.875rem; border: 1px solid #d4d4d4; border-radius: 8px; font: 500 0.9375rem/1.3 system-ui, sans-serif; }
-.sizes li.is-out { color: #a3a3a3; text-decoration: line-through; }
+.sizes li.is-out { color: #737373; text-decoration: line-through; }
 .sizes li:last-child { border-bottom: 1px solid #d4d4d4; }
 .gap { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 3px dashed #d4d4d4; border-radius: 20px; font: 600 1rem/1.4 system-ui, sans-serif; color: #a3a3a3; text-align: center; padding: 2rem; }
 
@@ -97,6 +98,8 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .psst output { display: block; min-height: 1.5em; margin-top: 0.25rem; }
 .dream-card { max-width: 44rem; margin-top: 1.25rem; padding: 1.5rem 2rem; border-radius: 16px; background: #0a0a0a; color: #fafafa; animation: arrive 480ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
 .dream-card h3 { margin: 0 0 0.5rem; font-size: 1.375rem; letter-spacing: -0.02em; }
+/* Focused by the script so a screen reader reads the card; it isn't a control, so no ring. */
+.dream-card h3:focus { outline: none; }
 .dream-card p { margin: 0; color: #d4d4d4; }
 .dream-card a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.75rem; font-weight: 600; color: #fafafa; }
 @keyframes arrive { from { opacity: 0; translate: 0 12px; } }
@@ -215,7 +218,7 @@ const EGG_SCRIPT = `(() => {
 
 /** The hint and the hidden card under every jobs page. */
 const DreamEgg = () => (
-  <>
+  <div class="dream">
     <details class="psst">
       <summary>Psst. The person who built Lastcall has a dream company. Can you guess it?</summary>
       <input id="dream" type="text" autocomplete="off" spellcheck={false} aria-label="Your guess" placeholder="Type a company" />
@@ -227,7 +230,7 @@ const DreamEgg = () => (
       <a href="/jobs/the-builder">Read the role</a>
     </div>
     <script dangerouslySetInnerHTML={{ __html: EGG_SCRIPT }} />
-  </>
+  </div>
 );
 
 /** Each product's one-liner under Add to bag. */
