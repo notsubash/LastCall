@@ -110,7 +110,7 @@ export function groupByDay(rows: TimelineRow[]): DayGroup[] {
 
 function badgeText(row: TimelineRow, badge: Badge): string {
   if (badge === 'Stale') return `Stale: ${row.staleReason ?? ''}`;
-  if (badge === 'Checking') return 'Checking: confirming in 10 minutes';
+  if (badge === 'Checking') return 'Checking again in 10 min';
   if (badge === 'Held' && row.hold) {
     const was = formatter(row.timezone, { day: 'numeric', month: 'short', ...HH_MM }).format(new Date(row.hold.originalDueAt));
     return `Held: ${row.hold.reason === 'frozen' ? 'hushed' : row.hold.reason}, was ${was}`;

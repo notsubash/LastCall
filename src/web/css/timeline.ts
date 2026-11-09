@@ -112,9 +112,9 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-more { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0 0.625rem; border: 1px dashed var(--line-2); border-radius: 6px; background: none; font-size: 0.8125rem; font-weight: 600; color: var(--fg-2); text-decoration: none; }
 
 /* Over the calendar: a post as a card, or a busy day as a list. */
-.post-card .pc-head, .day-card .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-.pc-when { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; color: var(--fg-2); font-size: 0.875rem; }
-.pc-when time { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
+.post-card .pc-head, .day-card .pc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; }
+.pc-when { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; white-space: nowrap; color: var(--fg-2); font-size: 0.875rem; }
+.pc-when time { white-space: nowrap; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
 .post-card .excerpt { margin: 0.875rem 0 0.5rem; font-size: 1.0625rem; }
 .post-card .stakes { margin-top: 0.5rem; }
 .pc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
