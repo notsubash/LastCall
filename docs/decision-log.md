@@ -271,6 +271,12 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.100 | Team alerts: Discord and Slack can both be connected, one webhook each, delivered, retried and capped per service (migration 019). Settings has a row per service | A team may use both. User request, 2026-11-09 | Never | [ADR-0012](decisions/0012-chat-alerts.md) amendment, `outbox.ts`, `rules.ts` |
 | 5.101 | Forms check themselves in Lastcall's words under the field (field marked invalid, focused, cleared as you type) instead of the browser's "Please fill out this field"; it runs before the busy state. Without script the browser's check stands, and the server validates either way | The browser bubble looked foreign. User report, 2026-11-09 | Never | `pages.tsx` (UI script), `css/base.ts` |
 | 5.102 | Insights' posting schedule follows the period filter (7 or 30 days); at 30 days the columns narrow and the channel names stay put while the days scroll | It was fixed at 7 days while the rest of the page followed the filter. User report, 2026-11-09 | Never | `coverage.tsx` |
+| 5.103 | QA lockdown (2026-11-09): CI on GitHub Actions (typecheck, tests, `npm audit --omit=dev`, gitleaks over the full history) | No CI existed; a clean runner is an oracle the author's machine isn't | If the repo goes public or gains contributors | `.github/workflows/ci.yml`, [QA report](qa/2026-11-09-lockdown.md) |
+| 5.104 | Platform claims are proven by `harness/claims.ts` (live, 0 Buffer requests), not added to the nightly corpus | Fresh events and jobs drift into being over; a drifted nightly row would read as a false Stale and stop the judge's hold (4.24) | Before submission, run it again | `harness/claims.ts` |
+| 5.105 | Caddy sends HSTS, `nosniff`, `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `Referrer-Policy`, and compresses; deploy recreates Caddy when `Caddyfile` changes | Production had none of these, and Caddyfile edits never reached the server | If a page must be embedded | `Caddyfile`, `scripts/deploy.sh` |
+| 5.106 | Team alerts carry Lastcall's avatar on Discord (`avatar_url`); Slack setup links the 1024 px icon to upload (app webhooks can't set one) | User report: no logo, and the light-theme preview was wrong | Never | `src/notify/webhook.ts`, `settings.tsx` |
+| 5.107 | Shop tee and hoodie carry no pink (bone accents, no pink swatch; the cap keeps it). The bell is gone; the jobs pages hide the builder's easter egg (type the dream company, or guess in the hint on a phone) leading to `/jobs/the-builder`. The answer is kept reversed so the demo pages never name Buffer | User request | Never | `src/demo/shop.tsx` |
+| 5.108 | Mutation testing by a small operator-flip script, not Stryker | Stryker 9's Vitest runner doesn't activate mutants under Vitest 5 (a reported survivor fails 15 tests by hand) | If Stryker supports Vitest 5 | QA report §2 |
 
 ### Deferred (known, accepted for now)
 
@@ -281,6 +287,9 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.20 | `hostOf` is private in three files with small differences (3.5). The refresh constant is shared now | If a fourth appears |
 | 5.21 | Woo product pages with custom permalinks stay on the page chain, and tier 2 doesn't read microdata yet | If the harness shows missed sold-outs on Woo |
 | 5.22 | P5-02 has 4 public Woo stores, not 5, and no local WooCommerce run | Before G5, if a fifth store turns up |
+| 5.109 | Non-negotiable 8's "ledger and governor" on every request: the ledger is, the governor paces only the scheduled sync (ADR-0007) | If a user action ever spends budget in a loop |
+| 5.110 | Live sold-out or cancelled evidence for Eventbrite, Meetup, Luma, Wix and Gumroad (none found); these rest on JSON-LD fixtures | When a real one turns up |
+| 5.111 | Slot DST handling has no test across a transition (a mutation survives) | Before March 2027 |
 
 ---
 | 5.43 | A post whose text contains `shareNow` or `shareNext` trips the publish guard, which refuses that whole document, so a freeze stops at that batch and says "Buffer is busy". The guard stays as it is | If a real user's post hits it | Safety review |

@@ -1,6 +1,6 @@
 # Backlog
 
-Everything left open from phases 0–4, in one list, with where each item came from. The source row (decision log, open questions, gate report) stays the authority. Tick an item here and in its source when it's done. Last gathered 2026-11-05.
+Everything left open from phases 0–4, in one list, with where each item came from. The source row (decision log, open questions, gate report) stays the authority. Tick an item here and in its source when it's done. Last gathered 2026-11-05; §1c added 2026-11-09.
 
 ## 1. Close G4 (needs you, before Nov 7)
 
@@ -28,6 +28,17 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 1b.5 | P5-05: compare the coverage report with the harness on your own account | 0 req | P5-05 |
 | 1b.5a | P5-08: sign in as operator (`OPERATOR_BUFFER_ACCOUNT_ID` must be set on the server), and confirm the second Buffer account gets a 404 | 0 req | [G5](gates/G5.md) |
 | 1b.6 | P5-02: a local WooCommerce out-of-stock product → Stale, and a fifth public store | 0 Buffer req | P5-02 |
+
+## 1c. QA lockdown, 2026-11-09 (needs you)
+
+| # | Item | Cost | Source |
+|---|---|---|---|
+| 1c.1 | Push `phase-5-lock` and watch CI's first run (gitleaks runs only there); then protect `main` (require the CI checks) | 0 req | [QA report](qa/2026-11-09-lockdown.md) |
+| 1c.2 | After G4: deploy, then `docker compose logs caddy` (the Caddyfile couldn't be validated locally) and `curl -I` for the new headers and `content-encoding` | 0 req | QA report §4 |
+| 1c.3 | A cold judge-path run on prod by someone who has never seen Lastcall: time it, both themes, a phone, and read the ledger count (≤ 10) | ~8 req | QA report §7 |
+| 1c.4 | Read-only look at production logs and the database for errors since Nov 7 (blocked for the agent) | 0 req | QA report §7 |
+| 1c.5 | The easter egg's "Say hello" link is `https://github.com/notsubash`: swap in a portfolio or LinkedIn if you prefer (`BUILDER_URL` in `src/demo/shop.tsx`) | 0 req | Decision 5.107 |
+| 1c.6 | Run `npx tsx harness/claims.ts` again on submission day | 0 req | Decision 5.104 |
 
 ## 2. Questions for Buffer and experiments
 
