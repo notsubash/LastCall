@@ -13,7 +13,7 @@ import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
 import { openDb } from './db/db';
 import { resetDemo, TOGGLES } from './demo/toggles';
-import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
+import { checkerUserAgent, createFetcher, withLocalShop } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
 import { sendChat, sendDigests, sendPending } from './notify/outbox';
@@ -32,10 +32,14 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, config, sleep, ownerId: randomUUID() });
 
 // Link checks fetch the linked sites only, never Buffer.
-const fetchPage = createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost });
+// Locally the demo shop is this process on a .localhost name, which the fetcher would refuse: it's asked in process.
+let app: ReturnType<typeof createApp>;
+const fetchPage = withLocalShop(createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost }), config.shopHost, (url) =>
+  app.request(url, { headers: { host: config.shopHost } }),
+);
 
 const gate = () => autoHoldAllowed('harness/reports');
-const app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: gate });
+app = createApp({ config, db, fetch, now, tokens, sleep, fetchPage, autoHoldAllowed: gate });
 
 // Without a Resend key and sender (local dev), emails stay queued in `notifications`.
 const mailer = config.resendApiKey && config.emailFrom ? resendMailer({ apiKey: config.resendApiKey, from: config.emailFrom, fetch }) : undefined;

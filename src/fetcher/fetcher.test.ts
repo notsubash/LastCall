@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkerUserAgent, createFetcher } from './fetcher';
+import { checkerUserAgent, createFetcher, withLocalShop } from './fetcher';
 
 const UA = 'Lastcall/1.0 (+https://app.test/about-checker)';
 const CAP = 2_097_152;
@@ -386,3 +386,19 @@ function createWithLookup(lookup: (host: string) => Promise<string[]>) {
   });
   return { fetchPage, calls };
 }
+
+describe('withLocalShop', () => {
+  const answer = async (url: string) => new Response(`shop page for ${new URL(url).pathname}`, { status: 200, headers: { 'content-type': 'text/html' } });
+  const network = vi.fn(async (url: string) => ({ ok: true as const, status: 200, url, finalUrl: url, redirects: [], contentType: 'text/html', body: 'from the network' }));
+
+  it('a .localhost demo shop is answered in process, since the fetcher refuses private addresses', async () => {
+    const fetchPage = withLocalShop(network, 'lastcall-shop.localhost', answer);
+    expect(await fetchPage('https://lastcall-shop.localhost/products/lastcall-tee')).toMatchObject({ ok: true, status: 200, body: 'shop page for /products/lastcall-tee' });
+    expect(network).not.toHaveBeenCalled();
+    expect(await fetchPage('https://example.com/a')).toMatchObject({ body: 'from the network' });
+  });
+
+  it('a public shop host goes through the network like any site', async () => {
+    expect(withLocalShop(network, 'lastcall-shop.example.com', answer)).toBe(network);
+  });
+});

@@ -199,3 +199,21 @@ async function readCapped(res: Response): Promise<string | null> {
   }
   return Buffer.concat(chunks).toString('utf8');
 }
+
+/**
+ * Local development: the demo shop runs in this process on a `.localhost` name, which resolves to 127.0.0.1, and the
+ * fetcher refuses private addresses (correctly, for any other site). So a local shop is asked in process. A public
+ * shop host (production) is fetched over the network like any site, and the fetcher comes back unchanged.
+ */
+export function withLocalShop(
+  fetchPage: (url: string, options?: FetchOptions) => Promise<FetchResult>,
+  shopHost: string,
+  answer: (url: string) => Response | Promise<Response>,
+): (url: string, options?: FetchOptions) => Promise<FetchResult> {
+  if (!/(^|\.)localhost$/.test(shopHost)) return fetchPage;
+  return async (url, options) => {
+    if (URL.parse(url)?.hostname !== shopHost) return fetchPage(url, options);
+    const res = await answer(url);
+    return { ok: true, status: res.status, url, finalUrl: url, redirects: [], contentType: res.headers.get('content-type') ?? '', body: await res.text() };
+  };
+}
