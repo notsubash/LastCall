@@ -3,11 +3,14 @@
 // into being over, and a drifted row there would read as a false Stale (decision log 4.24).
 // A first-sighting Checking is decided again as a second sighting 11 minutes later, on the same evidence (rule 6).
 // Run: npx tsx harness/claims.ts   (0 Buffer requests; about 40 polite fetches). Writes reports/claims-<date>.json.
+// Add --report for a page to look at: each URL screenshotted in a real browser beside what Lastcall read
+// (reports/claims-<date>.html).
 import { writeFileSync } from 'node:fs';
 import { gatherEvidence } from '../src/checkers/gather';
 import { route } from '../src/core/url/links';
 import { decide } from '../src/core/verdict/decide';
 import { checkerUserAgent, createFetcher } from '../src/fetcher/fetcher';
+import { writeClaimsReport, type Read } from './claimsReport';
 
 const now = () => new Date();
 const fetchPage = createFetcher({ fetch, now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), userAgent: checkerUserAgent('https://lastcall.subash-pandey.com') });
@@ -57,7 +60,7 @@ async function discover(platform: string, listing: string, pattern: RegExp, n = 
 await discover('Eventbrite', 'https://www.eventbrite.com/d/online/all-events/', /https:\/\/www\.eventbrite\.com\/e\/[a-z0-9-]+-tickets-\d+/g);
 await discover('Wellfound', 'https://wellfound.com/role/ai-engineer', /\/jobs\/\d+-[a-z0-9-]+/g);
 
-const out: (Row & { route: string; got: string; reason: string; tier: number | null; twice: boolean; evidence: string })[] = [];
+const out: (Row & { route: string; got: string; reason: string; tier: number | null; twice: boolean; evidence: string; read: Read[] })[] = [];
 const byHost = new Map<string, Row[]>();
 for (const r of rows) byHost.set(new URL(r.url).hostname, [...(byHost.get(new URL(r.url).hostname) ?? []), r]);
 await Promise.all(
@@ -67,7 +70,7 @@ await Promise.all(
       const first = decide(evidence, undefined, now());
       const second = first.verdict === 'checking' ? decide(evidence, { ...first, needsConfirmation: new Date(Date.now() - 11 * 60_000), decidedAt: new Date(Date.now() - 11 * 60_000) }, now()) : undefined;
       const got = (second ?? first).verdict;
-      out.push({ ...r, route: route(r.url), got, reason: (second ?? first).reason, tier: (second ?? first).tierUsed, twice: !!second, evidence: evidence.map((e) => `t${e.tier} ${e.source}: ${e.says}`).join('; ') });
+      out.push({ ...r, route: route(r.url), got, reason: (second ?? first).reason, tier: (second ?? first).tierUsed, twice: !!second, evidence: evidence.map((e) => `t${e.tier} ${e.source}: ${e.says}`).join('; '), read: evidence.map((e) => ({ tier: e.tier, source: e.source, says: e.says, detail: e.detail, excerpt: e.rawExcerpt.slice(0, 400) })) });
     }
   }),
 );
@@ -78,3 +81,5 @@ writeFileSync(new URL(`reports/claims-${date}.json`, import.meta.url), `${JSON.s
 const missed = out.filter((o) => o.got !== o.expect);
 console.log(`${out.length - missed.length} of ${out.length} as expected`);
 for (const o of out) console.log([o.got === o.expect ? 'OK  ' : 'MISS', o.platform.padEnd(15), `${o.expect}→${o.got}`.padEnd(22), `t${o.tier ?? '-'}`, o.twice ? '2x' : '  ', o.reason.slice(0, 40).padEnd(40), o.url.slice(0, 80)].join(' '));
+if (process.argv.includes('--report')) console.log(`
+Report: ${await writeClaimsReport(out, new URL('reports/', import.meta.url), date)}`);

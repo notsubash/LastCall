@@ -38,3 +38,5 @@ Thumbs.db
 # Playwright output
 test-results/
 playwright-report/
+harness/reports/claims-*.html
+harness/reports/claims-*/
