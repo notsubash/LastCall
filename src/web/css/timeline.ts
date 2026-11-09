@@ -69,6 +69,22 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-nav .button.small { min-height: 44px; min-width: 44px; justify-content: center; }
 .cal-jump { gap: 0.375rem; }
 .cal-head { align-items: center; }
+/* Changing month: the board slides the way you moved and the month flips like the date tiles. The rest of the page stays still. */
+.cal { view-transition-name: cal-board; }
+.cal-head h2 { view-transition-name: cal-title; }
+.cal-head h2:focus { outline: none; }
+html[data-swap-dir]::view-transition-old(root), html[data-swap-dir]::view-transition-new(root) { animation: none; }
+::view-transition-old(cal-board) { animation: cal-out 180ms var(--out) both; }
+::view-transition-new(cal-board) { animation: cal-in 340ms var(--out) both; }
+html[data-swap-dir="prev"]::view-transition-old(cal-board) { animation-name: cal-out-prev; }
+html[data-swap-dir="prev"]::view-transition-new(cal-board) { animation-name: cal-in-prev; }
+::view-transition-old(cal-title) { animation: title-out 160ms var(--out) both; }
+::view-transition-new(cal-title) { animation: flap 420ms var(--spring) 60ms both; transform-origin: 50% 50%; }
+@keyframes cal-out { to { opacity: 0; transform: translateX(-28px); } }
+@keyframes cal-in { from { opacity: 0; transform: translateX(28px); } }
+@keyframes cal-out-prev { to { opacity: 0; transform: translateX(28px); } }
+@keyframes cal-in-prev { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes title-out { to { opacity: 0; transform: perspective(240px) rotateX(88deg); } }
 .cal-note, .cal-empty { margin: 0 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .cal-day { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 6.5rem; padding: 0.5rem; background: var(--surface); }

@@ -73,7 +73,10 @@ test('calendar: Next post reaches a held sample months out, it shows once, its c
   await page.goto('/?view=calendar');
   const chip = page.locator(`button[popovertarget="pc-${sample.id}"]:visible`);
   for (let presses = 0; presses < 12 && (await chip.count()) === 0; presses++) {
+    const month = await page.locator('#cal-title').textContent();
     await page.getByRole('link', { name: /Next post/ }).click();
+    // The month swaps in place: wait for it before looking again
+    await expect(page.locator('#cal-title')).not.toHaveText(month!);
   }
   await expect(chip, 'the sample appears exactly once on its month').toHaveCount(1);
   await expect(page.getByRole('heading', { level: 2 })).toContainText(new Date(sample.dueAt).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' }));
@@ -90,5 +93,30 @@ test('calendar: Next post reaches a held sample months out, it shows once, its c
   await expect(page.locator('#live-calendar')).toBeVisible();
   await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
   await deleteSamples(page);
+  expect(errors).toEqual([]);
+});
+
+test('calendar: changing month swaps the board in place: no reload, no jump to the top, the address follows, and Back works', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/?view=calendar');
+  const title = page.locator('#cal-title');
+  const first = (await title.textContent())!.trim();
+  // Scrolled down to the board, as someone reading the calendar is (the click itself must not move the page)
+  await page.evaluate(() => window.scrollTo(0, document.getElementById('cal-title')!.getBoundingClientRect().top + window.scrollY - 80));
+  const before = await page.evaluate(() => window.scrollY);
+  expect(before).toBeGreaterThan(100);
+  await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+
+  await page.getByRole('link', { name: 'Next month' }).click();
+  await expect(title).not.toHaveText(first);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed), 'the page was not reloaded').toBe(true);
+  expect(Math.abs((await page.evaluate(() => window.scrollY)) - before), 'the page kept its place').toBeLessThan(8);
+  expect(page.url()).toMatch(/month=\d{4}-\d{2}/);
+  const second = (await title.textContent())!.trim();
+
+  await page.getByRole('link', { name: 'Previous month' }).click();
+  await expect(title).toHaveText(first);
+  await page.goBack();
+  await expect(title).toHaveText(second);
   expect(errors).toEqual([]);
 });

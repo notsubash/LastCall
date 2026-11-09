@@ -826,10 +826,12 @@ describe('list or calendar, evidence on request, and checking now', () => {
     expect(october).toContain('href="/?view=calendar&amp;month=2026-11#live-calendar"');
     expect(october).not.toContain('aria-label="Previous month"');
     // The month ends on Sunday 1 Nov: the next post is in November, then May
-    expect(october).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2026-11#live-calendar">Next post: Mon 2 Nov/);
+    expect(october).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2026-11#live-calendar" data-swap="live-calendar" data-dir="next">Next post: Mon 2 Nov/);
     expect(october).toContain('No posts with links this month.');
+    // Months swap in place (no reload, no jump), sliding the way you went
+    expect(october).toMatch(/aria-label="Next month"[^>]*data-swap="live-calendar" data-dir="next"/);
     const november = await page('2026-11');
-    expect(november).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2027-05#live-calendar">Next post: Sat 1 May/);
+    expect(november).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2027-05#live-calendar" data-swap="live-calendar" data-dir="next">Next post: Sat 1 May/);
     expect(november).not.toContain('popovertarget="pc-p-later"');
 
     const may = await page('2027-05');

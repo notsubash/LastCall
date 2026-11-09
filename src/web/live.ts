@@ -4,7 +4,9 @@
 // A swap never undoes what the reader is doing: a drawer they opened or shut stays that way, and a part with an open
 // post card or a link half typed (Quick Swap) waits for a later tick.
 export const LIVE_SCRIPT = `(() => {
-  const { url, seconds } = document.getElementById('live').dataset;
+  // The URL is read on every tick: a calendar month swapped in place (UI_SCRIPT) points it at that month
+  const live = document.getElementById('live');
+  const { seconds } = live.dataset;
   const said = document.getElementById('said');
   const parts = (doc) => [...doc.querySelectorAll('main [id^="live-"]')];
   const line = (doc) => doc.querySelector('[data-say]')?.textContent;
@@ -41,7 +43,7 @@ export const LIVE_SCRIPT = `(() => {
   };
   const tick = async () => {
     try {
-      const res = await fetch(url);
+      const res = await fetch(live.dataset.url);
       if (res.ok) {
         const next = new DOMParser().parseFromString(await res.text(), 'text/html');
         if (next.title !== document.title) return location.reload();

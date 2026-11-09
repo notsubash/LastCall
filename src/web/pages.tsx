@@ -171,6 +171,43 @@ export const UI_SCRIPT = `(() => {
     const el = place && place.to === location.pathname + location.search && document.querySelector('[data-keep-place="' + place.id + '"]');
     if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - place.top, behavior: 'instant' });
   } catch {}
+  // A link marked data-swap replaces only that part of the page (the calendar's months): no reload, no jump to the
+  // top, the address bar follows, and the part slides the way you moved where the browser can. The live updater is
+  // pointed at the new view. Anything that goes wrong falls back to following the link.
+  document.addEventListener('click', async (e) => {
+    const a = e.target.closest?.('a[data-swap]');
+    if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const old = document.getElementById(a.dataset.swap);
+    if (!old) return;
+    e.preventDefault();
+    try {
+      const res = await fetch(a.href);
+      if (!res.ok) throw new Error();
+      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const next = doc.getElementById(a.dataset.swap);
+      if (!next) throw new Error();
+      const dir = a.dataset.dir || '';
+      const focused = old.contains(document.activeElement);
+      const change = () => {
+        // A shorter month would pull the page up under you: the part keeps at least the height it had
+        next.style.minHeight = Math.max(old.offsetHeight, parseFloat(old.style.minHeight) || 0) + 'px';
+        old.replaceWith(next);
+        const live = document.getElementById('live'), fresh = doc.getElementById('live');
+        if (live && fresh) live.dataset.url = fresh.dataset.url;
+        if (focused) (next.querySelector('a[data-dir="' + dir + '"]') || next.querySelector('h2'))?.focus({ preventScroll: true });
+      };
+      history.pushState({ swapped: true }, '', a.href);
+      const root = document.documentElement;
+      root.dataset.swapDir = dir;
+      const moving = document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const t = moving ? document.startViewTransition(change) : (change(), null);
+      await t?.finished;
+      delete root.dataset.swapDir;
+    } catch {
+      location.href = a.href;
+    }
+  });
+  addEventListener('popstate', (e) => { if (e.state?.swapped || history.state === null) location.reload(); });
   // A page that takes a moment shows a thin pink line rather than nothing
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href^="/"]');

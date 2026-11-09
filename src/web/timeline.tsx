@@ -834,23 +834,25 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
   return (
     <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
       <header class="cal-head">
-        <h2 id="cal-title">{title}</h2>
+        <h2 id="cal-title" tabindex={-1}>
+          {title}
+        </h2>
         <nav class="cal-nav" aria-label="Months">
           {cal.month > cal.thisMonth && (
-            <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month">
+            <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month" data-swap="live-calendar" data-dir="prev">
               <Icon name="caret-left" />
             </a>
           )}
           {cal.month !== cal.thisMonth && (
-            <a class="button ghost small" href={monthHref(cal.thisMonth)}>
+            <a class="button ghost small" href={monthHref(cal.thisMonth)} data-swap="live-calendar" data-dir={cal.month > cal.thisMonth ? 'prev' : 'next'}>
               Today
             </a>
           )}
-          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month">
+          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-swap="live-calendar" data-dir="next">
             <Icon name="caret-right" />
           </a>
           {cal.nextPost && (
-            <a class="button small cal-jump" href={monthHref(cal.nextPost.month)}>
+            <a class="button small cal-jump" href={monthHref(cal.nextPost.month)} data-swap="live-calendar" data-dir="next">
               Next post: {jump}
               <Icon name="arrow-right" />
             </a>
