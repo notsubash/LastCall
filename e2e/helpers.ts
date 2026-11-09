@@ -56,7 +56,23 @@ export async function expectAccessible(page: Page): Promise<void> {
 /** Shop toggles, as a visitor on the demo shop presses them. */
 export async function toggleShop(page: Page, path: string, button: RegExp): Promise<void> {
   const port = new URL(page.url()).port;
+  // Each toggle as its own visitor, so the suite never trips the shop's 10-a-minute limit (tested on its own)
+  await page.route('**/demo/toggle/**', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `10.9.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` } }));
   await page.goto(`http://shop.localhost:${port}${path}`);
   await page.getByRole('button', { name: button }).click();
+  await page.unroute('**/demo/toggle/**');
   await settle(page.request);
+}
+
+/** Sets a demo item's state directly (a fresh visitor each time), and waits for the checks it starts. */
+export async function setShop(request: APIRequestContext, baseURL: string, id: string, state: string): Promise<void> {
+  const port = new URL(baseURL).port;
+  // Node can't resolve *.localhost on every OS; the app picks the shop by its Host header anyway
+  const res = await request.post(`http://localhost:${port}/demo/toggle/${id}`, {
+    form: { state },
+    headers: { host: 'shop.localhost', 'x-forwarded-for': `10.8.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` },
+    maxRedirects: 0,
+  });
+  expect(res.status()).toBe(303);
+  await settle(request);
 }

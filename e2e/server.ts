@@ -61,6 +61,7 @@ buffer.state.channels = [
 const shop = (path: string) => `https://${SHOP_HOST}${path}`;
 const seed: [days: number, hour: number, channel: string, text: string][] = [
   [0.2, 0, 'chan_bsky', `Last few tees in the window ${shop('/products/lastcall-tee')}`],
+  [0.5, 0, 'chan_masto', `Doors open tonight https://example.com/tonight`],
   [1, 9, 'chan_masto', `New hoodie colours are in ${shop('/products/two-tone-hoodie')}`],
   [2, 13, 'chan_bsky', `Gig night, grab a ticket ${shop('/events/lastcall-live')}`],
   [3, 18, 'chan_bsky', `We're hiring a barista ${shop('/jobs/barista')}`],
@@ -165,12 +166,14 @@ controls.post('/__e2e/advance', (c) => {
   offsetMs += Number(new URL(c.req.url).searchParams.get('minutes') ?? 0) * 60_000;
   return c.json({ now: now().toISOString() });
 });
-// The user edits a post in Buffer itself.
+// The user changes a post in Buffer itself: its words, its state (scheduling a draft by hand) or its time.
 controls.post('/__e2e/edit', async (c) => {
-  const { id, text } = (await c.req.json()) as { id: string; text: string };
+  const { id, text, status, dueAt } = (await c.req.json()) as { id: string; text?: string; status?: 'scheduled' | 'draft'; dueAt?: string };
   const post = buffer.state.posts.find((p) => p.id === id);
   if (!post) return c.json({ error: 'no such post' }, 404);
-  post.text = text;
+  if (text !== undefined) post.text = text;
+  if (status) post.status = status;
+  if (dueAt) post.dueAt = dueAt;
   post.updatedAt = now().toISOString();
   return c.json({ ok: true });
 });
