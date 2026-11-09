@@ -8,7 +8,7 @@ import { Layout, Notice } from './pages';
 // steps, the vows and the real proof.
 
 /** What the demo shows, for screen readers and anyone without motion. Kept in step with src/demo-stage/Story.tsx. */
-export const DEMO_STORY =
+const DEMO_STORY =
   'A demo of Lastcall. Lastcall reads the links in four scheduled posts: a shop, a Greenhouse job, a YouTube video and an Eventbrite event. The Lastcall Tee sells out in the demo shop, and the post that links to it turns Stale: sold out. The post is held: in your Buffer queue it moves to Drafts with a held: sold out tag. Then the Greenhouse job closes, and Lastcall holds that post automatically, by your rule. The tee comes back in stock, and Lastcall moves its post back to your queue at 14:30.';
 
 /** The demo's stylesheet, poster and script, for the signed-out page and the Try page's practice run. */

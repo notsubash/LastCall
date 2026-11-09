@@ -159,7 +159,7 @@ export function coverageReport(rows: TimelineRow[]): Coverage {
 
 
 /** Each way of reading a link as a chip: the two that read stock or status are solid, the rest quiet. */
-export const READS_LOOK: Record<string, [string, IconName]> = {
+const READS_LOOK: Record<string, [string, IconName]> = {
   'Platform feed': ['is-read', 'broadcast'],
   'Structured data': ['is-read', 'file-text'],
   'Page status only': ['is-page', 'monitor'],

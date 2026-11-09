@@ -69,7 +69,7 @@ const NOTICES = {
 export type NoticeCode = keyof typeof NOTICES;
 
 /** "Check links now" runs at most this often per user. */
-export const CHECK_EVERY_MS = 5 * 60_000;
+const CHECK_EVERY_MS = 5 * 60_000;
 
 /** How long until the user may check links again: 0 when they may now. */
 export function checkWaitMs(lastAt: number | undefined, now: Date): number {

@@ -6,7 +6,7 @@ import { curly, Layout, utcTime } from './pages';
 // The Activity page reads like a status page for the queue: one line for its state now, a row of daily bars for each
 // watched link, then the history of what Lastcall did, by day.
 
-export const HISTORY_DAYS = 30;
+const HISTORY_DAYS = 30;
 const DAY_MS = 24 * 60 * 60_000;
 
 export type DayBar = { day: string; verdict?: VerdictValue; reason?: string };
