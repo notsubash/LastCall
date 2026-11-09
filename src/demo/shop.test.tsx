@@ -231,26 +231,25 @@ describe('demo shop catalogue', () => {
   });
 
   describe('the builder’s easter egg on the jobs page', () => {
-    it('the jobs page hides a dream-company guess: type it anywhere, or open the hint on a phone', async () => {
+    it('a Staff only door at the foot of every jobs page opens, with no script, onto a pinned note', async () => {
       const html = await (await shop.request('/jobs/barista')).text();
-      expect(html).toMatch(/<details class="psst">[\s\S]*<input[^>]*id="dream"/);
-      expect(html).toMatch(/<div class="dream-card" id="dream-card" hidden[^>]*>[\s\S]*href="\/jobs\/the-builder"/);
-      expect(html).toMatch(/<script>[\s\S]*reveal[\s\S]*<\/script>/);
-      expect(html).not.toMatch(/buffer/i);
+      expect(html).toMatch(/<details class="staff">\s*<summary[^>]*>[\s\S]*Staff only[\s\S]*<\/summary>[\s\S]*href="\/jobs\/the-builder"/);
+      expect(html).not.toMatch(/buffer|dream|guess/i);
     });
 
-    it('only the jobs pages carry a script', async () => {
-      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/collections/summer', '/teapot']) {
+    it('no shop page carries a script', async () => {
+      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/jobs/the-builder', '/collections/summer', '/teapot']) {
         expect(await (await shop.request(path)).text()).not.toMatch(/<script(?! type="application\/ld\+json")/);
       }
     });
 
-    it('/jobs/the-builder is a real open role Lastcall reads as Fresh, linking to the builder, and stays out of the jobs feed', async () => {
+    it('/jobs/the-builder is a real posting Lastcall reads as Fresh, says it goes Stale on the day, and stays out of the jobs feed', async () => {
       const res = await shop.request('https://shop.example.com/jobs/the-builder');
       expect(res.status).toBe(200);
       const html = await res.text();
       expect(html).toContain('Subash Pandey');
-      expect(html).toContain('Buffer');
+      expect(html).toContain('goes Stale');
+      expect(html).not.toMatch(/dream|ideally/i);
       expect(html).toMatch(/<a class="buy" href="https:\/\/[^"]+" rel="noopener"/);
       const verdict = decide(parseJsonLd(html, 'https://shop.example.com/jobs/the-builder', now()), undefined, now());
       expect(verdict.verdict).toBe('fresh');

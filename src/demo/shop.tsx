@@ -19,8 +19,8 @@ const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStoc
 // Lastcall's own merch shop: white paper, black ink, the pink lift. The tee's print is the logo's stack, the gig's date
 // is split-flap tiles, a deleted product leaves a dashed gap. The demo control sits apart, at the foot, in black.
 // A few things to play with, in plain HTML and CSS: colour swatches that recolour the drawing, a ticket stub that
-// tears off, date tiles that flip on hover, a teapot that pours. The jobs pages hide the builder's own easter egg, the
-// shop's one script: guess the dream company and an extra open role appears (/jobs/the-builder).
+// tears off, date tiles that flip on hover, a teapot that pours, and on the jobs pages a Staff only door that swings
+// open onto a pinned note from the person who built the place (/jobs/the-builder).
 const STYLE = `*, *::before, *::after { box-sizing: border-box; }
 html { overflow-x: clip; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #0a0a0a; background: #fafafa; overflow-wrap: anywhere; }
@@ -91,18 +91,26 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .facts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; }
 .facts li, .facts li:last-child { padding: 0.25rem 0.75rem; border: 0; border-radius: 999px; background: #f0f0f0; font: 500 0.875rem/1.4 system-ui, sans-serif; }
 .duties { font-size: 1.0625rem; }
-/* The builder's easter egg: a quiet hint under the role, a card that appears for the right guess. */
-.psst { max-width: 44rem; margin-top: 1.5rem; font: 0.9375rem/1.5 system-ui, sans-serif; color: #737373; }
-.psst summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
-.psst input { width: min(100%, 18rem); min-height: 44px; margin-top: 0.25rem; padding: 0 0.875rem; border: 1px solid #d4d4d4; border-radius: 8px; font: inherit; color: #0a0a0a; background: #fff; }
-.psst output { display: block; min-height: 1.5em; margin-top: 0.25rem; }
-.dream-card { max-width: 44rem; margin-top: 1.25rem; padding: 1.5rem 2rem; border-radius: 16px; background: #0a0a0a; color: #fafafa; animation: arrive 480ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
-.dream-card h3 { margin: 0 0 0.5rem; font-size: 1.375rem; letter-spacing: -0.02em; }
-/* Focused by the script so a screen reader reads the card; it isn't a control, so no ring. */
-.dream-card h3:focus { outline: none; }
-.dream-card p { margin: 0; color: #d4d4d4; }
-.dream-card a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.75rem; font-weight: 600; color: #fafafa; }
-@keyframes arrive { from { opacity: 0; translate: 0 12px; } }
+/* The Staff only door: a small door under the role. Open it and it swings in, and a note is pinned behind it. */
+.staff { max-width: 44rem; margin-top: 2rem; }
+.staff summary { display: inline-flex; align-items: center; gap: 0.625rem; min-height: 44px; list-style: none; cursor: pointer; font: 600 0.8125rem/1 system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #737373; }
+.staff summary::-webkit-details-marker { display: none; }
+.staff summary:hover { color: #0a0a0a; }
+.staff summary:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 4px; border-radius: 4px; }
+.door { width: 1.5rem; height: 2rem; perspective: 120px; }
+.door-leaf { transform-origin: 0 50%; transition: transform 520ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+.staff[open] .door-leaf { transform: rotateY(-62deg); }
+.note { position: relative; max-width: 26rem; margin: 0.75rem 0 0 0.5rem; padding: 1.5rem 1.5rem 1.25rem; background: #fffdf6; color: #262626; font: 1rem/1.5 system-ui, sans-serif;
+  box-shadow: 0 1px 0 #e5e5e5, 0 14px 28px -16px rgb(0 0 0 / 0.35); transform: rotate(-1.5deg); transform-origin: 50% 0; animation: pin 520ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.note::before { content: ""; position: absolute; top: -0.5rem; left: 50%; width: 1rem; height: 1rem; margin-left: -0.5rem; border-radius: 50%; background: #0a0a0a; box-shadow: inset -3px -3px 0 rgb(255 255 255 / 0.18); }
+.note p { margin: 0; }
+.note .sig { margin-top: 0.75rem; font-size: 0.875rem; color: #737373; }
+.note a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.25rem; font-weight: 600; color: #0a0a0a; }
+@keyframes pin { from { opacity: 0; transform: rotate(-6deg) translateY(-8px); } }
+/* The notice itself: paper on the board, pinned, a little crooked. */
+.notice { position: relative; max-width: 40rem; padding: 2.25rem 2rem 2rem; background: #fffdf6; box-shadow: 0 1px 0 #e5e5e5, 0 18px 40px -22px rgb(0 0 0 / 0.4); transform: rotate(-0.6deg); }
+.notice::before { content: ""; position: absolute; top: -0.625rem; left: 2rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #0a0a0a; box-shadow: inset -3px -3px 0 rgb(255 255 255 / 0.18); }
+.notice .fine { margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px dashed #d4d4d4; font: 0.9375rem/1.5 system-ui, sans-serif; color: #525252; }
 
 /* The stamp: lands on the drawing, the ticket or the role. */
 .stamped { position: relative; }
@@ -200,42 +208,30 @@ const Teapot = () => (
   </svg>
 );
 
-/**
- * The builder's easter egg, the shop's one script: type the dream company anywhere on a jobs page (or into the hint's
- * field on a phone) and a card appears with one more open role. A wrong guess gets a nudge; nothing is sent anywhere.
- * The answer is kept reversed so the demo pages never name the platform (CLAUDE.md branding); only the role page does.
- */
-const EGG_SCRIPT = `(() => {
-  const card = document.getElementById('dream-card'), field = document.getElementById('dream'), said = document.getElementById('dream-said');
-  const reveal = () => { if (!card.hidden) return; card.hidden = false; said.textContent = 'You got it.'; card.querySelector('h3').focus(); };
-  const answer = 'reffub'.split('').reverse().join('');
-  let typed = '';
-  addEventListener('keydown', (e) => {
-    if (e.target === field || e.key.length !== 1) return;
-    typed = (typed + e.key.toLowerCase()).slice(-answer.length);
-    if (typed === answer) reveal();
-  });
-  field.addEventListener('input', () => { if (field.value.trim().toLowerCase() === answer) reveal(); });
-  field.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && field.value.trim() && card.hidden) said.textContent = 'Not quite. It’s the one Lastcall is built on.';
-  });
-})();`;
+/** A door, drawn: a frame and a leaf that swings in when the Staff only door is open. */
+const Door = () => (
+  <svg class="door" viewBox="0 0 24 32" aria-hidden="true">
+    <rect x="1" y="1" width="22" height="30" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+    <g class="door-leaf">
+      <rect x="3" y="3" width="18" height="28" rx="1" fill="#0a0a0a" />
+      <circle cx="17" cy="18" r="1.5" fill="#fafafa" />
+    </g>
+  </svg>
+);
 
-/** The hint and the hidden card under every jobs page. */
-const DreamEgg = () => (
-  <div class="dream">
-    <details class="psst">
-      <summary>Psst. The person who built Lastcall has a dream company. Can you guess it?</summary>
-      <input id="dream" type="text" autocomplete="off" spellcheck={false} aria-label="Your guess" placeholder="Type a company" />
-      <output id="dream-said" for="dream" aria-live="polite" />
-    </details>
-    <div class="dream-card" id="dream-card" hidden>
-      <h3 tabindex={-1}>One more open role</h3>
-      <p>You guessed it. Lastcall was built by Subash Pandey, who’s looking for their next role in AI, and working there would be the dream.</p>
-      <a href="/jobs/the-builder">Read the role</a>
+/** The easter egg under every jobs page: a Staff only door, and behind it a note pinned by the person who built the place. */
+const StaffDoor = () => (
+  <details class="staff">
+    <summary>
+      <Door />
+      Staff only
+    </summary>
+    <div class="note">
+      <p>This shop, and the app that watches it, were built after hours by Subash Pandey.</p>
+      <p class="sig">Subash is looking for the next shift: AI engineering.</p>
+      <a href="/jobs/the-builder">Read the notice</a>
     </div>
-    <script dangerouslySetInnerHTML={{ __html: EGG_SCRIPT }} />
-  </div>
+  </details>
 );
 
 /** Each product's one-liner under Add to bag. */
@@ -595,30 +591,34 @@ export function createShopApp(deps: {
     });
   });
 
-  // The easter egg's role (DreamEgg): a real JobPosting a year out, so a post linking here reads Fresh. Not in /jobs.json.
+  // The Staff only notice (StaffDoor): a real JobPosting a year out, so a post linking here reads Fresh, and goes Stale
+  // the day it closes. Not in /jobs.json.
   shop.get('/jobs/the-builder', (c) => {
     const validThrough = fromNow(365);
     return c.html(
       render(
-        'Open to work',
-        { '@type': 'JobPosting', title: 'AI engineer, open to work', validThrough, hiringOrganization: { '@type': 'Organization', name: 'Buffer, ideally' } },
-        <article class="role">
-          <p class="kicker">Careers at {BRAND} · the hidden one</p>
-          <h2>Open to work: the person who built Lastcall</h2>
+        'Builder, available',
+        { '@type': 'JobPosting', title: 'AI engineer (the builder, available)', validThrough, hiringOrganization: { '@type': 'Organization', name: BRAND } },
+        <article class="notice">
+          <p class="kicker">Staff noticeboard</p>
+          <h2>Builder, available</h2>
           <ul class="facts">
             <li>Subash Pandey</li>
             <li>AI engineering</li>
-            <li>Dream company: Buffer</li>
+            <li>Open to work</li>
           </ul>
           <ul class="duties">
-            <li>Built Lastcall alone for Buffer Commit: it reads a queue, checks every link, and holds a post before it goes out wrong.</li>
-            <li>Writes the rules first and the tests before the code. Verdicts here follow rules, never guesses.</li>
-            <li>Ships carefully: never publishes for you, never changes a word, never spends a request it doesn’t need.</li>
+            <li>Built Lastcall for Buffer Commit: it reads a queue, checks every link, and holds a post before it goes out wrong.</li>
+            <li>Likes deterministic rules, honest tests and crawlers that knock first.</li>
+            <li>Happy to take the next shift somewhere that ships carefully.</li>
           </ul>
           <a class="buy" href={BUILDER_URL} rel="noopener">
             Say hello
           </a>
-          <p class="note">Lastcall checks this page like any job post. It stays Fresh until Subash is hired.</p>
+          <p class="fine">
+            This page is a real job posting, and Lastcall checks it like any other. The day Subash signs somewhere, it goes Stale, and any post
+            linking here gets held. Fair warning.
+          </p>
         </article>,
         'jobs',
       ),
@@ -652,7 +652,7 @@ export function createShopApp(deps: {
               {job.openDays > 0 ? 'Apply' : 'No longer taking applications'}
             </span>
           </article>
-          <DreamEgg />
+          <StaffDoor />
           {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
         'jobs',
