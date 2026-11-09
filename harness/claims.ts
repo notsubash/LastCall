@@ -60,6 +60,50 @@ async function discover(platform: string, listing: string, pattern: RegExp, n = 
 await discover('Eventbrite', 'https://www.eventbrite.com/d/online/all-events/', /https:\/\/www\.eventbrite\.com\/e\/[a-z0-9-]+-tickets-\d+/g);
 await discover('Wellfound', 'https://wellfound.com/role/ai-engineer', /\/jobs\/\d+-[a-z0-9-]+/g);
 
+// The five platforms with their own feeds: today's right answers from each platform's own public listing.
+async function fromListing(platform: string, listing: string, pick: (json: unknown) => Row[]) {
+  const page = await fetchPage(listing);
+  let picked: Row[] = [];
+  try {
+    picked = page.ok ? pick(JSON.parse(page.body)) : [];
+  } catch {
+    picked = [];
+  }
+  console.error(`${platform}: ${listing} → ${page.ok ? page.status : page.error}, ${picked.length} rows`);
+  rows.push(...picked);
+}
+const UUID_GONE = '00000000-0000-4000-8000-000000000000';
+type Json = Record<string, unknown>;
+await fromListing('Greenhouse', 'https://boards-api.greenhouse.io/v1/boards/discord/jobs', (j) => {
+  const open = ((j as Json).jobs as { absolute_url: string }[])[0]!;
+  return [
+    { platform: 'Greenhouse', url: open.absolute_url, expect: 'fresh', why: 'on the board’s open jobs list today' },
+    { platform: 'Greenhouse', url: 'https://job-boards.greenhouse.io/discord/jobs/1000000001', expect: 'stale', why: 'not on the list, page gone' },
+  ];
+});
+await fromListing('Lever', 'https://api.lever.co/v0/postings/spotify?mode=json', (j) => [
+  { platform: 'Lever', url: (j as { hostedUrl: string }[])[0]!.hostedUrl, expect: 'fresh', why: 'on the board’s open jobs list today' },
+  { platform: 'Lever', url: `https://jobs.lever.co/spotify/${UUID_GONE}`, expect: 'stale', why: 'not on the list, page gone' },
+]);
+await fromListing('Ashby', 'https://api.ashbyhq.com/posting-api/job-board/linear', (j) => [
+  { platform: 'Ashby', url: ((j as Json).jobs as { jobUrl: string }[])[0]!.jobUrl, expect: 'fresh', why: 'on the board’s open jobs list today' },
+  { platform: 'Ashby', url: `https://jobs.ashbyhq.com/linear/${UUID_GONE}`, expect: 'stale', why: 'not on the list, page gone' },
+]);
+await fromListing('Shopify', 'https://www.tentree.com/products.json?limit=250', (j) => {
+  const products = (j as Json).products as { handle: string; variants: { available: boolean }[] }[];
+  const inStock = products.find((p) => p.variants.every((v) => v.available));
+  const soldOut = products.find((p) => p.variants.every((v) => !v.available));
+  return [
+    ...(inStock ? [{ platform: 'Shopify', url: `https://www.tentree.com/products/${inStock.handle}`, expect: 'fresh' as const, why: 'every variant available in the store’s products.json today' }] : []),
+    ...(soldOut ? [{ platform: 'Shopify', url: `https://www.tentree.com/products/${soldOut.handle}`, expect: 'stale' as const, why: 'every variant unavailable in the store’s products.json today' }] : []),
+  ];
+});
+for (const [stock, expect] of [['instock', 'fresh'], ['outofstock', 'stale']] as const) {
+  await fromListing('WooCommerce', `https://burrowpress.com/wp-json/wc/store/v1/products?stock_status=${stock}&per_page=1`, (j) => [
+    { platform: 'WooCommerce', url: new URL((j as { permalink: string }[])[0]!.permalink, 'https://burrowpress.com').href, expect, why: `listed as ${stock === 'instock' ? 'in stock' : 'out of stock'} by the store’s own API today` },
+  ]);
+}
+
 const out: (Row & { route: string; got: string; reason: string; tier: number | null; twice: boolean; evidence: string; read: Read[] })[] = [];
 const byHost = new Map<string, Row[]>();
 for (const r of rows) byHost.set(new URL(r.url).hostname, [...(byHost.get(new URL(r.url).hostname) ?? []), r]);

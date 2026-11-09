@@ -124,6 +124,10 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .logo-cloud li:hover { color: var(--brand); background: var(--raised); }
 .logo-cloud svg { display: block; width: auto; max-width: 5.5rem; }
 .platforms-note { max-width: 44rem; margin: 1rem 0 0; font-size: 0.9375rem; line-height: 1.55; color: var(--fg-3); }
+.proof-line { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0; font-size: 0.9375rem; color: var(--fg-2); }
+.proof-line .i { flex: none; color: var(--fresh); }
+.proof-line b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.proof-line a { color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .logo-cloud li { transition: none; } }
 @media (max-width: 44rem) { .logo-cloud { grid-template-columns: repeat(3, minmax(0, 1fr)); } .logo-cloud li { height: 4.5rem; } }
 

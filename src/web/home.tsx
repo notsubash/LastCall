@@ -3,6 +3,7 @@ import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo
 import { Icon, type IconName } from './icons';
 import { PLATFORM_LOGOS } from './platformLogos';
 import { Layout, Notice } from './pages';
+import { ProofLine } from './proof';
 
 // The signed-out page: the promise, the demo of the whole story (built from src/demo-stage), how it works in three
 // steps, the vows and the real proof.
@@ -167,6 +168,7 @@ function Platforms() {
         ))}
       </ul>
       <p class="platforms-note">Also the Lever, Ashby, SmartRecruiters and Recruitee job boards, Luma, Dice and Tito events, and any page that describes its own product, event or job.</p>
+      <ProofLine />
     </div>
   );
 }

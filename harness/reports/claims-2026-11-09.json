@@ -2,6 +2,55 @@
   "date": "2026-11-09",
   "results": [
     {
+      "platform": "Ashby",
+      "url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "ashby",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 ashby: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "ashby",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 32 open jobs: d3bc1ced-3ce4-4086-a050-555055dbb1ff"
+        }
+      ]
+    },
+    {
+      "platform": "Ashby",
+      "url": "https://jobs.ashbyhq.com/linear/00000000-0000-4000-8000-000000000000",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "ashby",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 ashby: none; t3 http: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "ashby",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 32 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "job closed",
+          "excerpt": "not among 32 open jobs; its page: HTTP 404"
+        }
+      ]
+    },
+    {
       "platform": "Big Cartel",
       "url": "https://claycanoe.bigcartel.com/product/tiki",
       "expect": "stale",
@@ -164,7 +213,7 @@
     },
     {
       "platform": "Eventbrite",
-      "url": "https://www.eventbrite.com/e/zonta-says-no-to-violence-against-women-and-girls-2026-summit-tickets-2001395761599",
+      "url": "https://www.eventbrite.com/e/lean-global-connection-2026-tickets-1992427899482",
       "expect": "fresh",
       "why": "linked from the platform’s listing today",
       "route": "page",
@@ -186,13 +235,13 @@
           "source": "http",
           "says": "available",
           "detail": "page loads",
-          "excerpt": "HTTP 200 https://www.eventbrite.com/e/zonta-says-no-to-violence-against-women-and-girls-2026-summit-tickets-2001395761599"
+          "excerpt": "HTTP 200 https://www.eventbrite.com/e/lean-global-connection-2026-tickets-1992427899482"
         }
       ]
     },
     {
       "platform": "Eventbrite",
-      "url": "https://www.eventbrite.com/e/federal-practice-seminar-december-2026-tickets-2001782436153",
+      "url": "https://www.eventbrite.com/e/hbr-press-webinar-unspeakable-tickets-2004063230069",
       "expect": "fresh",
       "why": "linked from the platform’s listing today",
       "route": "page",
@@ -214,7 +263,7 @@
           "source": "http",
           "says": "available",
           "detail": "page loads",
-          "excerpt": "HTTP 200 https://www.eventbrite.com/e/federal-practice-seminar-december-2026-tickets-2001782436153"
+          "excerpt": "HTTP 200 https://www.eventbrite.com/e/hbr-press-webinar-unspeakable-tickets-2004063230069"
         }
       ]
     },
@@ -257,6 +306,55 @@
           "says": "gone",
           "detail": "HTTP 404",
           "excerpt": "HTTP 404 https://www.gofundme.com/f/zz-lastcall-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "Greenhouse",
+      "url": "https://job-boards.greenhouse.io/discord/jobs/8917177002",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "greenhouse",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 greenhouse: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "greenhouse",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 27 open jobs: 8917177002"
+        }
+      ]
+    },
+    {
+      "platform": "Greenhouse",
+      "url": "https://job-boards.greenhouse.io/discord/jobs/1000000001",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "greenhouse",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 greenhouse: none; t3 http: moved",
+      "read": [
+        {
+          "tier": 1,
+          "source": "greenhouse",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 27 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "moved",
+          "detail": "job closed",
+          "excerpt": "not among 27 open jobs; its page: redirected to https://job-boards.greenhouse.io/discord?error=true"
         }
       ]
     },
@@ -327,6 +425,55 @@
           "says": "gone",
           "detail": "HTTP 404",
           "excerpt": "HTTP 404 https://harlantest.lemonsqueezy.com/checkout/buy/00000000-0000-0000-0000-000000000000"
+        }
+      ]
+    },
+    {
+      "platform": "Lever",
+      "url": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "lever",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 lever: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "lever",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 85 open jobs: 2a55d6c9-c564-443a-be3e-a3851db5a93b"
+        }
+      ]
+    },
+    {
+      "platform": "Lever",
+      "url": "https://jobs.lever.co/spotify/00000000-0000-4000-8000-000000000000",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "lever",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 lever: none; t3 http: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "lever",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 85 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "job closed",
+          "excerpt": "not among 85 open jobs; its page: HTTP 404"
         }
       ]
     },
@@ -520,6 +667,48 @@
       ]
     },
     {
+      "platform": "Shopify",
+      "url": "https://www.tentree.com/products/vancouver-vista-altitude-hat-meteorite-black-climbing-ivy",
+      "expect": "fresh",
+      "why": "every variant available in the store’s products.json today",
+      "route": "shopify-feed",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 shopify-feed: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "shopify-feed",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "available=true variants=1"
+        }
+      ]
+    },
+    {
+      "platform": "Shopify",
+      "url": "https://www.tentree.com/products/woodford-jacket-graphite-cabin-plaid-1",
+      "expect": "stale",
+      "why": "every variant unavailable in the store’s products.json today",
+      "route": "shopify-feed",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 shopify-feed: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "shopify-feed",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "available=false variants=5"
+        }
+      ]
+    },
+    {
       "platform": "SmartRecruiters",
       "url": "https://jobs.smartrecruiters.com/smartrecruiters/744000158320111",
       "expect": "fresh",
@@ -557,7 +746,7 @@
           "source": "smartrecruiters",
           "says": "none",
           "detail": "HTTP 400",
-          "excerpt": "{\"id\":\"9e4e635f-3c76-46d0-bea4-11f3974f2d18\",\"httpCode\":400,\"code\":\"ILLEGAL_ARGUMENT\",\"message\":\"[MDC: ppa-4e61f19a-9347-43e7-8cc9-79669dd42564] Response code: 400. Reason: Provided companyIdentifier "
+          "excerpt": "{\"id\":\"2d1fcba8-5193-47f5-9145-79f404b434b7\",\"httpCode\":400,\"code\":\"ILLEGAL_ARGUMENT\",\"message\":\"[MDC: ppa-1a46fca3-256b-44af-9265-a45d3a424b3a] Response code: 400. Reason: Provided companyIdentifier "
         },
         {
           "tier": 3,
@@ -845,6 +1034,69 @@
           "says": "gone",
           "detail": "HTTP 404",
           "excerpt": "HTTP 404 https://www.vivietmargot.com/product-page/this-product-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "WooCommerce",
+      "url": "https://burrowpress.com/gilded",
+      "expect": "fresh",
+      "why": "listed as in stock by the store’s own API today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "page loads",
+      "tier": 3,
+      "twice": false,
+      "evidence": "t1 woocommerce: none; t3 http: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "none",
+          "detail": "no product",
+          "excerpt": "[]"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://burrowpress.com/gilded/"
+        }
+      ]
+    },
+    {
+      "platform": "WooCommerce",
+      "url": "https://burrowpress.com/stars",
+      "expect": "stale",
+      "why": "listed as out of stock by the store’s own API today",
+      "route": "page",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 woocommerce: unavailable; t3 http: available; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "is_in_stock=false is_purchasable=true"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://burrowpress.com/stars/"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "SOLD OUT"
         }
       ]
     },

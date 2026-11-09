@@ -339,6 +339,9 @@ const DOCS: Doc[] = [
         <p>
           <b>Insights</b> shows how much of your own queue Lastcall can read, and from which source. Filter it by channel and period.
         </p>
+        <p>
+          Every platform above is checked on live pages before each release, and the results are published: see <a href="/proof">Proof</a>.
+        </p>
       </>
     ),
   },

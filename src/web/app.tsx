@@ -57,6 +57,7 @@ import {
 } from './pages';
 import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
 import { SignedOutPage } from './home';
+import { ProofPage } from './proof';
 import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { HUSH_HOURS, REASONS, ruleField, SettingsPage, type WebhookView } from './settings';
@@ -224,6 +225,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/proof', async (c) => c.html(<ProofPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/cookies', async (c) => c.html(<CookiesPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
