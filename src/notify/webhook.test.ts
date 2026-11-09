@@ -39,7 +39,7 @@ describe('chatBody', () => {
     const body = chatBody('discord', message);
     expect(body).toEqual({
       username: 'Lastcall',
-      avatar_url: 'https://lastcall.example/brand/lastcall-avatar-1024.png',
+      avatar_url: 'https://lastcall.example/brand/apple-touch-icon.png',
       allowed_mentions: { parse: [] },
       content: '**Stale: sold out · shop.bsky**\n“Last tees @everyone <!channel> **now**”\nShopify feed: available: false\nhttps://lastcall.example/',
     });
@@ -49,6 +49,13 @@ describe('chatBody', () => {
     const body = chatBody('slack', { ...message, title: 'A & B' });
     expect(body.text).toBe('*A &amp; B*\n“Last tees @everyone &lt;!channel&gt; **now**”\nShopify feed: available: false\n<https://lastcall.example/|Open Lastcall>');
   });
+
+  it.each(['https://localhost:3443/', 'http://127.0.0.1:8080/', 'https://lastcall.localhost/'])(
+    'Discord fetches the avatar itself, so an app on %s points it at the public site',
+    (url) => {
+      expect(chatBody('discord', { ...message, url }).avatar_url).toBe('https://lastcall.subash-pandey.com/brand/apple-touch-icon.png');
+    },
+  );
 
   it('keeps a Discord message under its 2000-character limit', () => {
     const body = chatBody('discord', { ...message, lines: ['x'.repeat(5000)] });
