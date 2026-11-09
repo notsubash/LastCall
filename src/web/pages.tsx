@@ -171,38 +171,107 @@ export const UI_SCRIPT = `(() => {
     const el = place && place.to === location.pathname + location.search && document.querySelector('[data-keep-place="' + place.id + '"]');
     if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - place.top, behavior: 'instant' });
   } catch {}
-  // A link marked data-swap replaces only that part of the page (the calendar's months): no reload, no jump to the
-  // top, the address bar follows, and the part slides the way you moved where the browser can. The live updater is
-  // pointed at the new view. Anything that goes wrong falls back to following the link.
+  // A link marked data-swap replaces only that part of the page (the calendar's months): no reload, no jump, the
+  // address bar follows, and the live updater is pointed at the new view. The next view is fetched as soon as the
+  // link is hovered or focused, as a live reload (never a Buffer sync), so the press answers at once. Motion, as a
+  // departures board: the old board steps away, the new one's rows flip in the way you went, and the title
+  // ([data-swap-flip]) flips like a split-flap. Pressing again mid-way finishes the last change first. Reduced motion:
+  // the same swap, still. Anything that fails falls back to following the link.
+  /* 0ms old board drops out 100ms (fast first, so it never shares the screen) · 80ms new rows flip in, 20ms apart,
+     240ms each · title: out 110ms, in 220ms */
+  const SWAP = { leave: 100, start: 80, stagger: 20, cell: 240, flipOut: 110, flipIn: 220 };
+  const OUT = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  const swapCache = new Map();
+  const swapUrl = (href) => { const u = new URL(href, location.href); u.hash = ''; u.searchParams.set('live', '1'); return u.href; };
+  const loadSwap = (href) => {
+    const key = swapUrl(href);
+    const hit = swapCache.get(key);
+    if (hit && Date.now() - hit.at < 20000) return hit.text;
+    const text = fetch(key).then((r) => { if (!r.ok) throw new Error(); return r.text(); });
+    text.catch(() => swapCache.delete(key));
+    swapCache.set(key, { at: Date.now(), text });
+    return text;
+  };
+  const warm = (e) => { const a = e.target.closest?.('a[data-swap]'); if (a) loadSwap(a.href); };
+  document.addEventListener('pointerover', warm);
+  document.addEventListener('focusin', warm);
+  let swapping = null;
   document.addEventListener('click', async (e) => {
     const a = e.target.closest?.('a[data-swap]');
     if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const old = document.getElementById(a.dataset.swap);
-    if (!old) return;
+    if (!document.getElementById(a.dataset.swap)) return;
     e.preventDefault();
     try {
-      const res = await fetch(a.href);
-      if (!res.ok) throw new Error();
-      const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+      const doc = new DOMParser().parseFromString(await loadSwap(a.href), 'text/html');
       const next = doc.getElementById(a.dataset.swap);
       if (!next) throw new Error();
-      const dir = a.dataset.dir || '';
-      const focused = old.contains(document.activeElement);
-      const change = () => {
-        // A shorter month would pull the page up under you: the part keeps at least the height it had
-        next.style.minHeight = Math.max(old.offsetHeight, parseFloat(old.style.minHeight) || 0) + 'px';
-        old.replaceWith(next);
-        const live = document.getElementById('live'), fresh = doc.getElementById('live');
-        if (live && fresh) live.dataset.url = fresh.dataset.url;
-        if (focused) (next.querySelector('a[data-dir="' + dir + '"]') || next.querySelector('h2'))?.focus({ preventScroll: true });
-      };
+      swapping?.finish();
+      const current = document.getElementById(a.dataset.swap);
+      const dir = a.dataset.dir === 'prev' ? -1 : 1;
+      const focused = current.contains(document.activeElement);
+      const oldTitle = current.querySelector('[data-swap-flip]')?.textContent;
+      const oldBoard = current.querySelector('[data-swap-cells]');
+      const boardBox = oldBoard?.getBoundingClientRect();
+      // A shorter month would pull the page up under you: the part keeps at least the height it had
+      next.style.minHeight = Math.max(current.offsetHeight, parseFloat(current.style.minHeight) || 0) + 'px';
+      next.classList.add('swap-quiet');
+      current.replaceWith(next);
       history.pushState({ swapped: true }, '', a.href);
-      const root = document.documentElement;
-      root.dataset.swapDir = dir;
-      const moving = document.startViewTransition && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const t = moving ? document.startViewTransition(change) : (change(), null);
-      await t?.finished;
-      delete root.dataset.swapDir;
+      const live = document.getElementById('live'), fresh = doc.getElementById('live');
+      if (live && fresh) live.dataset.url = fresh.dataset.url;
+      if (focused) (next.querySelector('a[data-dir="' + a.dataset.dir + '"]') || next.querySelector('[data-swap-flip]'))?.focus({ preventScroll: true });
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { next.classList.remove('swap-quiet'); return; }
+      const anims = [];
+      let ghost = null;
+      if (oldBoard && boardBox) {
+        // The old board leaves from where it was, over the new one, and never shares the screen for long
+        const here = next.getBoundingClientRect();
+        ghost = oldBoard;
+        ghost.inert = true;
+        ghost.setAttribute('aria-hidden', 'true');
+        Object.assign(ghost.style, { position: 'absolute', left: boardBox.left - here.left + 'px', top: boardBox.top - here.top + 'px', width: boardBox.width + 'px', margin: '0', zIndex: '1', pointerEvents: 'none' });
+        next.append(ghost);
+        anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SWAP.leave, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'forwards' }));
+      }
+      const board = next.querySelector('[data-swap-cells]');
+      if (board) {
+        const cols = getComputedStyle(board).gridTemplateColumns.split(' ').length || 1;
+        const cells = [...board.children].filter((c) => c.offsetParent !== null);
+        const rows = Math.ceil(cells.length / cols);
+        cells.forEach((cell, i) => {
+          const row = Math.floor(i / cols);
+          const order = Math.min(dir > 0 ? row : rows - 1 - row, 8);
+          // What's in the day flips in; the day itself (its tile and grid lines) is there at once, so no gap shows through
+          for (const part of cell.children) {
+            if (part.hasAttribute('popover')) continue;
+            anims.push(part.animate(
+              [{ opacity: 0, transform: 'perspective(800px) rotateX(' + -28 * dir + 'deg) translateY(' + 6 * dir + 'px)' }, { opacity: 1, transform: 'none' }],
+              { duration: SWAP.cell, delay: SWAP.start + order * SWAP.stagger, easing: OUT, fill: 'backwards' },
+            ));
+          }
+        });
+      }
+      const title = next.querySelector('[data-swap-flip]');
+      let landTitle = () => {};
+      if (title && oldTitle && oldTitle !== title.textContent) {
+        const newTitle = title.textContent;
+        title.textContent = oldTitle;
+        landTitle = () => { title.textContent = newTitle; };
+        const out = title.animate([{ transform: 'none', opacity: 1 }, { transform: 'perspective(240px) rotateX(' + 80 * dir + 'deg)', opacity: 0 }], { duration: SWAP.flipOut, easing: 'ease-in', fill: 'forwards' });
+        anims.push(out);
+        out.finished.then(() => {
+          landTitle();
+          anims.push(title.animate([{ transform: 'perspective(240px) rotateX(' + -80 * dir + 'deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SWAP.flipIn, easing: OUT }));
+          out.cancel();
+        }, () => {});
+      }
+      const done = () => { ghost?.remove(); landTitle(); next.classList.remove('swap-quiet'); };
+      swapping = { finish: () => { anims.forEach((x) => x.finish()); done(); swapping = null; } };
+      const mine = swapping;
+      // The title's second half is added once its first ends: wait for that too
+      await Promise.allSettled(anims.map((x) => x.finished));
+      await new Promise((r) => setTimeout(r, SWAP.flipIn));
+      if (swapping === mine) mine.finish();
     } catch {
       location.href = a.href;
     }

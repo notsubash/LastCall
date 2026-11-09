@@ -834,23 +834,28 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
   return (
     <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
       <header class="cal-head">
-        <h2 id="cal-title" tabindex={-1}>
+        <h2 id="cal-title" tabindex={-1} data-swap-flip>
           {title}
         </h2>
+        {/* The arrows come first and never move: a press never leaves another button under the pointer */}
         <nav class="cal-nav" aria-label="Months">
-          {cal.month > cal.thisMonth && (
+          {cal.month > cal.thisMonth ? (
             <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month" data-swap="live-calendar" data-dir="prev">
               <Icon name="caret-left" />
             </a>
+          ) : (
+            <span class="button ghost small cal-gap" aria-hidden="true">
+              <Icon name="caret-left" />
+            </span>
           )}
+          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-swap="live-calendar" data-dir="next">
+            <Icon name="caret-right" />
+          </a>
           {cal.month !== cal.thisMonth && (
             <a class="button ghost small" href={monthHref(cal.thisMonth)} data-swap="live-calendar" data-dir={cal.month > cal.thisMonth ? 'prev' : 'next'}>
               Today
             </a>
           )}
-          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-swap="live-calendar" data-dir="next">
-            <Icon name="caret-right" />
-          </a>
           {cal.nextPost && (
             <a class="button small cal-jump" href={monthHref(cal.nextPost.month)} data-swap="live-calendar" data-dir="next">
               Next post: {jump}
@@ -864,7 +869,7 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
       </header>
       {beyondSync && <p class="cal-note">Lastcall reads your queue 30 days ahead. This far out, only its sample posts show.</p>}
       {postCount === 0 && <p class="cal-empty">No posts with links this month.</p>}
-      <ol class="cal">
+      <ol class="cal" data-swap-cells>
         {days.map((d, i) => {
           const date = noon(d.day);
           const first = i === 0 || d.day.endsWith('-01');

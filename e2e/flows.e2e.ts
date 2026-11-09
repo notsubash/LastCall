@@ -118,5 +118,29 @@ test('calendar: changing month swaps the board in place: no reload, no jump to t
   await expect(title).toHaveText(first);
   await page.goBack();
   await expect(title).toHaveText(second);
+
+  // Two quick presses: the second finishes the first and lands exactly two months on, with one board on screen
+  await page.goto('/?view=calendar');
+  const start = (await title.textContent())!.trim();
+  const next = page.getByRole('link', { name: 'Next month' });
+  await next.hover();
+  await next.click();
+  await next.click();
+  const [m, y] = start.split(' ');
+  const target = new Date(Date.UTC(Number(y), ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].indexOf(m!) + 2, 1));
+  await expect(title).toHaveText(target.toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }));
+  await expect(page.locator('ol.cal')).toHaveCount(1);
   expect(errors).toEqual([]);
+});
+
+test('calendar: with reduced motion the month still changes in place, with nothing moving', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/?view=calendar');
+  const title = page.locator('#cal-title');
+  const first = (await title.textContent())!.trim();
+  await page.evaluate(() => ((window as unknown as { stayed: boolean }).stayed = true));
+  await page.getByRole('link', { name: 'Next month' }).click();
+  await expect(title).not.toHaveText(first);
+  expect(await page.evaluate(() => document.getAnimations().length), 'nothing animates').toBe(0);
+  expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
 });
