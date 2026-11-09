@@ -859,3 +859,27 @@ describe('list or calendar, evidence on request, and checking now', () => {
     expect(cooling).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Check again in 4 min/);
   });
 });
+
+describe('when the next sync happens', () => {
+  const counts = Object.fromEntries(['Not checked yet', 'No link', 'Fresh', 'Stale', "Can't check", 'Checking', 'Held'].map((b) => [b, 0])) as Record<Badge, number>;
+  const now = new Date('2026-11-09T13:00:00Z');
+  const html = async (lastMinutesAgo: number) =>
+    String(
+      await (
+        <TimelinePage
+          email="u@example.com"
+          groups={[]}
+          summary={{ counts, lastSyncFailed: false, lastSyncAt: new Date(now.getTime() - lastMinutesAgo * 60_000), nextSyncAt: new Date(now.getTime() + 2 * 3_600_000) }}
+          csrf="t"
+          now={now}
+        />
+      ).toString(),
+    );
+
+  it('says a reload syncs (after the 5-minute pause), not that the next sync is hours away; the schedule is in the tooltip', async () => {
+    const soon = await html(1);
+    expect(soon).toMatch(/Reload syncs <time[^>]*data-tip-sub="Without a reload: in 2 hours"[^>]*>in 4 minutes<\/time>/);
+    expect(soon).not.toContain('Next sync');
+    expect(await html(6)).toMatch(/Reload syncs <time[^>]*>now<\/time>/);
+  });
+});

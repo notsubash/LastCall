@@ -962,6 +962,26 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
   );
 }
 
+/** Opening or reloading the Timeline syncs once the last sync is this old (ADR-0007's app-open sync). */
+const RELOAD_SYNC_MS = 5 * 60_000;
+
+/**
+ * When the queue is read from Buffer again. A reload does it, once 5 minutes have passed since the last sync, so a post
+ * changed in Buffer shows on the next reload; the 3-hourly background sync (the tooltip) is only for when nobody looks.
+ */
+function ReloadSyncs({ lastSyncAt, nextSyncAt, now }: { lastSyncAt: Date; nextSyncAt?: Date | undefined; now: Date }) {
+  const from = new Date(lastSyncAt.getTime() + RELOAD_SYNC_MS);
+  const background = nextSyncAt ? `Without a reload: ${dueIn(now, nextSyncAt.toISOString())}` : 'Without a reload: on the next background sync';
+  return (
+    <span>
+      Reload syncs{' '}
+      <time datetime={from.toISOString()} data-tip="Changed a post in Buffer? Reload to see it" data-tip-sub={background} tabindex={0}>
+        {from <= now ? 'now' : dueIn(now, from.toISOString())}
+      </time>
+    </span>
+  );
+}
+
 /** Sync and check times in words, with the exact UTC time a hover away. */
 function Times({ summary, now }: { summary: Summary; now: Date }) {
   const { lastSyncAt, nextSyncAt, nextCheckAt } = summary;
@@ -974,7 +994,7 @@ function Times({ summary, now }: { summary: Summary; now: Date }) {
     <p class="times">
       <Icon name="clock" />
       <span>{lastSyncAt ? <>Synced {at('Last sync', lastSyncAt, ago(now, lastSyncAt))}</> : 'Not synced yet'}</span>
-      {nextSyncAt && <span>Next sync {at('Next sync', nextSyncAt, dueIn(now, nextSyncAt.toISOString()))}</span>}
+      {lastSyncAt && <ReloadSyncs lastSyncAt={lastSyncAt} nextSyncAt={nextSyncAt} now={now} />}
       {nextCheckAt && <span>Next check {at('Next check', nextCheckAt, dueIn(now, nextCheckAt.toISOString()))}</span>}
     </p>
   );
