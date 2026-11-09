@@ -612,13 +612,13 @@ export function createShopApp(deps: {
           <h2>Builder, available</h2>
           <ul class="facts">
             <li>Subash Pandey</li>
-            <li>AI engineering</li>
+            <li>AI and Backend engineering</li>
             <li>Open to work</li>
           </ul>
           <ul class="duties">
             <li>Built Lastcall for Buffer Commit: it reads a queue, checks every link, and holds a post before it goes out wrong.</li>
             <li>Likes deterministic rules, honest tests and crawlers that knock first.</li>
-            <li>Happy to take the next shift somewhere that ships carefully.</li>
+            <li>Looking for the next role somewhere that ships carefully.</li>
           </ul>
           <a class="buy" href={BUILDER_URL} rel="noopener">
             Say hello
