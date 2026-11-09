@@ -39,6 +39,7 @@ describe('chatBody', () => {
     const body = chatBody('discord', message);
     expect(body).toEqual({
       username: 'Lastcall',
+      avatar_url: 'https://lastcall.example/brand/lastcall-avatar-1024.png',
       allowed_mentions: { parse: [] },
       content: '**Stale: sold out · shop.bsky**\n“Last tees @everyone <!channel> **now**”\nShopify feed: available: false\nhttps://lastcall.example/',
     });

@@ -44,6 +44,20 @@ describe('design assets and error pages', () => {
     expect((await app.request('/fonts/..%2Fapp.tsx')).status).toBe(404);
   });
 
+  it('serves the chat avatar Discord messages point at, as a real PNG Slack also accepts as an app icon', async () => {
+    const app = createApp({ config } as AppDeps);
+
+    const res = await app.request('/brand/lastcall-avatar-1024.png');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    const png = new Uint8Array(await res.arrayBuffer());
+    expect([...png.slice(1, 4)].map((b) => String.fromCharCode(b)).join('')).toBe('PNG');
+    // Slack app icons must be 512–2000 px square: width and height are big-endian at bytes 16 and 20
+    const view = new DataView(png.buffer);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([1024, 1024]);
+  });
+
   it('answers an unexpected error with the designed 500, and logs only the error type', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -1194,6 +1208,13 @@ describe('timeline, hold and restore', () => {
         expect(html).not.toContain('secret-token');
         // Slack is still offered beside it
         expect(html).toMatch(/name="kind" value="slack"[\s\S]*?Connect/);
+      });
+
+      it('the preview shows the same avatar the channel gets, in either theme, and Slack setup links the icon to upload', async () => {
+        const html = await (await home('/settings')).text();
+        const preview = html.slice(html.indexOf('class="alerts-preview"'));
+        expect(preview).toMatch(/<span class="alerts-avatar"><img src="\/brand\/lastcall-avatar-1024\.png"/);
+        expect(html).toMatch(/href="\/brand\/lastcall-avatar-1024\.png" download/);
       });
 
       it('Discord and Slack can both be connected, and each disconnects on its own', async () => {

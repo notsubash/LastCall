@@ -72,8 +72,8 @@ export const SETTINGS = `
 .alerts-preview figcaption { margin-bottom: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
 /* Discord's own dark message look, in both themes, as the channel would show it. */
 .alerts-msg { display: flex; gap: 0.75rem; padding: 0.875rem 1rem; border-radius: var(--r-sm); background: #313338; color: #dbdee1; font-size: 0.875rem; line-height: 1.45; }
-.alerts-avatar { display: grid; place-items: center; flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; background: #0a0a0a; color: #fafafa; }
-.alerts-avatar .logo { width: 1.75rem; height: 1.75rem; }
+.alerts-avatar { flex: none; width: 2.5rem; height: 2.5rem; border-radius: 50%; overflow: hidden; background: #000; }
+.alerts-avatar img { display: block; width: 100%; height: 100%; }
 .alerts-msg-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .alerts-msg-text b { color: #f2f3f5; }
 .alerts-who { display: flex; align-items: center; gap: 0.375rem; font-weight: 600; color: #f2f3f5; }

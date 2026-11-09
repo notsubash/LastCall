@@ -83,7 +83,7 @@ export type AppDeps = {
 const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
 const FONTS = new Map(['sofia-sans.woff2'].map((name) => [name, fontFile(name)]));
 const BRAND_IMAGES = new Map(
-  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
+  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png', 'lastcall-avatar-1024.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
 );
 
 const OAUTH_COOKIE = 'lc_oauth';

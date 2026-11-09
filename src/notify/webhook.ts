@@ -32,7 +32,8 @@ const slackEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 
 /**
  * The JSON body for one message. Discord: no mention in it may ping anyone (`allowed_mentions`), and it stays under
- * Discord's 2000-character limit. Slack: escaped text, the app link as Slack's own link form.
+ * Discord's 2000-character limit, and it carries Lastcall's avatar, served beside the app link. Slack: escaped text, the
+ * app link as Slack's own link form; a Slack app's webhook can't set an icon, so Slack shows the app's own (Settings says how).
  */
 export function chatBody(kind: WebhookKind, m: ChatMessage): Record<string, unknown> {
   if (kind === 'slack') return { text: [`*${slackEscape(m.title)}*`, ...m.lines.map(slackEscape), `<${m.url}|Open Lastcall>`].join('\n') };
@@ -40,7 +41,7 @@ export function chatBody(kind: WebhookKind, m: ChatMessage): Record<string, unkn
   const room = DISCORD_MAX - head.length - m.url.length - 2;
   let body = m.lines.join('\n');
   if (body.length > room) body = `${body.slice(0, room - 2)}…`;
-  return { username: 'Lastcall', allowed_mentions: { parse: [] }, content: [head, body, m.url].filter(Boolean).join('\n') };
+  return { username: 'Lastcall', avatar_url: new URL('/brand/lastcall-avatar-1024.png', m.url).href, allowed_mentions: { parse: [] }, content: [head, body, m.url].filter(Boolean).join('\n') };
 }
 
 /** Posts one message. A failure throws the service and status only, never the address. */
