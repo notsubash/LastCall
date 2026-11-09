@@ -115,3 +115,27 @@ describe('parseWooProducts for a page found by its slug', () => {
     expect(parseWooProducts(sold, 'stars', FETCHED_AT, 'https://burrowpress.com/blog/stars/')).toMatchObject({ says: 'none', detail: 'not this page’s product' });
   });
 });
+
+describe('wooSiteProduct on hostile or odd pages', () => {
+  it('reads a 2 MB page of unclosed <body tags in linear time', () => {
+    const hostile = '<body '.repeat(350_000);
+    const started = performance.now();
+    expect(wooSiteProduct(hostile, new URL('https://shop.test/stars/'))).toBeUndefined();
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('only the body tag’s own classes count, not the word elsewhere on the page', () => {
+    expect(wooSiteProduct('<body class="page"><p class="woocommerce">x</p></body>', new URL('https://shop.test/stars/'))).toBeUndefined();
+  });
+});
+
+describe('the page match for a product found by slug', () => {
+  const answer = (permalink: string) => ({ status: 200, body: JSON.stringify([{ slug: 'stars', type: 'simple', permalink, is_in_stock: false, is_purchasable: true }]) });
+  it.each([
+    ['https://www.shop.test/stars', 'https://shop.test/stars/', 'unavailable'],
+    ['https://shop.test/stars/', 'https://shop.test/stars', 'unavailable'],
+    ['https://other.test/stars/', 'https://shop.test/stars/', 'none'],
+  ])('permalink %s for page %s → %s', (permalink, page, says) => {
+    expect(parseWooProducts(answer(permalink), 'stars', FETCHED_AT, page).says).toBe(says);
+  });
+});

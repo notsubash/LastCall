@@ -209,6 +209,17 @@ describe('gatherEvidence', () => {
         expect(evidence.some((e) => e.tier === 1 && e.says === 'unavailable')).toBe(false);
       });
 
+      it.each([
+        ['blocked', { ok: false as const, error: 'blocked' as const, redirects: [] }],
+        ['rate limited', { ok: false as const, error: 'rate_limited' as const, redirects: [] }],
+        ['a bot wall served with 200', ok(slugApi, '<html>Just a moment</html>')],
+      ])('a Store API that is %s gives nothing to act on: the page’s own evidence decides', async (_, answer) => {
+        const { deps } = setup({ [page]: ok(page, wooPage), [slugApi]: answer });
+        const evidence = await gatherEvidence(deps, page);
+        expect(evidence[0]).toMatchObject({ tier: 1, source: 'woocommerce', says: 'none' });
+        expect(evidence.some((e) => e.tier < 3 && e.says === 'unavailable')).toBe(false);
+      });
+
       it('a page on a site that isn’t WooCommerce never asks a Store API', async () => {
         const { deps, fetched } = setup({ [page]: ok(page, '<html><body class="page">Sold out</body></html>') });
         await gatherEvidence(deps, page);

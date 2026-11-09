@@ -8,8 +8,18 @@ const EXCERPT_LIMIT = 200;
 const PRODUCT_PATH = /^(?:\/[a-z]{2}(?:-[a-z]{2,4})?)?\/product\/([^/]+)\/?$/i;
 
 type Row = { slug?: unknown; type?: unknown; permalink?: unknown; is_in_stock?: unknown; is_purchasable?: unknown; is_on_backorder?: unknown };
+/** The longest body tag read: enough for any real class list, and the scan stays linear on a hostile page. */
+const BODY_TAG_MAX = 4096;
+const WOO_CLASS = /\bclass\s*=\s*["'][^"']*\bwoocommerce/i;
+
 /** A WooCommerce site names itself in its body classes (`woocommerce-js`, `woocommerce-page`, `woocommerce-uses-block-theme`). */
-const WOO_SITE = /<body\b[^>]*\bclass="[^"]*\bwoocommerce[\w-]*/i;
+function isWooSite(html: string): boolean {
+  const start = html.search(/<body[\s>]/i);
+  if (start < 0) return false;
+  const end = html.indexOf('>', start);
+  const tag = html.slice(start, end < 0 ? start + BODY_TAG_MAX : Math.min(end, start + BODY_TAG_MAX));
+  return WOO_CLASS.test(tag);
+}
 const SLUG = /^[a-z0-9][a-z0-9-]*$/i;
 
 /** The Store API query behind a `/product/<slug>/` URL, or undefined. */
@@ -25,7 +35,7 @@ export function wooProduct(url: URL): { slug: string; apiUrl: string } | undefin
  * very page (parseWooProducts with `pageUrl`).
  */
 export function wooSiteProduct(html: string, url: URL): { slug: string; apiUrl: string } | undefined {
-  if (!WOO_SITE.test(html)) return undefined;
+  if (!isWooSite(html)) return undefined;
   const slug = url.pathname.split('/').filter(Boolean).at(-1);
   return slug && SLUG.test(slug) ? { slug, apiUrl: `${url.origin}/wp-json/wc/store/v1/products?slug=${slug}` } : undefined;
 }
