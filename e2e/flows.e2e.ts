@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signIn, tick, toggleShop, watchErrors, world } from './helpers';
+import { expectNoWrappedTimes, setShop, signIn, tick, toggleShop, watchErrors, world } from './helpers';
 
 // The flows a judge and a real user go through, by clicking, against the mock Buffer. Each test checks the page
 // (what the user sees) and the mock Buffer (what really happened to the post). One world per project, so the tests
@@ -62,10 +62,14 @@ test('the judge path, by clicking: sample, sold out → Held, in stock, restore,
   expect(errors).toEqual([]);
 });
 
-test('calendar: Next post reaches a sample months out, it shows once, and its card’s Show evidence opens that post’s evidence', async ({ page }) => {
+test('calendar: Next post reaches a held sample months out, it shows once, its card fits, and Show evidence opens that post’s evidence', async ({ page, baseURL }) => {
   const errors = watchErrors(page);
-  const sample = await createSample(page, 'lastcall-cap', false);
-  await tick(page.request);
+  const sample = await createSample(page, 'lastcall-tee', false);
+  // Held by hand, so the card carries the long "Held: sold out, was …" chip
+  await setShop(page.request, baseURL!, 'lastcall-tee', 'sold_out');
+  await page.goto('/?view=list');
+  await row(page, sample.id).getByRole('button', { name: 'Hold post' }).click();
+  await expect.poll(async () => (await world(page.request)).posts.find((p) => p.id === sample.id)?.status).toBe('draft');
   await page.goto('/?view=calendar');
   const chip = page.locator(`button[popovertarget="pc-${sample.id}"]:visible`);
   for (let presses = 0; presses < 12 && (await chip.count()) === 0; presses++) {
@@ -76,6 +80,7 @@ test('calendar: Next post reaches a sample months out, it shows once, and its ca
   await chip.click();
   const card = page.locator(`#pc-${sample.id}`);
   await expect(card).toBeVisible();
+  await expectNoWrappedTimes(page);
   await card.getByRole('link', { name: /Show evidence/ }).click();
   await expect(row(page, sample.id).locator('details[open]')).toBeVisible();
   // The calendar is still the remembered view
@@ -83,6 +88,7 @@ test('calendar: Next post reaches a sample months out, it shows once, and its ca
   await expect(page.locator('#live-calendar')).toBeVisible();
   await page.getByRole('link', { name: 'Previous month' }).or(page.getByRole('link', { name: 'Next month' })).first().click();
   await expect(page.locator('#live-calendar')).toBeVisible();
+  await setShop(page.request, baseURL!, 'lastcall-tee', 'in_stock');
   await deleteSamples(page);
   expect(errors).toEqual([]);
 });

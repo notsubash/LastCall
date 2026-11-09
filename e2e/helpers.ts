@@ -76,3 +76,27 @@ export async function setShop(request: APIRequestContext, baseURL: string, id: s
   expect(res.status()).toBe(303);
   await settle(request);
 }
+
+/** No visible time or status chip breaks across lines ("13:5" over "0" on a phone). */
+export async function expectNoWrappedTimes(page: Page): Promise<void> {
+  const broken = await page.evaluate(() =>
+    [...document.querySelectorAll('time, .chip')]
+      .filter((el) => (el as HTMLElement).offsetParent !== null || getComputedStyle(el).position === 'fixed')
+      .filter((el) => {
+        // The text's own line boxes (icons left out): a flex item that wraps inside is still one element box
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        const tops: number[] = [];
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          for (const r of range.getClientRects()) if (r.width > 1) tops.push(r.top);
+        }
+        const half = parseFloat(getComputedStyle(el).fontSize) / 2;
+        tops.sort((a, b) => a - b);
+        return tops.some((top, i) => i > 0 && top - tops[i - 1]! > half);
+      })
+      .map((el) => `${el.tagName.toLowerCase()} "${el.textContent?.trim().slice(0, 40)}"`),
+  );
+  expect.soft(broken, `${page.url()} has text broken across lines`).toEqual([]);
+}

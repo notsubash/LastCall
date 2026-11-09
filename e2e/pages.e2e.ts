@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { expectAccessible, expectNoOverflow, signIn, tick, watchErrors } from './helpers';
+import { expectAccessible, expectNoOverflow, expectNoWrappedTimes, signIn, tick, watchErrors } from './helpers';
 
 // Every page a visitor or a signed-in user can reach, at desktop and phone size: it loads, throws nothing, never
 // scrolls sideways, has no serious accessibility violation, and every link on it leads somewhere.
@@ -29,6 +29,7 @@ test('signed out: every public page', async ({ page }) => {
       const res = await page.goto(path);
       expect.soft(res?.status(), path).toBeLessThan(400);
       await expectNoOverflow(page);
+      await expectNoWrappedTimes(page);
       await expectAccessible(page);
       await expectLinksWork(page, seen);
     });
@@ -46,6 +47,7 @@ test('signed in: every app page', async ({ page }) => {
       const res = await page.goto(path);
       expect.soft(res?.status(), path).toBeLessThan(400);
       await expectNoOverflow(page);
+      await expectNoWrappedTimes(page);
       await expectAccessible(page);
       await expectLinksWork(page, seen);
     });
