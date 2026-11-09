@@ -1,0 +1,80 @@
+// Platform claims audit: for every platform the home page and docs name, live URLs through the real fetcher, checkers
+// and verdict engine, against the verdict each should get. Not part of the nightly corpus: fresh events and jobs drift
+// into being over, and a drifted row there would read as a false Stale (decision log 4.24).
+// A first-sighting Checking is decided again as a second sighting 11 minutes later, on the same evidence (rule 6).
+// Run: npx tsx harness/claims.ts   (0 Buffer requests; about 40 polite fetches). Writes reports/claims-<date>.json.
+import { writeFileSync } from 'node:fs';
+import { gatherEvidence } from '../src/checkers/gather';
+import { route } from '../src/core/url/links';
+import { decide } from '../src/core/verdict/decide';
+import { checkerUserAgent, createFetcher } from '../src/fetcher/fetcher';
+
+const now = () => new Date();
+const fetchPage = createFetcher({ fetch, now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), userAgent: checkerUserAgent('https://lastcall.subash-pandey.com') });
+
+type Row = { platform: string; url: string; expect: 'fresh' | 'stale' | 'cant_check'; why: string };
+const rows: Row[] = [
+  { platform: 'YouTube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', expect: 'fresh', why: 'public video' },
+  { platform: 'YouTube', url: 'https://www.youtube.com/watch?v=zzzzzzzzzz0', expect: 'stale', why: 'no such video' },
+  { platform: 'Eventbrite', url: 'https://www.eventbrite.com/e/lastcall-test-tickets-1000000000001', expect: 'stale', why: 'bogus id (404)' },
+  { platform: 'Meetup', url: 'https://www.meetup.com/atlanta-startup-drinks/events/312317022/', expect: 'fresh', why: 'upcoming event' },
+  { platform: 'Meetup', url: 'https://www.meetup.com/nepalcloudpro/events/999999999/', expect: 'stale', why: 'bogus id (404)' },
+  { platform: 'Luma', url: 'https://luma.com/7w6gubxp', expect: 'fresh', why: 'research live event' },
+  { platform: 'Luma', url: 'https://luma.com/zzlastcallzz', expect: 'stale', why: 'bogus slug (404)' },
+  { platform: 'Dice', url: 'https://dice.fm/event/8ekrk5-again-new-years-eve-special-playing-fred-again-disclosure-more-31st-dec-dream-bags-jaguar-shoes-london-tickets', expect: 'fresh', why: 'listed event' },
+  { platform: 'Dice', url: 'https://dice.fm/event/000000000000000000000000', expect: 'stale', why: 'bogus id (404)' },
+  { platform: 'Tito', url: 'https://ti.to/eeca/eeconf-2026', expect: 'fresh', why: 'research live event' },
+  { platform: 'Tito', url: 'https://ti.to/zzlastcallzz/zz-2026', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Zoom', url: 'https://us02web.zoom.us/webinar/register/WN_zzzzzzzzzzzzzzzzzzzzzz', expect: 'stale', why: 'bogus webinar (404)' },
+  { platform: 'Squarespace', url: 'https://savvy-studio.net/shop/p/stationery-set', expect: 'fresh', why: 'research InStock' },
+  { platform: 'Squarespace', url: 'https://savvy-studio.net/shop/p/stationery-cards', expect: 'stale', why: 'research OutOfStock' },
+  { platform: 'Squarespace', url: 'https://savvy-studio.net/shop/p/this-product-does-not-exist-xyz', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Wix', url: 'https://www.vivietmargot.com/product-page/le-sac-de-jeanne', expect: 'fresh', why: 'research InStock' },
+  { platform: 'Wix', url: 'https://www.vivietmargot.com/product-page/this-product-does-not-exist-xyz', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Big Cartel', url: 'https://claycanoe.bigcartel.com/product/tiki', expect: 'stale', why: 'research sold-out' },
+  { platform: 'Big Cartel', url: 'https://claycanoe.bigcartel.com/product/this-product-does-not-exist-xyz', expect: 'stale', why: 'bogus (redirect to home)' },
+  { platform: 'Gumroad', url: 'https://nikoletadesign.gumroad.com/l/jade-biju-jewelry', expect: 'fresh', why: 'research LimitedAvailability' },
+  { platform: 'Gumroad', url: 'https://nikoletadesign.gumroad.com/l/zzzz-does-not-exist-xyz', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Lemon Squeezy', url: 'https://harlantest.lemonsqueezy.com/checkout/buy/00000000-0000-0000-0000-000000000000', expect: 'stale', why: 'bogus variant (404)' },
+  { platform: 'Wellfound', url: 'https://wellfound.com/jobs/1-zz-lastcall-test', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Patreon', url: 'https://www.patreon.com/ReShadeGOD', expect: 'fresh', why: 'research live creator' },
+  { platform: 'Patreon', url: 'https://www.patreon.com/zzlastcallzz123', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'GoFundMe', url: 'https://www.gofundme.com/f/wildfire-relief-fund-2026', expect: 'fresh', why: 'research live fundraiser' },
+  { platform: 'GoFundMe', url: 'https://www.gofundme.com/f/zz-lastcall-does-not-exist-xyz', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'Recruitee', url: 'https://vandebron.recruitee.com/o/marketing-project-manager', expect: 'fresh', why: 'listed by /api/offers today' },
+  { platform: 'Recruitee', url: 'https://vandebron.recruitee.com/o/zz-lastcall-does-not-exist', expect: 'stale', why: 'bogus (404)' },
+  { platform: 'SmartRecruiters', url: 'https://jobs.smartrecruiters.com/smartrecruiters/744000158320111', expect: 'fresh', why: 'listed by postings API today' },
+  { platform: 'SmartRecruiters', url: 'https://jobs.smartrecruiters.com/smartrecruiters/744000000000001', expect: 'cant_check', why: 'bogus id: the posting API answers 400, unreadable, so never Stale' },
+];
+
+// A few live links scraped from the platforms' own listing pages.
+async function discover(platform: string, listing: string, pattern: RegExp, n = 2) {
+  const page = await fetchPage(listing);
+  const found = [...new Set([...(page.ok ? page.body : "").matchAll(pattern)].map((m) => m[0]))].slice(0, n);
+  console.error(`${platform}: ${listing} → ${page.ok ? page.status : page.error}, ${found.length} links`);
+  for (const url of found) rows.push({ platform, url: url.startsWith('http') ? url : `https://wellfound.com${url}`, expect: 'fresh', why: 'linked from the platform’s listing today' });
+}
+await discover('Eventbrite', 'https://www.eventbrite.com/d/online/all-events/', /https:\/\/www\.eventbrite\.com\/e\/[a-z0-9-]+-tickets-\d+/g);
+await discover('Wellfound', 'https://wellfound.com/role/ai-engineer', /\/jobs\/\d+-[a-z0-9-]+/g);
+
+const out: (Row & { route: string; got: string; reason: string; tier: number | null; twice: boolean; evidence: string })[] = [];
+const byHost = new Map<string, Row[]>();
+for (const r of rows) byHost.set(new URL(r.url).hostname, [...(byHost.get(new URL(r.url).hostname) ?? []), r]);
+await Promise.all(
+  [...byHost.values()].map(async (list) => {
+    for (const r of list) {
+      const evidence = await gatherEvidence({ fetchPage, now }, r.url);
+      const first = decide(evidence, undefined, now());
+      const second = first.verdict === 'checking' ? decide(evidence, { ...first, needsConfirmation: new Date(Date.now() - 11 * 60_000), decidedAt: new Date(Date.now() - 11 * 60_000) }, now()) : undefined;
+      const got = (second ?? first).verdict;
+      out.push({ ...r, route: route(r.url), got, reason: (second ?? first).reason, tier: (second ?? first).tierUsed, twice: !!second, evidence: evidence.map((e) => `t${e.tier} ${e.source}: ${e.says}`).join('; ') });
+    }
+  }),
+);
+out.sort((a, b) => a.platform.localeCompare(b.platform));
+const date = new Date().toISOString().slice(0, 10);
+writeFileSync(new URL(`reports/claims-${date}.json`, import.meta.url), `${JSON.stringify({ date, results: out }, null, 2)}
+`);
+const missed = out.filter((o) => o.got !== o.expect);
+console.log(`${out.length - missed.length} of ${out.length} as expected`);
+for (const o of out) console.log([o.got === o.expect ? 'OK  ' : 'MISS', o.platform.padEnd(15), `${o.expect}→${o.got}`.padEnd(22), `t${o.tier ?? '-'}`, o.twice ? '2x' : '  ', o.reason.slice(0, 40).padEnd(40), o.url.slice(0, 80)].join(' '));
