@@ -10,6 +10,7 @@
     "dev": "tsx watch --env-file=.env src/server.ts",
     "start": "tsx src/server.ts",
     "test": "vitest run",
+    "e2e": "playwright test",
     "typecheck": "tsc --noEmit",
     "certs": "bash scripts/certs.sh",
     "build:demo": "tsc --noEmit -p src/demo-stage && node src/demo-stage/build.mjs"
