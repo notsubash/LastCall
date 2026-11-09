@@ -1,9 +1,26 @@
 # Caddy gets and renews the Let's Encrypt certificates for APP_HOST and SHOP_HOST by itself.
+
+# Both hosts: compressed responses (pages carry their CSS and icons inline), HTTPS remembered, no MIME sniffing,
+# never framed (the app's forms act on Buffer posts, so no other site may overlay them), and no full URLs leaked.
+(common) {
+	encode zstd gzip
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
+
 {$APP_HOST} {
+	import common
 	reverse_proxy app:8080
 }
 
 # The demo shop: the same app, which dispatches on the Host header.
 {$SHOP_HOST} {
+	import common
 	reverse_proxy app:8080
 }
