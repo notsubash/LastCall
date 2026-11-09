@@ -106,12 +106,56 @@ export const UI_SCRIPT = `(() => {
     document.cookie = '${'lc_theme'}=' + (value === 'light' ? 'light' : '') + '; path=/; SameSite=Lax; Secure; max-age=' + (value === 'light' ? 31536000 : 0);
     if (form.classList.contains('theme-switch')) form.querySelector('button:not([value="' + value + '"])')?.focus();
   }));
-  // Team alerts: the address field shows the logo of the service it recognises, as you paste
-  const hook = document.querySelector('.alerts-input');
-  hook?.querySelector('input').addEventListener('input', (e) => {
-    const url = e.target.value.trim();
-    const discord = ['discord.com', 'discordapp.com', 'ptb.discord.com', 'canary.discord.com'].some((h) => url.startsWith('https://' + h + '/api/webhooks/'));
-    hook.dataset.kind = discord ? 'discord' : url.startsWith('https://hooks.slack.com/services/') ? 'slack' : '';
+  // A message that came from the URL (?notice=held, ?saved=…) shows once: the address drops it, so a reload, a theme
+  // switch or a bookmark doesn't bring it back
+  {
+    const u = new URL(location.href);
+    const once = ['notice', 'n', 'saved', 'alerts', 'to', 'signed_out'].filter((k) => u.searchParams.has(k));
+    if (once.length) { once.forEach((k) => u.searchParams.delete(k)); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
+  }
+  // Forms check themselves in Lastcall's words, under the field, instead of the browser's bubble: the field is marked
+  // invalid (and described by the message) for screen readers, focused, and cleared as you fix it. It runs before a
+  // form's busy state, so a refused submit never looks like it's sending. Without script, the browser's check stands.
+  document.querySelectorAll('form').forEach((form) => { if (form.querySelector('[required], input[type=url], input[type=email]')) form.noValidate = true; });
+  const problemOf = (field) => {
+    const v = field.validity;
+    if (v.valid) return '';
+    if (field.dataset.error) return field.dataset.error;
+    if (v.valueMissing) return field.type === 'radio' || field.type === 'checkbox' ? 'Choose one.' : 'Fill this in.';
+    if (v.typeMismatch && field.type === 'url') return 'Paste a full link, starting with https://.';
+    return 'Check this.';
+  };
+  const mark = (field, text) => {
+    const id = 'err-' + (field.id || field.name);
+    let msg = document.getElementById(id);
+    if (!text) {
+      msg?.remove();
+      field.removeAttribute('aria-invalid');
+      field.setAttribute('aria-describedby', (field.getAttribute('aria-describedby') || '').replace(id, '').trim());
+      return;
+    }
+    if (!msg) {
+      msg = Object.assign(document.createElement('p'), { id, className: 'field-error' });
+      (field.closest('.alerts-input, .swap-row') || field).after(msg);
+    }
+    msg.textContent = text;
+    field.setAttribute('aria-invalid', 'true');
+    const described = (field.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+    if (!described.includes(id)) field.setAttribute('aria-describedby', [...described, id].join(' '));
+  };
+  document.addEventListener('submit', (e) => {
+    const form = e.target;
+    if (!form.noValidate) return;
+    const bad = [...form.elements].filter((el) => el.willValidate && !el.checkValidity());
+    if (!bad.length) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    bad.forEach((el) => mark(el, problemOf(el)));
+    bad[0].focus();
+  }, true);
+  document.addEventListener('input', (e) => {
+    const el = e.target;
+    if (el.getAttribute?.('aria-invalid') === 'true' && el.checkValidity()) mark(el, '');
   });
   // A switch that reloads the page (List / Calendar, a filter) keeps your place: the switch lands where it was on
   // screen, instead of the page jumping back to the top.
@@ -136,6 +180,33 @@ export const UI_SCRIPT = `(() => {
   addEventListener('pageshow', () => delete document.documentElement.dataset.going);
 })();`;
 
+/** How a notice reads: `done` (it worked), `info` (nothing went wrong, here's why nothing happened), `problem` (it didn't work). */
+export type Tone = 'done' | 'info' | 'problem';
+const TONE: Record<Tone, [string, IconName]> = { done: ['', 'check-circle'], info: [' notice-info', 'info'], problem: [' notice-bad', 'warning-circle'] };
+
+/**
+ * Every message one way: an icon and colour for its tone (never colour alone), a short bold headline that says what
+ * happened, then what it means or what to do next. A problem is announced at once (role="alert"); the rest politely.
+ * `dismiss` adds a close link to that address, for a notice that came from the URL.
+ */
+export function Notice({ tone, title, children, icon, dismiss, extra }: { tone: Tone; title: string; children?: Child; icon?: IconName; dismiss?: string; extra?: string }) {
+  const [cls, glyph] = TONE[tone];
+  return (
+    <p class={`notice${cls}${extra ? ` ${extra}` : ''}`} role={tone === 'problem' ? 'alert' : 'status'}>
+      <Icon name={icon ?? glyph} />
+      <span>
+        <b>{title}</b>
+        {children && <> {children}</>}
+      </span>
+      {dismiss && (
+        <a class="notice-close" href={dismiss} aria-label="Dismiss this message" data-tip="Dismiss">
+          <Icon name="x" />
+        </a>
+      )}
+    </p>
+  );
+}
+
 /** A quiet link to the docs page that explains what's in front of you: "How holds work", "How Lastcall decides". */
 export function DocLink({ to, children }: { to: string; children: Child }) {
   return (
@@ -155,10 +226,10 @@ function ThemeSwitch({ back }: { back: string }) {
   return (
     <form class="theme-switch" method="post" action="/theme">
       <input type="hidden" name="back" value={back} />
-      <button type="submit" class="ghost to-dark" name="theme" value="dark" aria-label="Switch to dark theme">
+      <button type="submit" class="ghost to-dark" name="theme" value="dark" aria-label="Switch to dark theme" data-tip="Dark theme">
         <Icon name="moon" />
       </button>
-      <button type="submit" class="ghost to-light" name="theme" value="light" aria-label="Switch to light theme">
+      <button type="submit" class="ghost to-light" name="theme" value="light" aria-label="Switch to light theme" data-tip="Light theme">
         <Icon name="sun" />
       </button>
     </form>

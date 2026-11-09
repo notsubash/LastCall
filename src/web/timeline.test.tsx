@@ -542,7 +542,7 @@ describe('TimelinePage markup', () => {
   it('shows a known notice and the summary', async () => {
     const html = await render('held');
 
-    expect(html).toMatch(/Held\. It(&#39;|'|’)s in your Buffer drafts\./);
+    expect(html).toContain('<b>Held.</b> It’s in your Buffer drafts and won’t publish.');
     expect(html).toContain('1 Stale');
     expect(html).toContain('1 Held');
     expect(html).toContain('2026-10-30 12:00 UTC');

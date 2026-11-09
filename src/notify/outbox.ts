@@ -4,7 +4,7 @@ import { getPostForHold, liveHold } from '../db/holds';
 import { renderDigest, renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
 import type { Mailer } from './mailer';
 import { open } from '../auth/seal';
-import { postWebhook, webhookKind } from './webhook';
+import { postWebhook } from './webhook';
 
 // The email outbox (W3.6): a notifications row per change, keyed so a change is emailed once, sent by the tick.
 // The email is built at send time from the database, so it shows the post as it is now.
@@ -83,51 +83,63 @@ export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseU
 }
 
 /**
- * ADR-0012: posts queued changes to their owners' team-alert webhooks, oldest first, with the email's own words. At
- * once, digest or not. At most 5 per user and 20 in all per run, and no new post after 15 s, so a slow or broken
- * webhook never holds up another user or the scheduler. Each row is checked again just before it goes: a webhook
- * removed or replaced meanwhile gets nothing more. A failure is counted and retried, up to 5 attempts.
+ * ADR-0012: posts queued changes to their owners' team-alert webhooks (Discord, Slack or both), oldest first, with the
+ * email's own words. At once, digest or not, and only changes made after that webhook was connected. Each service is
+ * delivered on its own: at most 5 per user and service and 20 in all per run, and no new post after 15 s, so a slow
+ * or broken webhook never holds up another user, another service or the scheduler. Each delivery is checked again
+ * just before it goes: a webhook removed or replaced meanwhile gets nothing more. A failure is counted and retried,
+ * up to 5 attempts per service.
  */
 export async function sendChat(deps: { db: Database; fetch: typeof fetch; tokenKey: Buffer; appBaseUrl: string; now: () => Date }): Promise<number> {
   const { db } = deps;
   const rows = db
     .prepare(
       `SELECT * FROM (
-         SELECT n.id, n.user_id, n.event, n.post_id, n.refs, u.email, u.webhook_sealed,
-                row_number() OVER (PARTITION BY n.user_id ORDER BY n.id) AS nth
+         SELECT n.id, n.user_id, n.event, n.post_id, n.refs, u.email, w.kind, w.sealed,
+                row_number() OVER (PARTITION BY n.user_id, w.kind ORDER BY n.id) AS nth
          FROM notifications n JOIN users u ON u.id = n.user_id
-         WHERE u.webhook_sealed IS NOT NULL AND n.posted_at IS NULL AND n.post_attempts < ?
-       ) WHERE nth <= ? ORDER BY id LIMIT ?`,
+         JOIN team_webhooks w ON w.user_id = n.user_id AND n.created_at > w.connected_at
+         LEFT JOIN alert_deliveries d ON d.notification_id = n.id AND d.kind = w.kind
+         WHERE d.posted_at IS NULL AND coalesce(d.attempts, 0) < ?
+       ) WHERE nth <= ? ORDER BY id, kind LIMIT ?`,
     )
-    .all(MAX_ATTEMPTS, CHAT_PER_USER, BATCH) as (Row & { webhook_sealed: string })[];
+    .all(MAX_ATTEMPTS, CHAT_PER_USER, BATCH) as (Row & { kind: 'discord' | 'slack'; sealed: string })[];
   const current = db.prepare(
-    'SELECT 1 FROM notifications n JOIN users u ON u.id = n.user_id WHERE n.id = ? AND n.posted_at IS NULL AND u.webhook_sealed = ?',
+    `SELECT 1 FROM team_webhooks w WHERE w.user_id = ? AND w.kind = ? AND w.sealed = ?
+     AND NOT EXISTS (SELECT 1 FROM alert_deliveries d WHERE d.notification_id = ? AND d.kind = w.kind AND d.posted_at IS NOT NULL)`,
+  );
+  const failed = db.prepare(
+    `INSERT INTO alert_deliveries (notification_id, kind, attempts) VALUES (?, ?, 1)
+     ON CONFLICT (notification_id, kind) DO UPDATE SET attempts = attempts + 1`,
+  );
+  const posted = db.prepare(
+    `INSERT INTO alert_deliveries (notification_id, kind, posted_at) VALUES (?, ?, ?)
+     ON CONFLICT (notification_id, kind) DO UPDATE SET posted_at = excluded.posted_at WHERE posted_at IS NULL`,
   );
   const started = Date.now();
-  let posted = 0;
+  let sent = 0;
   for (const row of rows) {
     if (Date.now() - started > CHAT_BUDGET_MS) break;
-    if (!current.get(row.id, row.webhook_sealed)) continue;
+    if (!current.get(row.user_id, row.kind, row.sealed, row.id)) continue;
+    const service = row.kind === 'slack' ? 'Slack' : 'Discord';
     let title: string;
-    let service: string;
     try {
-      const url = open(row.webhook_sealed, deps.tokenKey);
+      const url = open(row.sealed, deps.tokenKey);
       const data = emailData(db, row, (row.refs ? JSON.parse(row.refs) : {}) as Record<string, unknown>);
       title = renderEmail(row.event, data, deps.appBaseUrl).subject;
       const post = data.post;
       const lines = post ? [`“${post.excerpt}”`, `${post.channelName} · ${post.dueAtLocal}`, post.evidenceLine] : [];
-      service = webhookKind(url) === 'slack' ? 'Slack' : 'Discord';
       await postWebhook(deps.fetch, url, { title, lines, url: `${deps.appBaseUrl}/` });
     } catch (err) {
-      db.prepare('UPDATE notifications SET post_attempts = post_attempts + 1 WHERE id = ?').run(row.id);
-      console.error(`Chat alert failed: ${err instanceof Error ? err.message : 'unknown error'}`);
+      failed.run(row.id, row.kind);
+      console.error(`Team alert failed: ${err instanceof Error ? err.message : 'unknown error'}`);
       continue;
     }
-    db.prepare('UPDATE notifications SET posted_at = ? WHERE id = ? AND posted_at IS NULL').run(deps.now().toISOString(), row.id);
+    posted.run(row.id, row.kind, deps.now().toISOString());
     logActivity(db, row.user_id, 'chat_posted', `Posted to ${service}: ${title}`, { notificationId: row.id }, deps.now());
-    posted += 1;
+    sent += 1;
   }
-  return posted;
+  return sent;
 }
 
 /** The local day to send a digest for, if it's 8 o'clock in `timeZone` and today's hasn't gone out. An unknown zone is UTC. */

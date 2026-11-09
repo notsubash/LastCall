@@ -17,6 +17,9 @@ import { checkerUserAgent, createFetcher } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
 import { sendChat, sendDigests, sendPending } from './notify/outbox';
+import { open } from './auth/seal';
+import { adoptLegacyWebhooks } from './db/rules';
+import { webhookKind } from './notify/webhook';
 import { createApp } from './web/app';
 
 const config = loadConfig(process.env);
@@ -59,6 +62,19 @@ const holdDeps = { db, gateway: { db, fetch, now, tokens, sleep }, now };
 await reconcile(holdDeps, { olderThanMs: 0 });
 
 // Scheduled syncs, link checks, reconcile and housekeeping, in this process only (there is exactly one app container).
+// Team alerts (ADR-0012): a webhook saved when only one service could be connected moves to its service, once
+adoptLegacyWebhooks(
+  db,
+  (sealed) => {
+    try {
+      return webhookKind(open(sealed, config.tokenKey));
+    } catch {
+      return undefined;
+    }
+  },
+  now(),
+);
+
 startScheduler({
   ...holdDeps,
   checkDueLinks: async () => {

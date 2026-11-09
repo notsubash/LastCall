@@ -4,7 +4,7 @@ import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
 import { Icon, type IconName } from './icons';
-import { BUSY, curly, DocLink, Layout, utcTime } from './pages';
+import { BUSY, curly, DocLink, Layout, Notice, type Tone, utcTime } from './pages';
 import { readsLabel, ReadsChip } from './coverage';
 import { Brand } from './brands';
 import { serviceName } from './service';
@@ -35,37 +35,38 @@ const VERDICT_BADGE: Record<ReturnType<typeof postVerdict>, Badge> = {
 };
 
 /** The `?notice=` codes the hold and restore routes redirect with. Any other value shows nothing. */
+/**
+ * What a Timeline action says afterwards: its tone, a headline that says what happened, and what it means or what to do
+ * next. `info` is for "nothing went wrong, and here's why nothing happened"; `problem` only when something failed.
+ */
 const NOTICES = {
-  held: "Held. It's in your Buffer drafts.",
-  restored: 'Restored to its original time.',
-  released: 'Changed by you in Buffer, so Lastcall let it go.',
-  restored_slot: "Restored to the next free slot in its channel's posting schedule.",
-  cant_restore: "Can't restore this post. The reason is on the post; it stays in your Buffer drafts.",
-  ignored: "Ignored that link. The post's badge no longer counts it.",
-  changed: 'This post changed in Buffer since the last sync. Reload and try again.',
-  not_stale: 'Only Stale posts can be held.',
-  already_held: 'This post is already held.',
-  not_held: "This post isn't held any more. Reload to see its current state.",
-  failed: "Buffer didn't confirm the change. Lastcall will check it again in a minute.",
-  sample_created: 'Sample post created, scheduled 6 months ahead. Change its item in the demo shop, then watch this page.',
-  samples_deleted: 'Sample posts deleted from Buffer.',
-  checked: 'Checked your links.',
-  swapped: 'Link swapped and the post restored to its original time.',
-  swapped_slot: "Link swapped and the post restored to the next free slot in its channel's posting schedule.",
-  swap_not_fresh: "The new link isn't Fresh either, so nothing changed. Try another.",
-  swap_cant_check: "Lastcall can't check the new link, so nothing changed. Try another, or edit the post in Buffer.",
-  swap_bad_url: 'That isn’t a new web address. Nothing changed.',
-  swap_wait: 'A link was swapped less than 30 seconds ago. Try again in a moment.',
-  swap_not_a_link: 'Only a Stale link of a held post can be swapped. Nothing changed.',
-  swap_other_stale: 'Another link in this post is Stale too, so swapping one wouldn’t make it true. Nothing changed.',
-  swap_in_card: 'That link is also in the post’s link card, which Lastcall never edits. Change it in Buffer.',
-  swap_not_in_text: "That link isn't in the post's words (it may be a link card), so Lastcall can't swap it. Edit it in Buffer.",
-  check_wait: 'Links were checked less than 5 minutes ago.',
-} as const;
+  held: ['done', 'Held.', 'It’s in your Buffer drafts and won’t publish. Lastcall puts it back when the link is true again.'],
+  restored: ['done', 'Restored.', 'It’s back in your Buffer queue at its original time.'],
+  released: ['info', 'Left as you changed it.', 'This post changed in Buffer, so Lastcall let it go and touched nothing.'],
+  restored_slot: ['done', 'Restored to the next free slot.', 'Its original time had passed or was too close, so it took the next slot in its channel’s schedule.'],
+  cant_restore: ['problem', 'Couldn’t restore this post.', 'It’s safe in your Buffer drafts. The reason is on the post below.'],
+  ignored: ['done', 'Link ignored.', 'The post’s badge no longer counts it.'],
+  changed: ['info', 'This post changed in Buffer.', 'Lastcall didn’t act on it. Reload to see the latest, then try again.'],
+  not_stale: ['info', 'Nothing to hold.', 'Only Stale posts can be held, and this one isn’t Stale now.'],
+  already_held: ['info', 'Already held.', 'This post is already in your Buffer drafts.'],
+  not_held: ['info', 'Not held any more.', 'Reload to see where this post is now.'],
+  failed: ['problem', 'Buffer didn’t confirm the change.', 'Nothing is lost: Lastcall checks the post again within a minute and this page updates.'],
+  sample_created: ['done', 'Sample post created.', 'It’s scheduled 6 months ahead. Change its item in the demo shop, then watch this page.'],
+  samples_deleted: ['done', 'Sample posts deleted.', 'They’re gone from your Buffer queue.'],
+  checked: ['done', 'Checked your links.', ''],
+  swapped: ['done', 'Link swapped.', 'The post is back at its original time, with the new link.'],
+  swapped_slot: ['done', 'Link swapped.', 'The post took the next free slot in its channel’s schedule, with the new link.'],
+  swap_not_fresh: ['problem', 'Nothing changed.', 'The new link isn’t Fresh either. Try another link.'],
+  swap_cant_check: ['problem', 'Nothing changed.', 'Lastcall can’t check the new link. Try another, or edit the post in Buffer.'],
+  swap_bad_url: ['problem', 'That isn’t a web address.', 'Nothing changed. Paste a full link, starting with https://, and try again.'],
+  swap_wait: ['info', 'One moment.', 'A link was swapped less than 30 seconds ago. Try again shortly.'],
+  swap_not_a_link: ['info', 'Nothing changed.', 'Only the Stale link of a held post can be swapped.'],
+  swap_other_stale: ['info', 'Nothing changed.', 'Another link in this post is Stale too, so one swap wouldn’t make it true. Edit the post in Buffer.'],
+  swap_in_card: ['info', 'Edit this link in Buffer.', 'It’s also in the post’s link card, which Lastcall never changes.'],
+  swap_not_in_text: ['info', 'Edit this link in Buffer.', 'It isn’t in the post’s words (it may be in a link card), so Lastcall can’t swap it.'],
+  check_wait: ['info', 'Checked a moment ago.', 'Links were checked less than 5 minutes ago. The button shows when you can check again.'],
+} as const satisfies Record<string, readonly [Tone, string, string]>;
 export type NoticeCode = keyof typeof NOTICES;
-
-/** The notices that report something going wrong, as opposed to the result of an action. */
-const BAD_NOTICES: NoticeCode[] = ['cant_restore', 'changed', 'not_stale', 'already_held', 'not_held', 'failed', 'swap_not_fresh', 'swap_cant_check', 'swap_bad_url', 'swap_not_in_text', 'swap_not_a_link', 'swap_other_stale', 'swap_in_card'];
 
 /** "Check links now" runs at most this often per user. */
 export const CHECK_EVERY_MS = 5 * 60_000;
@@ -412,7 +413,7 @@ function SwapLink({ holdId, link, csrf }: { holdId: number; link: string; csrf: 
         Lastcall checks it first. If it’s Fresh, the post gets the new link and goes back to its time. Nothing else in the post changes.
       </p>
       <div class="swap-row">
-        <input id={id} name="newUrl" type="url" inputmode="url" required placeholder="https://" autocomplete="off" aria-describedby={`${id}-why`} />
+        <input id={id} name="newUrl" type="url" inputmode="url" required placeholder="https://" autocomplete="off" data-error="Paste the new link, starting with https://." aria-describedby={`${id}-why`} />
         <button type="submit" class="primary small">
           Check and swap
         </button>
@@ -454,6 +455,18 @@ export const BADGE_CHIP: Record<Badge, [string, IconName]> = {
   'Not checked yet': ['is-pending', 'clock'],
   'No link': ['is-nolink', 'link-break'],
 };
+
+/** What each status means, as its chip's tooltip: a line, and what happens next. Shown on hover; the docs say it too. */
+export const BADGE_TIP: Record<Badge, [string, string]> = {
+  Fresh: ['Every link is still true', 'Read from the platform or the page’s own data'],
+  Stale: ['A link stopped being true', 'Hold it, or let a rule hold it for you'],
+  Held: ['In your Buffer drafts', 'Lastcall puts it back when the link is true again'],
+  "Can't check": ['The site didn’t let Lastcall read it', 'Lastcall never acts on these'],
+  Checking: ['Confirming what Lastcall saw', 'A second check follows within minutes'],
+  'Not checked yet': ['Waiting for its first check', 'Usually within a few minutes of a sync'],
+  'No link': ['Nothing to check', 'This post has no links'],
+};
+const tip = (badge: Badge) => ({ 'data-tip': BADGE_TIP[badge][0], 'data-tip-sub': BADGE_TIP[badge][1] });
 
 /** A row's class: only Stale and Held carry a mark; the rest are plain text. */
 const BADGE_LOOK: Record<Badge, string> = {
@@ -560,7 +573,7 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
       </div>
       <div class="note">
         <p class="verdict">
-          <span class={`chip ${chip}${move ? ' flap' : ''}`}>
+          <span class={`chip ${chip}${move ? ' flap' : ''}`} {...tip(badge)}>
             <Icon name={icon} />
             {curly(badgeText(row, badge))}
           </span>
@@ -656,6 +669,13 @@ export function scanSummary(rows: TimelineRow[]): ScanSummary {
 }
 
 /** The queue at a glance under the headline: short facts, each with its icon. "Read at the source" is stock or status. */
+/** The summary row's less obvious facts, explained on hover. */
+const SCAN_TIP: Partial<Record<IconName, string>> = {
+  'seal-check': 'Read from the platform or the page’s own data, not only whether the page loads',
+  'eye-slash': 'Sites that don’t allow automated checks. Lastcall leaves these posts alone',
+  'hourglass-medium': 'Waiting on a first check, or confirming one',
+};
+
 export function scanFacts(s: ScanSummary): [IconName, string][] {
   const facts: [IconName, string][] = [
     ['calendar-dots', `${s.posts} upcoming`],
@@ -670,7 +690,7 @@ export function scanFacts(s: ScanSummary): [IconName, string][] {
 const LIVE_REFRESH = '3;url=/?live=1';
 const FIRST_CHECKS_MS = 10 * 60_000;
 
-export const DEMO_DOWN = "The demo shop isn't answering right now. Try again in a minute.";
+export const DEMO_DOWN = 'The demo shop isn’t answering right now.';
 
 /** True when a demo-shop link's latest check couldn't reach the shop (a timeout or network error). */
 export function demoShopDown(rows: TimelineRow[], shopHost: string): boolean {
@@ -722,7 +742,7 @@ function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now:
           <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(due)}</time>
           <span>{formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(due)}</span>
         </p>
-        <span class={`chip ${chip}`}>
+        <span class={`chip ${chip}`} {...tip(badge)}>
           <Icon name={icon} />
           {curly(badgeText(row, badge))}
         </span>
@@ -770,7 +790,7 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
           {span} <span>{noon(days[days.length - 1]!.day).getUTCFullYear()}</span>
         </h2>
         <p class="cal-count">
-          <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'}
+          <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} with links · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'} in all
         </p>
       </header>
       <ol class="cal">
@@ -804,7 +824,7 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
                     );
                     return (
                       <li>
-                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name}>
+                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name} data-tip={`${l.time} · ${curly(l.badge)}`} data-tip-sub={row.excerpt}>
                           {face}
                         </button>
                         <a class={`cal-chip cal-chip-link ${chip}`} href={evidenceHref(l.postId)} aria-label={name}>
@@ -968,8 +988,8 @@ export function TimelinePage(props: {
   const calendar = props.view === 'calendar';
   const known = props.notice !== undefined && Object.hasOwn(NOTICES, props.notice);
   const count = props.noticeCount;
-  const notice = !known ? undefined : props.notice === 'checked' && count !== undefined ? `Checked ${count} ${count === 1 ? 'link' : 'links'}.` : NOTICES[props.notice as NoticeCode];
-  const bad = BAD_NOTICES.includes(props.notice as NoticeCode);
+  const said = known ? NOTICES[props.notice as NoticeCode] : undefined;
+  const title = said && (props.notice === 'checked' && count !== undefined ? `Checked ${count} ${count === 1 ? 'link' : 'links'}.` : said[1]);
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
   const rows = groups.flatMap((g) => g.rows);
   const loading = summary.syncing === true && rows.length === 0;
@@ -986,40 +1006,31 @@ export function TimelinePage(props: {
   const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');
   return (
     <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh })}>
-      {notice && (
-        <p class={`notice${bad ? ' notice-bad' : ''}`} role="status">
-          <Icon name={bad ? 'warning-circle' : 'check-circle'} />
-          <span>{curly(notice)}</span>
-        </p>
+      {said && title && (
+        <Notice tone={said[0]} title={title} dismiss={calendar ? '/?view=calendar' : '/'}>
+          {said[2] || undefined}
+        </Notice>
       )}
       {summary.lastSyncFailed && (
-        <p class="notice notice-bad">
-          <Icon name="warning-circle" />
-          <span>Last sync failed. This is what Lastcall saw before it.</span>
-        </p>
+        <Notice tone="problem" title="Couldn’t reach Buffer on the last sync.">
+          This is your queue as Lastcall last saw it. Links are still being checked, and Lastcall syncs again on its own.
+        </Notice>
       )}
       {summary.rateLimitedMinutes !== undefined && (
-        <p class="notice notice-bad">
-          <Icon name="hourglass-medium" />
-          <span>
-            Buffer is busy. Lastcall will sync again in about {summary.rateLimitedMinutes} {summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}.
-          </span>
-        </p>
+        <Notice tone="info" icon="hourglass-medium" title="Buffer asked Lastcall to slow down.">
+          {`Lastcall syncs again in about ${summary.rateLimitedMinutes} ${summary.rateLimitedMinutes === 1 ? 'minute' : 'minutes'}. Until then, this is your queue as it last saw it.`}
+        </Notice>
       )}
       {props.shopHost !== undefined && demoShopDown(rows, props.shopHost) && (
-        <p class="notice notice-bad">
-          <Icon name="storefront" />
-          <span>{curly(DEMO_DOWN)}</span>
-        </p>
+        <Notice tone="info" icon="storefront" title={DEMO_DOWN}>
+          Sample posts show Can’t check until it’s back. Try again in a minute.
+        </Notice>
       )}
       {frozen > 0 && (
-        <p class="notice notice-frozen">
-          <Icon name="hush" />
-          <span>
-            {frozen === 1 ? '1 post is' : `${frozen} posts are`} hushed in your Buffer drafts. {frozenRows.some((r) => !r.hold?.lastError) && 'Nothing else restores on its own until you unhush. '}
-            <a href="/freeze">Unhush posts</a>
-          </span>
-        </p>
+        <Notice tone="info" icon="hush" extra="notice-frozen" title={`${frozen === 1 ? '1 post is' : `${frozen} posts are`} hushed in your Buffer drafts.`}>
+          {frozenRows.some((r) => !r.hold?.lastError) && 'Nothing else restores on its own until you unhush. '}
+          <a href="/settings#freeze">Unhush posts</a>
+        </Notice>
       )}
       <section id="live-board" class={`board${needs.length > 0 ? ' board-needs' : ''}`}>
         <div class="board-head">
@@ -1029,7 +1040,7 @@ export function TimelinePage(props: {
           {rows.length > 0 && (
             <ul class="scan" aria-label="Your queue">
               {scanFacts(scan).map(([icon, text]) => (
-                <li>
+                <li {...(SCAN_TIP[icon] && { 'data-tip': SCAN_TIP[icon] })}>
                   <Icon name={icon} />
                   {text}
                 </li>
@@ -1087,7 +1098,7 @@ export function TimelinePage(props: {
                 {BADGES.filter((b) => summary.counts[b] > 0).map((b) => {
                   const [chip, icon] = BADGE_CHIP[b];
                   return (
-                    <li class={`chip ${chip}`}>
+                    <li class={`chip ${chip}`} {...tip(b)}>
                       <Icon name={icon} />
                       {summary.counts[b]} {curly(b)}
                     </li>

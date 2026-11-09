@@ -3,7 +3,7 @@ import { TOGGLES } from '../demo/toggles';
 import { DemoAssets, DemoScript } from './home';
 import { Brand } from './brands';
 import { Icon, type IconName } from './icons';
-import { BUSY, curly, Layout } from './pages';
+import { BUSY, curly, Layout, Notice } from './pages';
 import { serviceName } from './service';
 import { DEMO_DOWN } from './timeline';
 
@@ -138,11 +138,15 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
           </li>
         </ol>
       </header>
-      {props.demoDown && <p class="notice notice-bad">{curly(DEMO_DOWN)}</p>}
+      {props.demoDown && (
+        <Notice tone="info" icon="storefront" title={DEMO_DOWN}>
+          The real trial needs it. Try again in a minute; the practice run works without it.
+        </Notice>
+      )}
       {props.error && (
-        <p class="notice notice-bad" role="alert">
+        <Notice tone="problem" title="No sample post was made.">
           {curly(props.error)}
-        </p>
+        </Notice>
       )}
       <section class="try-part" aria-labelledby="practice-title">
         <div class="try-part-head">

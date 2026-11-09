@@ -2,10 +2,11 @@ import type { Child } from 'hono/jsx';
 import type { FreezeRun } from '../actions/freeze';
 import type { Reason } from '../core/evidence';
 import type { Rule } from '../core/policy/rules';
+import type { TeamKind } from '../db/rules';
 import { BoardArt } from './art';
 import { Icon, type IconName } from './icons';
 import { ChatLogo } from './brands';
-import { BUSY, DocLink, Layout, Mark } from './pages';
+import { BUSY, DocLink, Layout, Mark, Notice } from './pages';
 
 /** Every Stale reason, in the order the settings page lists them: the reason, its label, what its switch does, its icon. */
 export const REASONS: [Reason, string, string, IconName][] = [
@@ -195,149 +196,146 @@ function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZo
   );
 }
 
-/** A team-alert webhook as Settings shows it: its service, if known, and a masked name. */
-export type WebhookView = { kind: 'discord' | 'slack' | undefined; label: string };
+/** A connected team-alert webhook as Settings shows it: a masked name, and whether Lastcall can still read it. */
+export type WebhookView = { label: string; readable: boolean };
+/** What a team-alert form just did, and to which service. */
+export type AlertsSaved = { said: keyof typeof ALERTS_SAID; kind: TeamKind };
 
-const SERVICE: Record<'discord' | 'slack', { name: string; steps: string[] }> = {
+const SERVICE: Record<TeamKind, { name: string; example: string; steps: string[] }> = {
   discord: {
     name: 'Discord',
-    steps: ['Open the channel’s settings (the cog beside its name).', 'Integrations, then Webhooks, then New Webhook.', 'Copy Webhook URL, and paste it here.'],
+    example: 'https://discord.com/api/webhooks/…',
+    steps: ['Open the channel’s settings (the cog beside its name).', 'Choose Integrations, then Webhooks, then New Webhook.', 'Choose Copy Webhook URL, and paste it here.'],
   },
   slack: {
     name: 'Slack',
-    steps: ['At api.slack.com/apps, create an app for your workspace.', 'Turn on Incoming Webhooks, then Add New Webhook and pick a channel.', 'Copy the webhook URL, and paste it here.'],
+    example: 'https://hooks.slack.com/services/…',
+    steps: ['At api.slack.com/apps, create an app for your workspace.', 'Turn on Incoming Webhooks, then Add New Webhook, and pick a channel.', 'Copy the webhook URL, and paste it here.'],
   },
 };
 
 const ALERTS_SAID = { connected: 'Connected. Check the channel for the test message.', tested: 'Test message sent.', removed: 'Disconnected.' };
 
+/** One service's row: connected (its masked name, Send a test, Disconnect) or a field to connect it. */
+function TeamService({ kind, webhook, error, saved, csrf }: { kind: TeamKind; webhook?: WebhookView | undefined; error?: string | undefined; saved?: AlertsSaved | undefined; csrf: string }) {
+  const { name, example, steps } = SERVICE[kind];
+  const field = `webhook-${kind}`;
+  return (
+    <div class="alerts-row" id={`alerts-${kind}`}>
+      <div class="alerts-row-head">
+        <span class="tile alerts-logo">
+          <ChatLogo kind={kind} />
+        </span>
+        <div class="set-text">
+          <p class="set-name">{name}</p>
+          <span class="set-desc">{webhook ? webhook.label : 'Not connected'}</span>
+        </div>
+        {webhook?.readable && (
+          <span class="chip is-fresh">
+            <Icon name="check-circle" />
+            Connected
+          </span>
+        )}
+      </div>
+      {error && (
+        <Notice tone="problem" title="Not connected.">
+          {error}
+        </Notice>
+      )}
+      {saved?.kind === kind && <Notice tone="done" title={ALERTS_SAID[saved.said]} />}
+      {webhook ? (
+        <div class="alerts-actions">
+          {webhook.readable && (
+            <form method="post" action="/settings/webhook/test" {...BUSY}>
+              <input type="hidden" name="csrf" value={csrf} />
+              <input type="hidden" name="kind" value={kind} />
+              <button type="submit" class="ghost small">
+                <Icon name="paper-plane-tilt" />
+                Send a test
+              </button>
+            </form>
+          )}
+          <form method="post" action="/settings/webhook/remove">
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="kind" value={kind} />
+            <button type="submit" class="ghost small">
+              <Icon name="trash" />
+              Disconnect
+            </button>
+          </form>
+        </div>
+      ) : (
+        <form class="alerts-connect" method="post" action="/settings/webhook" {...BUSY}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <input type="hidden" name="kind" value={kind} />
+          <label class="sr" for={field}>
+            {name} webhook URL
+          </label>
+          <div class="alerts-input">
+            <span class="alerts-input-logo" aria-hidden="true">
+              <Icon name="link" />
+            </span>
+            <input
+              id={field}
+              name="url"
+              type="url"
+              inputmode="url"
+              required
+              autocomplete="off"
+              spellcheck={false}
+              placeholder={example}
+              data-error={`Paste your ${name} webhook URL. It starts with ${example.slice(0, -1)}`}
+            />
+            <button type="submit" class="primary">
+              Connect
+            </button>
+          </div>
+          <details class="alerts-how">
+            <summary>Where do I find this?</summary>
+            <ol>
+              {steps.map((step) => (
+                <li>{step}</li>
+              ))}
+            </ol>
+          </details>
+        </form>
+      )}
+    </div>
+  );
+}
+
 /**
- * ADR-0012, Team alerts: the changes Lastcall emails about, also posted to a Discord or Slack channel. Connecting
- * sends a test message first and keeps the address only if it arrives; once connected only a masked name shows. With
- * script, the field shows the logo of the service it recognises as you paste.
+ * ADR-0012, Team alerts: the changes Lastcall emails about, also posted to Discord, Slack, or both. Each service is
+ * connected on its own; connecting sends a test message first and keeps the address only if it arrives, and once
+ * connected only a masked name shows.
  */
-function TeamAlerts({ webhook, error, csrf, saved }: { webhook?: WebhookView; error?: string; csrf: string; saved?: keyof typeof ALERTS_SAID }) {
+function TeamAlerts({ webhooks, error, csrf, saved }: { webhooks: Partial<Record<TeamKind, WebhookView>>; error?: { kind: TeamKind; why: string }; csrf: string; saved?: AlertsSaved }) {
   return (
     <section id="chat" class="card set-card alerts" aria-labelledby="chat-title">
       <Head id="chat" title="Team alerts" icon="broadcast">
-        <p>Tell your team in Discord or Slack the moment a post needs someone, not just your inbox.</p>
+        <p>Tell your team in Discord, Slack or both the moment a post needs someone, not just your inbox.</p>
         <DocLink to="team-alerts">Setting up team alerts</DocLink>
       </Head>
-      {error && (
-        <p class="notice notice-bad" role="alert">
-          <Icon name="warning-circle" />
-          <span>{error}</span>
-        </p>
-      )}
-      {saved && (
-        <p class="notice" role="status">
-          <Icon name="check-circle" />
-          <span>{ALERTS_SAID[saved]}</span>
-        </p>
-      )}
-      {webhook ? (
-        <>
-          <div class="set-row alerts-on">
-            <span class="tile alerts-logo">{webhook.kind ? <ChatLogo kind={webhook.kind} /> : <Icon name="warning-circle" />}</span>
-            <div class="set-text">
-              <p class="set-name">{webhook.kind ? SERVICE[webhook.kind].name : 'Webhook'}</p>
-              <span class="set-desc">{webhook.label}</span>
-            </div>
-            {webhook.kind && (
-              <span class="chip is-fresh">
-                <Icon name="check-circle" />
-                Connected
-              </span>
-            )}
-          </div>
-          <div class="set-foot">
-            <p class="set-note">Posts when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
-            <div class="set-act">
-              {webhook.kind && (
-                <form method="post" action="/settings/webhook/test" {...BUSY}>
-                  <input type="hidden" name="csrf" value={csrf} />
-                  <button type="submit" class="ghost">
-                    <Icon name="paper-plane-tilt" />
-                    Send a test
-                  </button>
-                </form>
-              )}
-              <form method="post" action="/settings/webhook/remove">
-                <input type="hidden" name="csrf" value={csrf} />
-                <button type="submit" class="ghost">
-                  <Icon name="trash" />
-                  Disconnect
-                </button>
-              </form>
-            </div>
-          </div>
-        </>
-      ) : (
-        <form method="post" action="/settings/webhook" {...BUSY}>
-          <input type="hidden" name="csrf" value={csrf} />
-          <div class="alerts-how">
-            {(['discord', 'slack'] as const).map((kind) => (
-              <div class="alerts-service">
-                <p class="alerts-service-name">
-                  <ChatLogo kind={kind} />
-                  {SERVICE[kind].name}
-                </p>
-                <ol>
-                  {SERVICE[kind].steps.map((step) => (
-                    <li>{step}</li>
-                  ))}
-                </ol>
-              </div>
-            ))}
-          </div>
-          <div class="set-field">
-            <label class="set-name" for="webhook-url">
-              Webhook URL
-            </label>
-            <div class="alerts-input" data-kind="">
-              <span class="alerts-input-logo" aria-hidden="true">
-                <span data-for="discord">
-                  <ChatLogo kind="discord" />
-                </span>
-                <span data-for="slack">
-                  <ChatLogo kind="slack" />
-                </span>
-                <span data-for="">
-                  <Icon name="link" />
-                </span>
-              </span>
-              <input id="webhook-url" name="url" type="url" inputmode="url" required autocomplete="off" spellcheck={false} placeholder="https://discord.com/api/webhooks/…" aria-describedby="webhook-kept" />
-            </div>
-            <p class="set-desc" id="webhook-kept">
-              Lastcall sends one test message before it keeps the URL, then keeps it encrypted.
-            </p>
-          </div>
-          <figure class="alerts-preview">
-            <figcaption>What your channel sees</figcaption>
-            <div class="alerts-msg" aria-hidden="true">
-              <span class="alerts-avatar">
-                <Mark />
-              </span>
-              <span class="alerts-msg-text">
-                <span class="alerts-who">
-                  Lastcall <span class="alerts-bot">APP</span>
-                </span>
-                <b>Stale: sold out · yourshop.bsky.social</b>
-                <span>“Last few tees left, grab yours.” Publishes Fri 14 Nov, 14:30.</span>
-                <span class="alerts-ev">Shopify feed: available: false · checked 13:05</span>
-              </span>
-            </div>
-          </figure>
-          <div class="set-foot">
-            <div class="set-act">
-              <button type="submit" class="primary">
-                <Icon name="broadcast" />
-                Connect
-              </button>
-            </div>
-          </div>
-        </form>
-      )}
+      {(['discord', 'slack'] as const).map((kind) => (
+        <TeamService kind={kind} webhook={webhooks[kind]} error={error?.kind === kind ? error.why : undefined} saved={saved} csrf={csrf} />
+      ))}
+      <figure class="alerts-preview">
+        <figcaption>What your channel sees</figcaption>
+        <div class="alerts-msg" aria-hidden="true">
+          <span class="alerts-avatar">
+            <Mark />
+          </span>
+          <span class="alerts-msg-text">
+            <span class="alerts-who">
+              Lastcall <span class="alerts-bot">APP</span>
+            </span>
+            <b>Stale: sold out · yourshop.bsky.social</b>
+            <span>“Last few tees left, grab yours.” Publishes Fri 14 Nov, 14:30.</span>
+            <span class="alerts-ev">Shopify feed: available: false · checked 13:05</span>
+          </span>
+        </div>
+      </figure>
+      <p class="set-foot">Posts when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
     </section>
   );
 }
@@ -514,11 +512,12 @@ export function SettingsPage(props: {
   orgs: FreezeOrg[];
   run?: FreezeRun;
   email?: string;
-  /** The team-alert webhook, masked ("Discord webhook …3456"), if one is set. */
-  webhook?: WebhookView;
-  /** What the team-alert form just did. */
-  alertsSaved?: keyof typeof ALERTS_SAID;
-  chatError?: string;
+  /** The connected team-alert webhooks, by service, masked ("Discord webhook …3456"). None when left out. */
+  webhooks?: Partial<Record<TeamKind, WebhookView>>;
+  /** What a team-alert form just did, and to which service. */
+  alertsSaved?: AlertsSaved;
+  /** Why a webhook wasn't connected, and for which service. */
+  chatError?: { kind: TeamKind; why: string };
 }) {
   const running = props.run?.finished === false;
   return (
@@ -547,7 +546,7 @@ export function SettingsPage(props: {
             saved={props.saved === 'emails'}
           />
           <TeamAlerts
-            {...(props.webhook !== undefined && { webhook: props.webhook })}
+            webhooks={props.webhooks ?? {}}
             {...(props.chatError !== undefined && { error: props.chatError })}
             {...(props.alertsSaved !== undefined && { saved: props.alertsSaved })}
             csrf={props.csrf}

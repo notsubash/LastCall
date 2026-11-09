@@ -288,7 +288,7 @@ function OtherRow({ o, s, i }: { o: Other; s: SceneState; i: number }) {
           <span className="lc-byline">
             {o.source}
             <span className="lc-host">{o.host}</span>
-            <span className="lc-on" aria-label={`on ${o.name}`}>
+            <span className="lc-on" role="img" aria-label={`on ${o.name}`}>
               {o.channel}
             </span>
           </span>

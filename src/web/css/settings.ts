@@ -46,25 +46,29 @@ export const SETTINGS = `
 .set-radio .set-name { cursor: pointer; }
 .set-digest .zone { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.625rem 0 0.125rem 2.125rem; font-size: 0.875rem; color: var(--fg-2); }
 .set-digest .zone select { flex: 1 1 14rem; max-width: 20rem; }
-.set-digest:has(input:not(:checked)) .zone { opacity: 0.6; }
+.set-digest:has(input:not(:checked)) .zone select { opacity: 0.6; }
 
-/* Team alerts (ADR-0012). Not connected: where to get a webhook in each service, side by side with its logo; the
-   address field, which shows the logo it recognises; what the channel will see. Connected: one row, its logo, masked
-   name and a Connected chip, then Send a test and Disconnect. */
+/* Team alerts (ADR-0012): one row per service. Each has its logo, its masked name or "Not connected", a Connected
+   chip, and then either Send a test and Disconnect, or a field with Connect and the steps behind "Where do I find
+   this?". Then what the channel will see. */
 .set-card > .notice { margin: 0 1.5rem 1.125rem; }
-.alerts-how { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: 0.75rem; padding: 0 1.5rem 1.25rem; }
-.alerts-service { padding: 0.875rem 1rem 1rem; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
-.alerts-service-name { display: flex; align-items: center; gap: 0.5rem; margin: 0 0 0.5rem; font-weight: 600; color: var(--fg); }
-.alerts-service ol { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; font-size: 0.875rem; line-height: 1.45; color: var(--fg-2); }
+.alerts-row { display: grid; gap: 0.875rem; padding: 1.125rem 1.5rem 1.25rem; border-top: 1px solid var(--line); scroll-margin-top: 5rem; }
+.alerts-row > .notice { margin: 0; }
+.alerts-row-head { display: flex; align-items: center; gap: 0.875rem; }
+.alerts-logo { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.alerts-logo .chat-logo { width: 1.375rem; height: 1.375rem; }
 .chat-logo { width: 1.25rem; height: 1.25rem; flex: none; }
-.set-field { display: grid; gap: 0.5rem; padding: 1.125rem 1.5rem 1.25rem; border-top: 1px solid var(--line); }
-.alerts-input { position: relative; display: flex; }
-.alerts-input input { flex: 1; min-width: 0; padding-left: 2.5rem; font-family: var(--mono); font-size: 0.875rem; }
-.alerts-input-logo { position: absolute; left: 0.75rem; top: 50%; translate: 0 -50%; display: grid; pointer-events: none; color: var(--fg-3); }
-.alerts-input-logo > span { grid-area: 1 / 1; display: grid; place-items: center; opacity: 0; scale: 0.6; transition: opacity 160ms ease, scale 260ms var(--spring); }
+.alerts-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-left: 3.125rem; }
+.alerts-actions form { display: contents; }
+.alerts-connect { display: grid; gap: 0.625rem; padding-left: 3.125rem; }
+.alerts-input { position: relative; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.alerts-input input { flex: 1 1 16rem; min-width: 0; padding-left: 2.5rem; font-family: var(--mono); font-size: 0.875rem; }
+.alerts-input-logo { position: absolute; left: 0.75rem; top: 1.25rem; translate: 0 -50%; display: grid; place-items: center; pointer-events: none; color: var(--fg-3); }
 .alerts-input-logo .i { width: 1.125rem; height: 1.125rem; }
-.alerts-input[data-kind=""] [data-for=""], .alerts-input[data-kind="discord"] [data-for="discord"], .alerts-input[data-kind="slack"] [data-for="slack"] { opacity: 1; scale: 1; }
-.alerts-preview { margin: 0; padding: 0 1.5rem 1.5rem; }
+.alerts-how summary { width: fit-content; font-size: 0.875rem; font-weight: 600; color: var(--fg-2); cursor: pointer; }
+.alerts-how summary:hover { color: var(--fg); }
+.alerts-how ol { margin: 0.5rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; font-size: 0.875rem; line-height: 1.45; color: var(--fg-2); }
+.alerts-preview { margin: 0; padding: 1.25rem 1.5rem 1.5rem; border-top: 1px solid var(--line); }
 .alerts-preview figcaption { margin-bottom: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
 /* Discord's own dark message look, in both themes, as the channel would show it. */
 .alerts-msg { display: flex; gap: 0.75rem; padding: 0.875rem 1rem; border-radius: var(--r-sm); background: #313338; color: #dbdee1; font-size: 0.875rem; line-height: 1.45; }
@@ -75,10 +79,7 @@ export const SETTINGS = `
 .alerts-who { display: flex; align-items: center; gap: 0.375rem; font-weight: 600; color: #f2f3f5; }
 .alerts-bot { padding: 0 0.3rem; border-radius: 3px; background: #5865f2; color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 1.1rem; }
 .alerts-ev { color: #949ba4; font-size: 0.8125rem; }
-.alerts-on { border-top: 0; }
-.alerts-logo { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
-.alerts-logo .chat-logo { width: 1.375rem; height: 1.375rem; }
-.set-act form { display: contents; }
+@media (max-width: 44rem) { .alerts-actions, .alerts-connect { padding-left: 0; } }
 
 /* The foot: a note on the left, then the secondary action, "Saved" and the primary button on the right. */
 .set-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 0.75rem; margin: 0; padding: 1rem 1.5rem; border-top: 1px solid var(--line); background: var(--raised); }

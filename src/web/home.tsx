@@ -2,7 +2,7 @@ import { raw } from 'hono/html';
 import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo';
 import { Icon, type IconName } from './icons';
 import { PLATFORM_LOGOS } from './platformLogos';
-import { Layout } from './pages';
+import { Layout, Notice } from './pages';
 
 // The signed-out page: the promise, the demo of the whole story (built from src/demo-stage), how it works in three
 // steps, the vows and the real proof.
@@ -225,10 +225,9 @@ export function SignedOutPage({ signedOut }: { signedOut?: boolean } = {}) {
   return (
     <Layout title="Lastcall">
       {signedOut && (
-        <p class="notice signed-out" role="status">
-          <Icon name="check-circle" />
-          <span>You’re signed out. Your settings and held posts are kept.</span>
-        </p>
+        <Notice tone="done" extra="signed-out" title="You’re signed out." dismiss="/">
+          Your settings and held posts are kept. Sign in again any time.
+        </Notice>
       )}
       <section class="hero" aria-labelledby="promise">
         <h1 class="promise" id="promise">

@@ -20,7 +20,7 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity } from '../db/activity';
-import { digestTimeZone, listRules, setDigestTimeZone, setRule, setWebhook, webhookSealed } from '../db/rules';
+import { digestTimeZone, listRules, listWebhooks, setDigestTimeZone, setRule, setWebhook, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
@@ -315,7 +315,7 @@ export function createApp(deps: AppDeps): Hono {
         health={linkHealth(watched)}
         healthDays={healthDays(watched, now, days)}
         checks={watched.reduce((n, l) => n + l.checks.length, 0)}
-        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now)}
+        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now, days)}
         loading={rows.length === 0 && isSyncing(userId) && channel === undefined}
         now={now}
         filter={{ channels, ...(channel && { channel }), days }}
@@ -496,10 +496,13 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect(FREEZE_SECTION, 303);
   });
 
-  /** The settings page for this user: `saved` names the form just saved, `chatError` why a webhook wasn't kept. */
+  /**
+   * The settings page for this user: `saved` names the form just saved, `alerts` and `to` what a team-alert form did
+   * and for which service, `chatError` why a webhook wasn't connected.
+   */
   const settingsPage = (
     user: { id: number; email: string; sessionEpoch: number },
-    { saved, alerts, chatError }: { saved?: string | undefined; alerts?: string | undefined; chatError?: string } = {},
+    { saved, alerts, to, chatError }: { saved?: string | undefined; alerts?: string | undefined; to?: string | undefined; chatError?: { kind: TeamKind; why: string } } = {},
   ) => {
     const { db, now } = deps;
     const digest = digestTimeZone(db, user.id);
@@ -512,7 +515,7 @@ export function createApp(deps: AppDeps): Hono {
       frozen: frozenHoldIds(db, user.id, org.id).length,
     }));
     const run = currentRun(db, user.id);
-    const hook = webhookSealed(db, user.id);
+    const webhooks = Object.fromEntries(listWebhooks(db, user.id).map((w) => [w.kind, readableWebhook(w.sealed)]));
     const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return (
       <SettingsPage
@@ -522,11 +525,11 @@ export function createApp(deps: AppDeps): Hono {
         {...(digest && { digestTimeZone: digest })}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
         {...((saved === 'holds' || saved === 'emails') && { saved })}
-        {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && { alertsSaved: alerts })}
+        {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && isTeamKind(to) && { alertsSaved: { said: alerts, kind: to } })}
         orgs={orgs}
         {...(run && { run })}
         email={user.email}
-        {...(hook && { webhook: readableWebhook(hook) })}
+        webhooks={webhooks}
         {...(chatError && { chatError })}
       />
     );
@@ -535,7 +538,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/settings', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(settingsPage(session.user, { saved: c.req.query('saved'), alerts: c.req.query('alerts') }));
+    return c.html(settingsPage(session.user, { saved: c.req.query('saved'), alerts: c.req.query('alerts'), to: c.req.query('to') }));
   });
 
   app.post('/settings', async (c) => {
@@ -550,15 +553,16 @@ export function createApp(deps: AppDeps): Hono {
     return c.redirect('/settings?saved=holds#holds', 303);
   });
 
-  /** The saved webhook as Settings shows it. One that can't be decrypted (a rotated key) still shows, so it can be removed. */
+  /** A saved webhook as Settings shows it. One that can't be decrypted (a rotated key) still shows, so it can be removed. */
   const readableWebhook = (sealed: string): WebhookView => {
     try {
-      const url = open(sealed, deps.config.tokenKey);
-      return { kind: webhookKind(url), label: maskWebhook(url) };
+      return { label: maskWebhook(open(sealed, deps.config.tokenKey)), readable: true };
     } catch {
-      return { kind: undefined, label: 'Lastcall can’t read this webhook any more. Disconnect it, then connect it again.' };
+      return { label: 'Lastcall can’t read this webhook any more. Disconnect it, then connect it again.', readable: false };
     }
   };
+  const isTeamKind = (kind: unknown): kind is TeamKind => kind === 'discord' || kind === 'slack';
+  const SERVICE_NAME: Record<TeamKind, string> = { discord: 'Discord', slack: 'Slack' };
 
   /**
    * ADR-0012: sends one test message, at most one per user every 30 seconds, so the form can't be used to flood
@@ -572,47 +576,62 @@ export function createApp(deps: AppDeps): Hono {
       return undefined;
     } catch (err) {
       console.error(`Team alert test failed: ${err instanceof Error ? err.message : 'unknown error'}`);
-      const service = webhookKind(url) === 'slack' ? 'Slack' : 'Discord';
-      return { why: `${service} didn’t take the test message. Check the URL and that the webhook still exists.`, status: 400 };
+      return { why: `${SERVICE_NAME[webhookKind(url) ?? 'discord']} didn’t take the test message. Check the URL and that the webhook still exists.`, status: 400 };
     }
   };
 
-  // A team-alert webhook is kept only after a test message reaches it; then only its masked name is ever shown.
+  /** The service a team-alert form is about, or a 400 for anything else. */
+  const formKind = async (c: Context): Promise<TeamKind | Response> => {
+    const kind = (await c.req.parseBody())['kind'];
+    return isTeamKind(kind) ? kind : c.text('Unknown service', 400);
+  };
+
+  // A team-alert webhook is connected per service, and kept only after a test message reaches it; then only its masked
+  // name is ever shown. A Slack address pasted under Discord (or the other way) is pointed to the right row.
   app.post('/settings/webhook', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
     const { user } = session;
     const form = await c.req.parseBody();
     const url = typeof form.url === 'string' ? form.url.trim() : '';
-    if (!webhookKind(url)) return c.html(settingsPage(user, { chatError: 'Paste a Discord or Slack webhook URL: https://discord.com/api/webhooks/… or https://hooks.slack.com/services/…' }), 400);
+    const found = webhookKind(url);
+    const refuse = (why: string, status: 400 | 429) => c.html(settingsPage(user, { chatError: { kind, why } }), status);
+    if (!found) return refuse(`Paste your ${SERVICE_NAME[kind]} webhook URL. It starts with ${kind === 'discord' ? 'https://discord.com/api/webhooks/' : 'https://hooks.slack.com/services/'}`, 400);
+    if (found !== kind) return refuse(`That’s a ${SERVICE_NAME[found]} webhook URL. Paste it under ${SERVICE_NAME[found]} instead.`, 400);
     const failed = await testWebhook(user.id, url);
-    if (failed) return c.html(settingsPage(user, { chatError: failed.why }), failed.status);
-    setWebhook(deps.db, user.id, seal(url, deps.config.tokenKey), deps.now());
-    return c.redirect('/settings?alerts=connected#chat', 303);
+    if (failed) return refuse(failed.why, failed.status);
+    setWebhook(deps.db, user.id, kind, seal(url, deps.config.tokenKey), deps.now());
+    return c.redirect(`/settings?alerts=connected&to=${kind}#alerts-${kind}`, 303);
   });
 
   app.post('/settings/webhook/test', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
     const { user } = session;
-    const sealed = webhookSealed(deps.db, user.id);
+    const sealed = listWebhooks(deps.db, user.id).find((w) => w.kind === kind)?.sealed;
     let url: string | undefined;
     try {
       url = sealed ? open(sealed, deps.config.tokenKey) : undefined;
     } catch {
       url = undefined;
     }
-    if (!url) return c.redirect('/settings#chat', 303);
+    if (!url) return c.redirect(`/settings#alerts-${kind}`, 303);
     const failed = await testWebhook(user.id, url);
-    if (failed) return c.html(settingsPage(user, { chatError: failed.why }), failed.status);
-    return c.redirect('/settings?alerts=tested#chat', 303);
+    if (failed) return c.html(settingsPage(user, { chatError: { kind, why: failed.why } }), failed.status);
+    return c.redirect(`/settings?alerts=tested&to=${kind}#alerts-${kind}`, 303);
   });
 
   app.post('/settings/webhook/remove', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
-    setWebhook(deps.db, session.user.id, null, deps.now());
-    return c.redirect('/settings?alerts=removed#chat', 303);
+    const kind = await formKind(c);
+    if (kind instanceof Response) return kind;
+    setWebhook(deps.db, session.user.id, kind, null, deps.now());
+    return c.redirect(`/settings?alerts=removed&to=${kind}#alerts-${kind}`, 303);
   });
 
   // Its own route: email preferences don't depend on the accuracy gate that closes the rules form.

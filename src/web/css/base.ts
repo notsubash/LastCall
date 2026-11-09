@@ -163,6 +163,10 @@ input:disabled { opacity: 0.45; cursor: not-allowed; }
 @media (forced-colors: active) { input[type="checkbox"], input[type="radio"] { appearance: auto; } }
 input[type="url"] { box-sizing: border-box; min-height: 40px; padding: 0 0.75rem; font: inherit; font-size: 0.9375rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
 input[type="url"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A field Lastcall refused: a red edge, and its message just under it, with an icon so colour isn't alone. */
+[aria-invalid="true"] { border-color: var(--danger); }
+.field-error { display: flex; align-items: center; gap: 0.375rem; flex-basis: 100%; max-width: none; margin: 0.5rem 0 0; font-size: 0.875rem; font-weight: 600; color: var(--danger); animation: rise 240ms var(--out) both; }
+.field-error::before { content: "!"; display: inline-grid; place-items: center; flex: none; width: 1rem; height: 1rem; border-radius: 50%; background: var(--danger); color: var(--bg); font-size: 0.6875rem; font-weight: 800; }
 select { min-height: 40px; max-width: 100%; padding: 0 2rem 0 0.75rem; font: inherit; font-size: 0.9375rem; color: var(--fg); background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--r-sm); }
 
 /* Surfaces. One depth cue each: a hairline in both themes, a shadow only for what floats. */
@@ -171,6 +175,13 @@ select { min-height: 40px; max-width: 100%; padding: 0 2rem 0 0.75rem; font: inh
 .notice > .i { color: var(--fresh); margin-top: 0.1em; }
 .notice-bad { border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: var(--danger-bg); }
 .notice-bad > .i { color: var(--danger); }
+.notice-info { --tint: var(--fg-2); }
+.notice-info > .i { color: var(--fg-2); }
+.notice > span { flex: 1; min-width: 0; line-height: 1.5; }
+.notice > span > b { font-weight: 650; }
+.notice-close { display: grid; place-items: center; flex: none; width: 2rem; height: 2rem; margin: -0.375rem -0.5rem -0.375rem 0; border-radius: var(--r-sm); color: var(--fg-3); }
+.notice-close:hover { background: var(--hover); color: var(--fg); }
+.notice-close .i { width: 1rem; height: 1rem; }
 main > .notice { animation: drop 420ms var(--spring) both; }
 .quiet { color: var(--fg-2); font-size: 0.9375rem; }
 .empty { margin: 1rem 0 0; }

@@ -186,6 +186,12 @@ describe('scheduleFill', () => {
     expect([fill!.taken, fill!.open, fill!.hasSchedule, fill!.queued]).toEqual([1, 11, true, 2]);
   });
 
+  it('covers the period Insights is filtered to: 7 days by default, 30 when asked', () => {
+    const channel = { name: 'c', service: 'bluesky', timeZone: 'UTC', disconnected: false, schedule: days, dueAts: [] };
+    expect(scheduleFill([channel], now)[0]!.days).toHaveLength(7);
+    expect(scheduleFill([channel], now, 30)[0]!.days).toHaveLength(30);
+  });
+
   it('says when a channel has no posting schedule', () => {
     expect(scheduleFill([{ name: 'c', service: 'bluesky', timeZone: 'UTC', disconnected: false, schedule: [], dueAts: [] }], now)[0]!.hasSchedule).toBe(false);
   });

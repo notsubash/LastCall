@@ -508,7 +508,7 @@ describe('OAuth sign-in and pages', () => {
       expect(res.headers.get('set-cookie')).toMatch(/lc_session=;.*Max-Age=0/);
       await expectSignedOut(await home());
       // The landing says it happened, and that nothing was lost
-      expect(await (await app.request(`${BASE}/?signed_out=1`)).text()).toContain('You’re signed out. Your settings and held posts are kept.');
+      expect(await (await app.request(`${BASE}/?signed_out=1`)).text()).toContain('<b>You’re signed out.</b> Your settings and held posts are kept.');
       expect(bufferCalls).toBe(callsBefore);
     });
 
@@ -531,7 +531,7 @@ describe('OAuth sign-in and pages', () => {
       const res = await home(jar.header());
 
       expect(res.status).toBe(200);
-      expect(await res.text()).toContain('Last sync failed');
+      expect(await res.text()).toContain('Couldn’t reach Buffer on the last sync.');
     });
 
     it('expired grant whose refresh is refused → "Sign in again" and no Buffer request', async () => {
@@ -688,7 +688,7 @@ describe('timeline, hold and restore', () => {
     chat = [];
     chatStatus = 204;
     const routed = (async (url: string | URL | Request, init?: RequestInit) => {
-      if (!String(url).startsWith('https://discord.com/')) return buffer.fetch(url, init);
+      if (!/^https:\/\/(discord\.com|hooks\.slack\.com)\//.test(String(url))) return buffer.fetch(url, init);
       chat.push({ url: String(url), body: JSON.parse(String(init?.body)) });
       return new Response(null, { status: chatStatus });
     }) as typeof fetch;
@@ -729,7 +729,7 @@ describe('timeline, hold and restore', () => {
       expect(res.headers.get('location')).toBe('/?notice=sample_created');
       expect(ledger() - before).toBe(1);
       const html = await (await home('/?notice=sample_created')).text();
-      expect(html).toContain('Sample post created, scheduled 6 months ahead.');
+      expect(html).toContain('<b>Sample post created.</b> It’s scheduled 6 months ahead.');
       expect(html).toContain('Lastcall test post. Safe to delete.');
       expect(html).toContain('>Sample<');
     });
@@ -795,7 +795,7 @@ describe('timeline, hold and restore', () => {
 
       const html = await (await home()).text();
 
-      expect(html).toContain('Buffer is busy. Lastcall will sync again in about 4 minutes.');
+      expect(html).toContain('Buffer asked Lastcall to slow down.</b> Lastcall syncs again in about 4 minutes.');
       expect(html).toContain('class="headline"');
     });
 
@@ -821,7 +821,7 @@ describe('timeline, hold and restore', () => {
       db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
 
       for (const path of ['/?live=1', '/try']) {
-        expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now. Try again in a minute.');
+        expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now.');
       }
     });
 
@@ -1171,62 +1171,94 @@ describe('timeline, hold and restore', () => {
       expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: null });
     });
 
-    describe('chat alerts (ADR-0012)', () => {
+    describe('team alerts (ADR-0012)', () => {
       const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
-      const stored = () => (db.prepare('SELECT webhook_sealed FROM users WHERE id = ?').get(userId) as { webhook_sealed: string | null }).webhook_sealed;
+      const SLACK = 'https://hooks.slack.com/services/T000/B0001/slacksecret';
+      const stored = (kind = 'discord') =>
+        (db.prepare('SELECT sealed FROM team_webhooks WHERE user_id = ? AND kind = ?').get(userId, kind) as { sealed: string } | undefined)?.sealed;
+      const connect = (kind: string, url: string) => submit('/settings/webhook', { csrf: csrf(), kind, url });
 
-      it('saving a Discord webhook sends a test message first, then keeps it sealed and shows it masked', async () => {
-        const res = await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+      it('connecting Discord sends a test message first, then keeps it sealed and shows it masked in its own row', async () => {
+        const res = await connect('discord', HOOK);
 
         expect(res.status).toBe(303);
-        expect(res.headers.get('location')).toBe('/settings?alerts=connected#chat');
+        expect(res.headers.get('location')).toBe('/settings?alerts=connected&to=discord#alerts-discord');
         expect(chat).toHaveLength(1);
         expect(chat[0]!.body.content).toContain('Lastcall is connected');
-        expect(stored()).toMatch(/^v1./);
+        expect(stored()).toMatch(/^v1\./);
         expect(stored()).not.toContain('secret-token');
         expect(open(stored()!, config.tokenKey)).toBe(HOOK);
-        const html = await (await home('/settings?alerts=connected')).text();
+        const html = await (await home('/settings?alerts=connected&to=discord')).text();
         expect(html).toContain('Connected. Check the channel for the test message.');
         expect(html).toContain('Discord webhook …3456');
         expect(html).not.toContain('secret-token');
+        // Slack is still offered beside it
+        expect(html).toMatch(/name="kind" value="slack"[\s\S]*?Connect/);
       });
 
-      it('Send a test posts to the saved webhook, and a webhook that can no longer be read still shows so it can be removed', async () => {
-        await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+      it('Discord and Slack can both be connected, and each disconnects on its own', async () => {
+        await connect('discord', HOOK);
         clock = new Date(clock.getTime() + 31_000);
-        const res = await submit('/settings/webhook/test', { csrf: csrf() });
-        expect(res.headers.get('location')).toBe('/settings?alerts=tested#chat');
+        const slackSaved = await submit('/settings/webhook', { csrf: csrf(), kind: 'slack', url: SLACK });
+        expect(slackSaved.headers.get('location')).toBe('/settings?alerts=connected&to=slack#alerts-slack');
+        expect(stored('discord')).toBeDefined();
+        expect(stored('slack')).toBeDefined();
+        const html = await (await home('/settings')).text();
+        expect(html).toContain('Discord webhook …3456');
+        expect(html).toContain('Slack webhook …0001');
+
+        await submit('/settings/webhook/remove', { csrf: csrf(), kind: 'slack' });
+        expect(stored('slack')).toBeUndefined();
+        expect(stored('discord')).toBeDefined();
+      });
+
+      it('a Slack address pasted under Discord is pointed to the Slack row, and nothing is sent', async () => {
+        const res = await connect('discord', SLACK);
+        expect(res.status).toBe(400);
+        expect(await res.text()).toContain('That’s a Slack webhook URL. Paste it under Slack instead.');
+        expect(chat).toEqual([]);
+        expect(stored('slack')).toBeUndefined();
+      });
+
+      it('Send a test posts to that service’s webhook, and a webhook that can no longer be read still shows so it can be removed', async () => {
+        await connect('discord', HOOK);
+        clock = new Date(clock.getTime() + 31_000);
+        const res = await submit('/settings/webhook/test', { csrf: csrf(), kind: 'discord' });
+        expect(res.headers.get('location')).toBe('/settings?alerts=tested&to=discord#alerts-discord');
         expect(chat).toHaveLength(2);
-        db.prepare('UPDATE users SET webhook_sealed = ? WHERE id = ?').run('v1.AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA', userId);
+        db.prepare("UPDATE team_webhooks SET sealed = 'v1.AAAAAAAAAAAAAAAA.AAAA.AAAAAAAAAAAAAAAAAAAAAA' WHERE user_id = ?").run(userId);
         const page = await home('/settings');
         expect(page.status).toBe(200);
         expect(await page.text()).toContain('Lastcall can’t read this webhook any more');
       });
 
-      it('refuses anything but a Discord or Slack webhook, with no request sent', async () => {
-        const res = await submit('/settings/webhook', { csrf: csrf(), url: 'https://evil.example/api/webhooks/1/x' });
-        expect(res.status).toBe(400);
-        expect(await res.text()).toContain('Paste a Discord or Slack webhook');
+      it('refuses anything but that service’s webhook, an empty field included, with no request sent', async () => {
+        for (const url of ['https://evil.example/api/webhooks/1/x', '']) {
+          const res = await connect('discord', url);
+          expect(res.status).toBe(400);
+          expect(await res.text()).toContain('Paste your Discord webhook URL. It starts with https://discord.com/api/webhooks/');
+        }
+        expect((await submit('/settings/webhook', { csrf: csrf(), kind: 'teams', url: HOOK })).status).toBe(400);
         expect(chat).toEqual([]);
-        expect(stored()).toBeNull();
+        expect(stored()).toBeUndefined();
       });
 
       it("keeps nothing when the test message doesn't arrive", async () => {
         chatStatus = 404;
-        const res = await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
+        const res = await connect('discord', HOOK);
         expect(res.status).toBe(400);
         expect(await res.text()).toContain('Discord didn’t take the test message');
-        expect(stored()).toBeNull();
+        expect(stored()).toBeUndefined();
       });
 
-      it('sends at most one test every 30 seconds, and Remove forgets it; CSRF is required', async () => {
-        await submit('/settings/webhook', { csrf: csrf(), url: HOOK });
-        expect((await submit('/settings/webhook', { csrf: csrf(), url: HOOK })).status).toBe(429);
+      it('sends at most one test every 30 seconds, and Disconnect forgets it; CSRF is required', async () => {
+        await connect('discord', HOOK);
+        expect((await connect('discord', HOOK)).status).toBe(429);
         expect(chat).toHaveLength(1);
-        expect((await submit('/settings/webhook/remove', {})).status).toBe(403);
-        const removed = await submit('/settings/webhook/remove', { csrf: csrf() });
-        expect(removed.headers.get('location')).toBe('/settings?alerts=removed#chat');
-        expect(stored()).toBeNull();
+        expect((await submit('/settings/webhook/remove', { kind: 'discord' })).status).toBe(403);
+        const removed = await submit('/settings/webhook/remove', { csrf: csrf(), kind: 'discord' });
+        expect(removed.headers.get('location')).toBe('/settings?alerts=removed&to=discord#alerts-discord');
+        expect(stored()).toBeUndefined();
       });
     });
 
@@ -1288,7 +1320,7 @@ describe('timeline, hold and restore', () => {
     expect(held.headers.get('location')).toMatch(/^\/\?notice=held#live-post-[\w-]+$/);
     expect(mockPost('post_stale').status).toBe('draft');
     const after = await (await home('/?notice=held')).text();
-    expect(after).toMatch(/Held\. It(&#39;|'|’)s in your Buffer drafts\./);
+    expect(after).toContain('<b>Held.</b> It’s in your Buffer drafts and won’t publish.');
     expect(after).toMatch(/>Held: sold out, was 1 Nov, 22:30</);
     const holdId = /action="\/holds\/(\d+)\/restore"/.exec(after)![1]!;
 
@@ -1491,7 +1523,7 @@ describe('timeline, hold and restore', () => {
       expect(res.status).toBe(303);
       expect(res.headers.get('location')).toMatch(/^\/\?notice=ignored#live-post-[\w-]+$/);
       const page = await (await home('/?notice=ignored')).text();
-      expect(page).toContain('Ignored that link.');
+      expect(page).toContain('<b>Link ignored.</b>');
       expect(page).not.toContain('>Stale: sold out<');
       expect(page).toContain('>Ignored<');
       expect(ledger()).toBe(before);
@@ -1579,7 +1611,7 @@ describe('timeline, hold and restore', () => {
     const res = await submit('/posts/post_plain/hold', { csrf: csrf() });
 
     expect(res.headers.get('location')).toMatch(/^\/\?notice=not_stale#live-post-[\w-]+$/);
-    expect(await (await home('/?notice=not_stale')).text()).toContain('Only Stale posts can be held.');
+    expect(await (await home('/?notice=not_stale')).text()).toContain('<b>Nothing to hold.</b> Only Stale posts can be held');
     expect(ledger()).toBe(before);
   });
 
@@ -1589,14 +1621,14 @@ describe('timeline, hold and restore', () => {
     await submit('/posts/post_stale/hold', { csrf: csrf() });
     const again = await submit('/posts/post_stale/hold', { csrf: csrf() });
     expect(again.headers.get('location')).toMatch(/^\/\?notice=already_held#live-post-[\w-]+$/);
-    expect(await (await home('/?notice=already_held')).text()).toContain('This post is already held.');
+    expect(await (await home('/?notice=already_held')).text()).toContain('<b>Already held.</b>');
 
     const holdId = (db.prepare('SELECT id FROM holds').get() as { id: number }).id;
     await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
     const twice = await submit(`/holds/${holdId}/restore`, { csrf: csrf() });
 
     expect(twice.headers.get('location')).toMatch(/^\/\?notice=not_held#live-post-[\w-]+$/);
-    expect(await (await home('/?notice=not_held')).text()).toMatch(/This post isn(&#39;|'|’)t held any more\./);
+    expect(await (await home('/?notice=not_held')).text()).toContain('<b>Not held any more.</b>');
   });
 
   it('GET /activity?show=all lists the whole activity log, newest first; plain /activity leaves routine syncs out', async () => {

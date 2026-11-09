@@ -1,6 +1,6 @@
 # ADR-0012: Team alerts (Discord and Slack webhooks)
 
-**Status:** Accepted, 2026-11-08 · **Spec:** FR-G1 (notifications), extended
+**Status:** Accepted, 2026-11-08; **amended 2026-11-09** (Discord and Slack at once) · **Spec:** FR-G1 (notifications), extended
 
 ## Context
 Email is the only way Lastcall tells a user a post changed. Small teams that schedule in Buffer often coordinate in
@@ -29,6 +29,15 @@ address that posts a message to one channel, with no OAuth app and no key.
 - Safety review (2026-11-09): each row is re-checked against the user's current webhook just before it posts, so a
   webhook removed mid-batch gets nothing more; at most 5 rows per user and 20 per run, no new post after 15 s, and a
   5 s timeout, so one slow or broken webhook can't hold up other users or the scheduler.
+
+## Amendment, 2026-11-09: Discord and Slack at once
+A team may use both, so each user can connect one webhook per service. Migration 019 adds `team_webhooks` (user,
+service, sealed address, when it was connected) and `alert_deliveries` (per message and service: posted, attempts),
+replacing 018's single column and per-notification flags. A webhook gets only changes made after it was connected,
+instead of marking the past as posted. Each service is delivered, retried and capped (5 per user and service per run)
+on its own, so a failing Discord never holds back Slack. A webhook saved under 018 moves to its service at startup,
+where it can be decrypted to tell which it is. Settings shows one row per service; an address pasted under the wrong
+service is pointed to the right row.
 
 ## Evidence
 Discord: https://discord.com/developers/docs/resources/webhook#execute-webhook (`allowed_mentions`, 2000-character

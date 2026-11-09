@@ -121,6 +121,10 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 .sc-head { font-size: 0.8125rem; color: var(--fg-3); text-align: center; white-space: nowrap; }
 .sc-head b { color: var(--fg-2); font-weight: 650; font-variant-numeric: tabular-nums; }
 .sc-name { display: flex; align-items: center; gap: 0.5rem; min-width: 0; padding-left: 0; font-size: 0.9375rem; }
+/* Thirty days: narrow columns, the channel names stay put while the days scroll under them. */
+.sc-long { grid-template-columns: minmax(8rem, 11rem) repeat(var(--days), minmax(2.25rem, 1fr)); }
+.sc-long .sc-head { display: grid; justify-items: center; line-height: 1.25; }
+.sc-long .sc-name, .sc-long .sc-corner { position: sticky; left: 0; z-index: 1; background: var(--surface); }
 .sc-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sc-name .brand-mark, .sc-name .brand-tile { flex: none; width: 1.125rem; height: 1.125rem; }
 .sc-day { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 4px; }

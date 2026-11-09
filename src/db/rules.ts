@@ -26,19 +26,39 @@ export function setDigestTimeZone(db: Database, userId: number, timeZone: string
   db.prepare('UPDATE users SET digest_timezone = ? WHERE id = ?').run(timeZone, userId);
 }
 
-/** ADR-0012: the user's sealed chat webhook, if they set one. */
-export function webhookSealed(db: Database, userId: number): string | undefined {
-  const row = db.prepare('SELECT webhook_sealed FROM users WHERE id = ?').get(userId) as { webhook_sealed: string | null } | undefined;
-  return row?.webhook_sealed ?? undefined;
+/** The services a team alert can go to (ADR-0012). */
+export type TeamKind = 'discord' | 'slack';
+
+/** ADR-0012: the user's connected team-alert webhooks, sealed, one per service at most. */
+export function listWebhooks(db: Database, userId: number): { kind: TeamKind; sealed: string }[] {
+  return db.prepare('SELECT kind, sealed FROM team_webhooks WHERE user_id = ? ORDER BY kind').all(userId) as { kind: TeamKind; sealed: string }[];
 }
 
 /**
- * Sets or clears the chat webhook. Every change already queued counts as posted, so a new webhook starts with the next
- * change and never replays the past into the channel.
+ * Connects (or replaces) one service's webhook, or with `sealed` null disconnects it. It gets only changes made from
+ * `now` on, so connecting never replays the past into a channel.
  */
-export function setWebhook(db: Database, userId: number, sealed: string | null, now: Date): void {
+export function setWebhook(db: Database, userId: number, kind: TeamKind, sealed: string | null, now: Date): void {
+  if (sealed === null) db.prepare('DELETE FROM team_webhooks WHERE user_id = ? AND kind = ?').run(userId, kind);
+  else
+    db.prepare(
+      `INSERT INTO team_webhooks (user_id, kind, sealed, connected_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT (user_id, kind) DO UPDATE SET sealed = excluded.sealed, connected_at = excluded.connected_at`,
+    ).run(userId, kind, sealed, now.toISOString());
+}
+
+/**
+ * Moves each webhook saved before Discord and Slack could both be connected (users.webhook_sealed) into team_webhooks,
+ * under the service `kindOf` finds once it is decrypted, and clears the old column. One that can't be read is dropped.
+ */
+export function adoptLegacyWebhooks(db: Database, kindOf: (sealed: string) => TeamKind | undefined, now: Date): number {
+  const old = db.prepare('SELECT id, webhook_sealed FROM users WHERE webhook_sealed IS NOT NULL').all() as { id: number; webhook_sealed: string }[];
   db.transaction(() => {
-    db.prepare('UPDATE users SET webhook_sealed = ? WHERE id = ?').run(sealed, userId);
-    db.prepare('UPDATE notifications SET posted_at = ? WHERE user_id = ? AND posted_at IS NULL').run(now.toISOString(), userId);
+    for (const user of old) {
+      const kind = kindOf(user.webhook_sealed);
+      if (kind) db.prepare('INSERT OR IGNORE INTO team_webhooks (user_id, kind, sealed, connected_at) VALUES (?, ?, ?, ?)').run(user.id, kind, user.webhook_sealed, now.toISOString());
+      db.prepare('UPDATE users SET webhook_sealed = NULL WHERE id = ?').run(user.id);
+    }
   })();
+  return old.length;
 }

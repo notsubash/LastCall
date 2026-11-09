@@ -7,7 +7,7 @@ import type { ChannelSchedule, TimelineRow } from '../db/queue';
 import { Brand, SourceMark } from './brands';
 import { Icon, type IconName } from './icons';
 import { curly, DocLink, Layout } from './pages';
-import { badgeFor, BADGE_CHIP, type Badge } from './timeline';
+import { badgeFor, BADGE_CHIP, BADGE_TIP, type Badge } from './timeline';
 
 // Insights: the next 30 days of the queue, the last 30 days of Lastcall's work, and the coverage report (FR-H4, W5.6):
 // what Lastcall can read, and which hosts it can't.
@@ -257,11 +257,11 @@ export type ScheduleFill = {
 };
 
 /** Each channel's next 7 days: a slot is taken when a queued post is due in its minute. */
-export function scheduleFill(channels: ChannelSchedule[], now: Date): ScheduleFill[] {
+export function scheduleFill(channels: ChannelSchedule[], now: Date, window: number = SCHEDULE_DAYS): ScheduleFill[] {
   const minute = (t: Date) => Math.floor(t.getTime() / 60_000);
   return channels.map((c) => {
     const due = c.dueAts.filter((t) => t >= now);
-    const days = scheduleDates(c.schedule, c.timeZone, now, SCHEDULE_DAYS).map((d) => {
+    const days = scheduleDates(c.schedule, c.timeZone, now, window).map((d) => {
       const onSlot = new Set(d.slots.map(minute));
       return {
         date: d.date,
@@ -443,7 +443,7 @@ function Soon({ soon }: { soon: QueueInsights['soon'] }) {
                   <Brand service={p.service} />
                   <span>{p.host ?? p.channelName}</span>
                 </span>
-                <span class={`chip ${chip}`}>
+                <span class={`chip ${chip}`} data-tip={BADGE_TIP[p.badge][0]} data-tip-sub={BADGE_TIP[p.badge][1]}>
                   <Icon name={icon} />
                   {curly(p.badge)}
                 </span>
@@ -488,11 +488,11 @@ function ScheduleChart({ fill }: { fill: ScheduleFill[] }) {
             </span>
           </p>
           <div class="sc-scroll">
-            <div class="sc" style={`--days: ${days.length}`}>
+            <div class={days.length > 7 ? 'sc sc-long' : 'sc'} style={`--days: ${days.length}`}>
               <span class="sc-corner" aria-hidden="true" />
               {days.map((d) => (
                 <span class="sc-head" aria-hidden="true">
-                  {WEEKDAY.format(noon(d.date))} <b>{noon(d.date).getUTCDate()}</b>
+                  {days.length > 7 ? WEEKDAY.format(noon(d.date)).charAt(0) : WEEKDAY.format(noon(d.date))} <b>{noon(d.date).getUTCDate()}</b>
                 </span>
               ))}
               {scheduled.map((c) => (
@@ -745,7 +745,7 @@ export function InsightsPage(props: {
       </section>
 
       <section class="ins-section" aria-labelledby="ins-sched">
-        <h2 id="ins-sched">Your posting schedule, next 7 days</h2>
+        <h2 id="ins-sched">{`Your posting schedule, next ${days} days`}</h2>
         {props.schedule.length === 0 ? <p class="quiet">No channels yet.</p> : <ScheduleChart fill={props.schedule} />}
       </section>
 
