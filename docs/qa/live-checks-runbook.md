@@ -53,24 +53,18 @@ Work top to bottom. Each step says what to do, what passing looks like, and its 
 | B5 | P5-10 | Windows **Narrator** (Ctrl+Win+Enter) or NVDA: Tab through the timeline, open a post's evidence, hold one, restore it. Then keyboard only: Settings, Hush, Try | Every control is announced by name and state, focus is always visible, and nothing traps focus | 0 | |
 | B6 | P5-11 | On your phone: every page (landing, Try, timeline list and calendar, Activity, Insights, Settings, Docs, policies, the shop) | No sideways scroll, nothing cut off, every button reachable | 0 | |
 
-## C. End to end runs never done live
+## C. End to end runs
 
-These flows have automated tests but have never run against real Buffer. Run them on account A's throwaway channel with samples.
+**Automated now** (`npm run e2e`, in CI on every push): every page signed in and out, desktop and phone, with no errors, no sideways scroll, no serious axe violation, no dead link and no text broken across lines; the judge path by clicking (≤ 8 requests); the calendar (months, Next post, a sample shows once, Show evidence); FR-F7 (a held draft scheduled by hand is released); edited words restored exactly; the automatic restore after two Fresh checks; Quick Swap; Notify only; Ignore link; Check links now; team alerts with the avatar; Hush 24 h and Unhush; the 11th toggle → 429. They run against a mock Buffer, so the checks below are the ones only real Buffer, real email and real devices can prove.
 
 | # | Flow | Do | Pass | Cost | Result |
 |---|---|---|---|---|---|
-| C1 | FR-F7, "changed by you" | Hold a sample (tee sold out). In Buffer, edit the held draft's text. In Lastcall, press **Restore post** | Lastcall doesn't restore it. Activity says "Released: changed by you in Buffer". In Buffer, the draft keeps **your** text | ~2 | |
-| C2 | Automatic restore | Hold a sample. Mark the tee in stock. Don't touch anything | Restored on its own about 5 to 10 min later, at its original time; restored email | ~2 | |
-| C3 | Quick Swap | Hold a sample. On the held post, **Swap in a working link** → paste `https://lastcall-shop.subash-pandey.com/products/night-shift-tee` | Either **swapped** (Buffer's post now has the new link, every other character the same, back at its time) or "the link is also in the link card" (Bluesky made a card; correct refusal). Note which | ~2 | |
-| C4 | Team alerts | Settings → Team alerts → connect a Discord webhook (and Slack if you can). Then hold and restore a sample | Each change posts a message. Discord shows the **Lastcall avatar**. Disconnect → nothing more arrives | ~4 | |
-| C5 | Notify only | Settings → Sold out → **Notify** only. Mark the tee sold out | A Stale email and alert, the post stays scheduled in Buffer, and the ledger doesn't move | 0 | |
-| C6 | Ignore a link | On a Stale sample, **Ignore link** | The post no longer counts as Stale; no hold | 0 | |
-| C7 | Check links now | Press **Check links now** twice | The first checks, the second says to wait (5 min). No Buffer request unless an automatic action runs | 0 | |
-| C8 | Calendar | Timeline → **Calendar** with a sample | The sample shows under **Later** with its date; its card opens | 0 | |
-| C9 | Delete my data | With one sample held: Settings → **Delete my data** | The held sample is restored or deleted first. You're signed out, and signing in again starts fresh | ~3 | |
-| C10 | Other browsers | Timeline calendar, post cards, Hush confirm and tooltips in **Firefox** and on **iPhone Safari** (popovers) | Cards open and close; no dead buttons | 0 | |
-| C11 | Easter egg | On the phone, on `/jobs/barista`: open the hint, type a wrong guess and press Enter, then the right one | Nudge, then the card, then the hidden role page opens | 0 | |
-| C12 | Cold judge run | Someone who has never seen Lastcall does A7's path on prod, with no help, on their own account or B after deleting its data | They finish without asking you anything. Note where they hesitated | 8 | |
+| C1 | FR-F7 on real Buffer | Hold a sample. In Buffer, **schedule the held draft yourself** (or remove its `held:` tag). In Lastcall, **Restore post** | "Left as you changed it."; Buffer keeps your time. (Only editing the words doesn't count as a change: a restore keeps your new words.) | ~2 | |
+| C2 | Quick Swap on Bluesky | Hold a sample, then **Swap in another link** with the night-shift tee | Swapped, or refused because Bluesky made a link card. Note which | ~2 | |
+| C3 | Team alerts, real | Connect your Discord (and Slack) webhook on production, then hold and restore a sample | The Lastcall avatar shows on every message | ~4 | |
+| C4 | Other browsers | Calendar cards, Hush confirm and tooltips in Firefox and on iPhone Safari | Cards open and close; no dead buttons | 0 | |
+| C5 | Delete my data | With a sample held: Settings → Delete my data | Sample restored or deleted first, signed out, signing in starts fresh | ~3 | |
+| C6 | Cold judge run | Someone new does A7's path alone | They finish without asking. Note where they hesitated | 8 | |
 
 ## What to send back
 
