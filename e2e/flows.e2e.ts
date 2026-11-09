@@ -164,6 +164,14 @@ test('calendar: a changed month and a switch to List stay put while the page ref
   await page.waitForTimeout(7000);
   await expect(title).toHaveText(second);
   expect(redraws, 'one change of month draws the calendar once').toBe(1);
+  // The month name is there to read, not left flipped away or faded out
+  const look = () => page.locator('#cal-title').evaluate((el) => ({ opacity: getComputedStyle(el).opacity, transform: getComputedStyle(el).transform, animations: el.getAnimations().length }));
+  expect(await look()).toEqual({ opacity: '1', transform: 'none', animations: 0 });
+  // Two quick presses, then a refresh tick: still a readable month name
+  await page.getByRole('link', { name: 'Next month' }).click();
+  await page.getByRole('link', { name: 'Next month' }).click();
+  await page.waitForTimeout(4000);
+  expect(await look()).toEqual({ opacity: '1', transform: 'none', animations: 0 });
 
   await page.getByRole('link', { name: 'List' }).click();
   await expect(page.locator('#live-calendar')).toHaveCount(0);

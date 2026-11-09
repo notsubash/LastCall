@@ -211,7 +211,8 @@ export const UI_SCRIPT = `(() => {
       const current = document.getElementById(a.dataset.swap);
       const dir = a.dataset.dir === 'prev' ? -1 : 1;
       const focused = current.contains(document.activeElement);
-      const oldTitle = current.querySelector('[data-swap-flip]')?.textContent;
+      const oldTitleEl = current.querySelector('[data-swap-flip]');
+      const titleBox = oldTitleEl?.getBoundingClientRect();
       const oldBoard = current.querySelector('[data-swap-cells]');
       const boardBox = oldBoard?.getBoundingClientRect();
       // A shorter month would pull the page up under you: the part keeps at least the height it had
@@ -253,26 +254,25 @@ export const UI_SCRIPT = `(() => {
           }
         });
       }
+      // The title flips like the board: the old name leaves as a copy over the new one, which flips in a beat later.
+      // The new name's own text never changes, so nothing can leave it hidden.
       const title = next.querySelector('[data-swap-flip]');
-      let landTitle = () => {};
-      if (title && oldTitle && oldTitle !== title.textContent) {
-        const newTitle = title.textContent;
-        title.textContent = oldTitle;
-        landTitle = () => { title.textContent = newTitle; };
-        const out = title.animate([{ transform: 'none', opacity: 1 }, { transform: 'perspective(240px) rotateX(' + 80 * dir + 'deg)', opacity: 0 }], { duration: SWAP.flipOut, easing: 'ease-in', fill: 'forwards' });
-        anims.push(out);
-        out.finished.then(() => {
-          landTitle();
-          anims.push(title.animate([{ transform: 'perspective(240px) rotateX(' + -80 * dir + 'deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SWAP.flipIn, easing: OUT }));
-          out.cancel();
-        }, () => {});
+      let titleGhost = null;
+      if (title && oldTitleEl && titleBox && oldTitleEl.textContent !== title.textContent) {
+        const here = next.getBoundingClientRect();
+        titleGhost = oldTitleEl;
+        titleGhost.removeAttribute('id');
+        titleGhost.setAttribute('aria-hidden', 'true');
+        Object.assign(titleGhost.style, { position: 'absolute', left: titleBox.left - here.left + 'px', top: titleBox.top - here.top + 'px', margin: '0', zIndex: '1', pointerEvents: 'none' });
+        next.append(titleGhost);
+        anims.push(titleGhost.animate([{ transform: 'none', opacity: 1 }, { transform: 'perspective(240px) rotateX(' + 80 * dir + 'deg)', opacity: 0 }], { duration: SWAP.flipOut, easing: 'ease-in', fill: 'forwards' }));
+        anims.push(title.animate([{ transform: 'perspective(240px) rotateX(' + -80 * dir + 'deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SWAP.flipIn, delay: SWAP.flipOut * 0.7, easing: OUT, fill: 'backwards' }));
       }
-      const done = () => { ghost?.remove(); landTitle(); next.classList.remove('swap-quiet'); };
-      swapping = { finish: () => { anims.forEach((x) => x.finish()); done(); swapping = null; } };
+      // Done, or cut short by the next press: every animation is cancelled (never left holding its end) and the copies go
+      const done = () => { anims.forEach((x) => x.cancel()); ghost?.remove(); titleGhost?.remove(); next.classList.remove('swap-quiet'); };
+      swapping = { finish: () => { done(); swapping = null; } };
       const mine = swapping;
-      // The title's second half is added once its first ends: wait for that too
       await Promise.allSettled(anims.map((x) => x.finished));
-      await new Promise((r) => setTimeout(r, SWAP.flipIn));
       if (swapping === mine) mine.finish();
     } catch {
       location.href = a.href;
