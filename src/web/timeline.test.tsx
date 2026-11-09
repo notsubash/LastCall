@@ -3,7 +3,7 @@ import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
 import { activityDays } from './activity';
 import { curly } from './pages';
-import { ago, badgeFor, calendarDays, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanFacts, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
+import { ago, badgeFor, calendarMonth, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanFacts, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
 import { UI_SCRIPT } from './pages';
 
 /** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
@@ -69,7 +69,7 @@ describe('ago', () => {
   });
 });
 
-describe('calendarDays', () => {
+describe('calendarMonth', () => {
   const now = new Date('2026-11-01T10:00:00Z');
   const ev = (displayUrl: string, over: Partial<LinkEvidence> = {}): LinkEvidence => ({ displayUrl, evidence: [], ignored: false, ...over });
   const decided = (verdict: 'fresh' | 'stale') => ({ verdict, reason: '', tierUsed: 1 as const, conflicts: [], decidedAt: now });
@@ -84,26 +84,48 @@ describe('calendarDays', () => {
     row({ postId: 'c', dueAt: '2026-12-05T09:00:00Z', links: [ev('https://shop.example.com/c')] }),
     row({ postId: 'd', dueAt: '2026-10-31T09:00:00Z', links: [ev('https://blog.test/e', { resolvedUrl: 'https://www.blog.test/event' })] }),
     row({ postId: 'e', dueAt: '2026-11-02T09:00:00Z', links: [] }),
+    row({ postId: 'sample', dueAt: '2027-05-09T16:49:00Z', links: [ev('https://shop.example.com/tee')] }),
   ];
-  const days = calendarDays(rows, now);
 
-  it('is the next 30 days in the channel time zone, today first', () => {
-    expect(days).toHaveLength(30);
-    expect(days[0]).toMatchObject({ day: '2026-11-01', today: true });
-    expect(days[1]).toMatchObject({ day: '2026-11-02', today: false, links: [] });
-    expect(days[29]!.day).toBe('2026-11-30');
+  it('is this month as whole weeks, Monday first, with the days of the months around it marked out', () => {
+    const { month, thisMonth, prev, next, days } = calendarMonth(rows, now);
+    expect([month, thisMonth, prev, next]).toEqual(['2026-11', '2026-11', '2026-10', '2026-12']);
+    // 1 Nov 2026 is a Sunday: the grid starts Monday 26 Oct and ends Sunday 6 Dec, 6 whole weeks
+    expect(days).toHaveLength(42);
+    expect(days[0]).toMatchObject({ day: '2026-10-26', inMonth: false, past: true });
+    expect(days[6]).toMatchObject({ day: '2026-11-01', inMonth: true, today: true, past: false });
+    expect(days.at(-1)).toMatchObject({ day: '2026-12-06', inMonth: false });
   });
 
   it('puts each counted link on its post’s day, in time order: a held post is Held, an earlier one shows today', () => {
-    expect(days[0]!.links).toEqual([
+    const { days } = calendarMonth(rows, now);
+    const on = (day: string) => days.find((d) => d.day === day)!.links;
+    expect(on('2026-11-01')).toEqual([
       { postId: 'd', index: 0, time: '09:00', host: 'blog.test', badge: 'Not checked yet' },
       { postId: 'a', index: 0, time: '14:30', host: 'shop.example.com', badge: 'Stale' },
     ]);
-    expect(days[2]!.links).toEqual([{ postId: 'b', index: 0, time: '09:00', host: 'eventbrite.com', badge: 'Held' }]);
+    expect(on('2026-11-03')).toEqual([{ postId: 'b', index: 0, time: '09:00', host: 'eventbrite.com', badge: 'Held' }]);
+    // A grid day in the next month still shows its posts
+    expect(on('2026-12-05')).toEqual([{ postId: 'c', index: 0, time: '09:00', host: 'shop.example.com', badge: 'Not checked yet' }]);
   });
 
-  it('leaves out ignored links, posts without links and posts after the 30 days', () => {
-    expect(days.flatMap((d) => d.links).map((l) => l.postId)).toEqual(['d', 'a', 'b']);
+  it('leaves out ignored links and posts without links', () => {
+    const ids = calendarMonth(rows, now).days.flatMap((d) => d.links).map((l) => l.postId);
+    expect(ids).toEqual(['d', 'a', 'b', 'c']);
+  });
+
+  it('shows any month asked for, and points to the next post after the last day shown', () => {
+    expect(calendarMonth(rows, now).nextPost).toMatchObject({ month: '2027-05', dueAt: '2027-05-09T16:49:00Z' });
+    const may = calendarMonth(rows, now, '2027-05');
+    expect(may.month).toBe('2027-05');
+    expect(may.days.find((d) => d.day === '2027-05-09')!.links.map((l) => l.postId)).toEqual(['sample']);
+    expect(may.nextPost).toBeUndefined();
+    // Nothing between December's grid and May: December points straight at the sample
+    expect(calendarMonth(rows, now, '2026-12').nextPost?.month).toBe('2027-05');
+  });
+
+  it.each(['2026-13', 'nope', '2026-1', ''])('a month like %j means this month', (asked) => {
+    expect(calendarMonth(rows, now, asked).month).toBe('2026-11');
   });
 });
 
@@ -778,7 +800,7 @@ describe('list or calendar, evidence on request, and checking now', () => {
   const counts = Object.fromEntries(['Not checked yet', 'No link', 'Fresh', 'Stale', "Can't check", 'Checking', 'Held'].map((b) => [b, 0])) as Record<Badge, number>;
   const now = new Date('2026-10-30T12:00:00Z');
   const linked = row({ postId: 'p-cal', sample: true, links: [{ displayUrl: 'https://shop.example.com/a', evidence: [], ignored: false }] });
-  const render = async (props: { view?: 'list' | 'calendar'; openEvidence?: string; checkWait?: number } = {}) =>
+  const render = async (props: { view?: 'list' | 'calendar'; month?: string; openEvidence?: string; checkWait?: number } = {}) =>
     String(await (<TimelinePage email="u@example.com" groups={groupByDay([linked])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} {...props} />).toString());
 
   it('shows the list by default, and the calendar instead of the rows when asked; the live reload keeps the view', async () => {
@@ -791,22 +813,36 @@ describe('list or calendar, evidence on request, and checking now', () => {
     expect(calendar).toContain('content="3;url=/?live=1&amp;view=calendar"');
   });
 
-  it('a post after the 30 days (a sample, 6 months out) shows under Later, with its date and its card', async () => {
+  it('the calendar moves by month, and a post months out is one press away: Next post jumps to its month', async () => {
     const later = row({ postId: 'p-later', sample: true, dueAt: '2027-05-01T09:00:00Z', links: [{ displayUrl: 'https://shop.example.com/tee', evidence: [], ignored: false }] });
-    const html = String(
-      await (<TimelinePage email="u@example.com" groups={groupByDay([linked, later])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} view="calendar" />).toString(),
-    );
-    const strip = html.slice(html.indexOf('class="cal-later"'));
-    expect(html).toContain('class="cal-later"');
-    expect(strip).toContain('Sat, 1 May 2027');
-    expect(strip).toMatch(/popovertarget="pc-p-later"/);
-    expect(html).toContain('id="pc-p-later"');
-    // Nothing after the 30 days: no strip
-    expect(await render({ view: 'calendar' })).not.toContain('class="cal-later"');
+    const page = async (month?: string) =>
+      String(
+        await (
+          <TimelinePage email="u@example.com" groups={groupByDay([linked, later])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} view="calendar" {...(month && { month })} />
+        ).toString(),
+      );
+    const october = await page();
+    expect(october).toContain('October 2026');
+    expect(october).toContain('href="/?view=calendar&amp;month=2026-11#live-calendar"');
+    expect(october).not.toContain('aria-label="Previous month"');
+    // The month ends on Sunday 1 Nov: the next post is in November, then May
+    expect(october).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2026-11#live-calendar">Next post: Mon 2 Nov/);
+    expect(october).toContain('No posts with links this month.');
+    const november = await page('2026-11');
+    expect(november).toMatch(/class="button small cal-jump" href="\/\?view=calendar&amp;month=2027-05#live-calendar">Next post: Sat 1 May/);
+    expect(november).not.toContain('popovertarget="pc-p-later"');
+
+    const may = await page('2027-05');
+    expect(may).toContain('May 2027');
+    expect(may).toContain('popovertarget="pc-p-later"');
+    expect(may).toContain('aria-label="Previous month"');
+    expect(may).toContain('only its sample posts show');
+    // An action from the card comes back to this month
+    expect(may).toMatch(/<input type="hidden" name="month" value="2027-05"\/>/);
   });
 
   it('a calendar card has no evidence of its own: it links to the row with its evidence open', async () => {
-    const calendar = await render({ view: 'calendar' });
+    const calendar = await render({ view: 'calendar', month: '2026-11' });
     expect(calendar).toContain('href="/?evidence=p-cal#live-post-p-cal"');
     expect(calendar).not.toContain('<dt>Tier</dt>');
     expect(await render({ openEvidence: 'p-cal' })).toMatch(/<details open/);

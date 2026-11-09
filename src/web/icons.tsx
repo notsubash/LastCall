@@ -7,7 +7,7 @@ export const ICON_NAMES = [
   'check-circle', 'warning-circle', 'pause-circle', 'question', 'circle-notch', 'hourglass-medium', 'link-break', 'link',
   'calendar-dots', 'flask', 'binoculars', 'pulse', 'gear-six', 'sun', 'moon', 'arrow-up-right', 'arrow-square-out',
   'snowflake', 'trash', 'envelope-simple', 'sign-in', 'sign-out', 'arrow-counter-clockwise', 'magnifying-glass',
-  'caret-down', 'caret-right', 'storefront', 'shield-check', 'clock', 'seal-check', 'play', 'pause', 'check', 'x', 'info',
+  'caret-down', 'caret-left', 'caret-right', 'storefront', 'shield-check', 'clock', 'seal-check', 'play', 'pause', 'check', 'x', 'info',
   'lock-simple', 'paper-plane-tilt', 'eye-slash', 'broadcast', 'lightning', 'cursor-click', 'file-text', 'hand-palm',
   'monitor', 'arrow-right', 'arrows-clockwise', 'tag',
   'shopping-bag', 'ticket', 'briefcase', 'calendar-x', 'file-x', 'arrow-bend-up-right', 'video-camera-slash',

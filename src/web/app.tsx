@@ -258,7 +258,10 @@ export function createApp(deps: AppDeps): Hono {
     const asked = c.req.query('view');
     if (asked === 'calendar') setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
     if (asked === 'list') deleteCookie(c, VIEW_COOKIE, { path: '/' });
-    const view = asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar') ? 'calendar' : 'list';
+    // A post's evidence lives in the list: "Show evidence" from a calendar card opens it there, and keeps the calendar remembered
+    const evidence = c.req.query('evidence');
+    const view = !evidence && (asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar')) ? 'calendar' : 'list';
+    const month = c.req.query('month');
     const rows = withRestoreWait(db, user.id, listTimeline(db, user.id), now());
     const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
     for (const row of rows) counts[badgeFor(row)] += 1;
@@ -281,6 +284,7 @@ export function createApp(deps: AppDeps): Hono {
         notice={c.req.query('notice')}
         {...(/^\d{1,5}$/.test(c.req.query('n') ?? '') && { noticeCount: Number(c.req.query('n')) })}
         view={view}
+        {...(month && { month })}
         {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
         checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
       />,
@@ -351,7 +355,13 @@ export function createApp(deps: AppDeps): Hono {
   };
 
   /** A timeline form sent from the calendar says so, and its answer comes back to the calendar. */
-  const viewQuery = async (c: Context) => ((await c.req.parseBody())['view'] === 'calendar' ? 'view=calendar&' : '');
+  /** Back to the view a form came from: the calendar, on the month it showed. */
+  const viewQuery = async (c: Context) => {
+    const form = await c.req.parseBody();
+    if (form['view'] !== 'calendar') return '';
+    const month = typeof form['month'] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(form['month']) ? `month=${form['month']}&` : '';
+    return `view=calendar&${month}`;
+  };
 
   /** Runs a hold or restore and redirects with its notice to the post it acted on; an unknown post or hold is a 404. */
   const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>, postId: (userId: number) => string | undefined) => {

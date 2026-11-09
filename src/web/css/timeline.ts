@@ -63,18 +63,19 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-wrap { container: cal / inline-size; margin-top: 1rem; }
 .cal-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
 .cal-head h2 { font-size: 1.5rem; letter-spacing: -0.02em; }
-.cal-head h2 span { color: var(--fg-3); font-weight: 500; }
 .cal-count { margin: 0; color: var(--fg-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .cal-count b { color: var(--fg); font-weight: 650; }
-.cal-later { margin-top: 1.25rem; padding: 1rem 1.25rem; border: 1px dashed var(--line-2); border-radius: var(--r); }
-.cal-later h3 { margin: 0; font-size: 1rem; }
-.cal-later-note { margin: 0.125rem 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
-.cal-later-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
-.cal-later-list .cal-chip { width: auto; max-width: 100%; }
-.cal-later-date { font-weight: 650; }
+.cal-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-right: auto; }
+.cal-nav .button.small { min-height: 44px; min-width: 44px; justify-content: center; }
+.cal-jump { gap: 0.375rem; }
+.cal-head { align-items: center; }
+.cal-note, .cal-empty { margin: 0 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .cal-day { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 6.5rem; padding: 0.5rem; background: var(--surface); }
-.cal-day.is-weekend, .cal-pad { background: color-mix(in srgb, var(--surface) 95%, var(--fg)); }
+.cal-day.is-weekend { background: color-mix(in srgb, var(--surface) 95%, var(--fg)); }
+/* The days of the month before and after: there, but quiet */
+.cal-day.is-out { background: color-mix(in srgb, var(--surface) 88%, var(--bg)); }
+.cal-day.is-out .cal-dn, .cal-day.is-past:not(.is-today) .cal-dn { color: var(--fg-3); font-weight: 500; background: none; box-shadow: none; }
 .cal-date { display: flex; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.75rem; color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-wd { margin-right: auto; font-weight: 500; }
 .cal-dn { position: relative; display: inline-grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 0.25rem; border-radius: 5px; font-size: 0.9375rem; font-weight: 650; color: var(--fg);
@@ -136,7 +137,7 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
   .cal-day.is-weekend { background: none; }
   .cal-day.is-today { background: none; }
   .cal-day.is-today::after { display: none; }
-  .cal-day.is-quiet:not(.is-today), .cal-pad { display: none; }
+  .cal-day.is-quiet:not(.is-today), .cal-day.is-out { display: none; }
   .cal-date { flex: none; flex-direction: column; align-items: flex-start; gap: 0.25rem; width: 3rem; }
   .cal-wd { margin: 0; }
   .cal-links { flex: 1; min-width: 0; }
