@@ -12,12 +12,15 @@ const BRAND = 'Lastcall Shop';
 const DAY_MS = 86_400_000;
 const FLAKY_DELAY_MS = 11_000;
 const PRICE = '25.00';
+/** Where the builder's easter egg sends people: the person who made Lastcall. */
+const BUILDER_URL = 'https://github.com/notsubash';
 const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock');
 
 // Lastcall's own merch shop: white paper, black ink, the pink lift. The tee's print is the logo's stack, the gig's date
 // is split-flap tiles, a deleted product leaves a dashed gap. The demo control sits apart, at the foot, in black.
-// A few things to play with, in plain HTML and CSS (no script): the last-orders bell in the header, colour swatches
-// that recolour the drawing, a ticket stub that tears off, date tiles that flip on hover, a teapot that pours.
+// A few things to play with, in plain HTML and CSS: colour swatches that recolour the drawing, a ticket stub that
+// tears off, date tiles that flip on hover, a teapot that pours. The jobs pages hide the builder's own easter egg, the
+// shop's one script: guess the dream company and an extra open role appears (/jobs/the-builder).
 const STYLE = `*, *::before, *::after { box-sizing: border-box; }
 html { overflow-x: clip; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #0a0a0a; background: #fafafa; overflow-wrap: anywhere; }
@@ -87,6 +90,16 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .facts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; }
 .facts li, .facts li:last-child { padding: 0.25rem 0.75rem; border: 0; border-radius: 999px; background: #f0f0f0; font: 500 0.875rem/1.4 system-ui, sans-serif; }
 .duties { font-size: 1.0625rem; }
+/* The builder's easter egg: a quiet hint under the role, a card that appears for the right guess. */
+.psst { max-width: 44rem; margin-top: 1.5rem; font: 0.9375rem/1.5 system-ui, sans-serif; color: #737373; }
+.psst summary { display: inline-flex; align-items: center; min-height: 44px; cursor: pointer; }
+.psst input { width: min(100%, 18rem); min-height: 44px; margin-top: 0.25rem; padding: 0 0.875rem; border: 1px solid #d4d4d4; border-radius: 8px; font: inherit; color: #0a0a0a; background: #fff; }
+.psst output { display: block; min-height: 1.5em; margin-top: 0.25rem; }
+.dream-card { max-width: 44rem; margin-top: 1.25rem; padding: 1.5rem 2rem; border-radius: 16px; background: #0a0a0a; color: #fafafa; animation: arrive 480ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.dream-card h3 { margin: 0 0 0.5rem; font-size: 1.375rem; letter-spacing: -0.02em; }
+.dream-card p { margin: 0; color: #d4d4d4; }
+.dream-card a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.75rem; font-weight: 600; color: #fafafa; }
+@keyframes arrive { from { opacity: 0; translate: 0 12px; } }
 
 /* The stamp: lands on the drawing, the ticket or the role. */
 .stamped { position: relative; }
@@ -96,16 +109,7 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 /* The toys. Each is a real input, hidden, its label the thing you press. */
 .egg { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.masthead-in { position: relative; }
-.bell { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; color: #737373; transition: background-color 120ms ease; }
-.bell:hover { background: #f0f0f0; }
-.bell-art { width: 28px; height: 28px; transform-origin: 50% 12%; }
-.egg:focus-visible + label, .swatch:has(.egg:focus-visible) { outline: 2px solid #0a0a0a; outline-offset: 2px; }
-#bell:checked + .bell .bell-art { animation: ring 900ms cubic-bezier(0.3, 0.6, 0.4, 1); }
-@keyframes ring { 15% { transform: rotate(18deg); } 35% { transform: rotate(-15deg); } 55% { transform: rotate(10deg); } 75% { transform: rotate(-5deg); } }
-.last-orders { position: absolute; right: 1.5rem; top: calc(100% + 0.75rem); z-index: 5; margin: 0; padding: 0.625rem 1rem; border-radius: 10px; font: 0.9375rem/1.4 system-ui, sans-serif; color: #fafafa; background: #0a0a0a; box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.5); opacity: 0; translate: 0 -6px; pointer-events: none; transition: opacity 200ms ease, translate 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.last-orders b { color: #ff5fae; }
-#bell:checked ~ .last-orders { opacity: 1; translate: 0 0; }
+.swatch:has(.egg:focus-visible) { outline: 2px solid #0a0a0a; outline-offset: 2px; }
 .swatches { display: flex; align-items: center; gap: 0.5rem; margin: 1.25rem 0 0; padding: 0; border: 0; }
 .swatches legend { float: left; margin-right: 0.5rem; padding: 0; font: 600 0.875rem/2 system-ui, sans-serif; color: #737373; }
 .swatch { width: 2rem; height: 2rem; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); cursor: pointer; transition: transform 150ms cubic-bezier(0.3, 1.4, 0.5, 1); }
@@ -166,16 +170,6 @@ const Sign = () => (
   </svg>
 );
 
-/** The last-orders bell: a brass bell on a bracket. */
-const Bell = () => (
-  <svg class="bell-art" viewBox="0 0 32 32" aria-hidden="true">
-    <path d="M16 4v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-    <path d="M8 22c0-2 1.5-3 1.5-7a6.5 6.5 0 0 1 13 0c0 4 1.5 5 1.5 7Z" fill="#f2b84b" stroke="#8a5a12" stroke-width="1.5" stroke-linejoin="round" />
-    <path d="M6.5 22h19" stroke="#8a5a12" stroke-width="2" stroke-linecap="round" />
-    <circle cx="16" cy="25.5" r="2" fill="#8a5a12" />
-  </svg>
-);
-
 /** The teapot: pink, with a stream and a cup that fills while it pours. */
 const Teapot = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
@@ -198,6 +192,44 @@ const Teapot = () => (
   </svg>
 );
 
+/**
+ * The builder's easter egg, the shop's one script: type the dream company anywhere on a jobs page (or into the hint's
+ * field on a phone) and a card appears with one more open role. A wrong guess gets a nudge; nothing is sent anywhere.
+ * The answer is kept reversed so the demo pages never name the platform (CLAUDE.md branding); only the role page does.
+ */
+const EGG_SCRIPT = `(() => {
+  const card = document.getElementById('dream-card'), field = document.getElementById('dream'), said = document.getElementById('dream-said');
+  const reveal = () => { if (!card.hidden) return; card.hidden = false; said.textContent = 'You got it.'; card.querySelector('h3').focus(); };
+  const answer = 'reffub'.split('').reverse().join('');
+  let typed = '';
+  addEventListener('keydown', (e) => {
+    if (e.target === field || e.key.length !== 1) return;
+    typed = (typed + e.key.toLowerCase()).slice(-answer.length);
+    if (typed === answer) reveal();
+  });
+  field.addEventListener('input', () => { if (field.value.trim().toLowerCase() === answer) reveal(); });
+  field.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && field.value.trim() && card.hidden) said.textContent = 'Not quite. It’s the one Lastcall is built on.';
+  });
+})();`;
+
+/** The hint and the hidden card under every jobs page. */
+const DreamEgg = () => (
+  <>
+    <details class="psst">
+      <summary>Psst. The person who built Lastcall has a dream company. Can you guess it?</summary>
+      <input id="dream" type="text" autocomplete="off" spellcheck={false} aria-label="Your guess" placeholder="Type a company" />
+      <output id="dream-said" for="dream" aria-live="polite" />
+    </details>
+    <div class="dream-card" id="dream-card" hidden>
+      <h3 tabindex={-1}>One more open role</h3>
+      <p>You guessed it. Lastcall was built by Subash Pandey, who’s looking for their next role in AI, and working there would be the dream.</p>
+      <a href="/jobs/the-builder">Read the role</a>
+    </div>
+    <script dangerouslySetInnerHTML={{ __html: EGG_SCRIPT }} />
+  </>
+);
+
 /** Each product's one-liner under Add to bag. */
 const NOTES: Record<string, string> = {
   'lastcall-tee': 'Soft, black, always in stock. Until it isn’t, and then your post knows first.',
@@ -207,7 +239,7 @@ const NOTES: Record<string, string> = {
   'sold-out-tee': 'So popular it never came back. Lastcall would have told you.',
 };
 
-/** The colours a tee or cap can be tried in: they only recolour the drawing. */
+/** The colours a tee, hoodie or cap can be tried in: they only recolour the drawing. Pink is the cap's alone. */
 const SWATCHES: [string, string][] = [
   ['ink', '#0a0a0a'],
   ['pink', '#ff5fae'],
@@ -251,14 +283,6 @@ function render(title: string, jsonLd: object | null, body: Child, section?: 'sh
                   </a>
                 ))}
               </nav>
-              <input type="checkbox" id="bell" class="egg" />
-              <label for="bell" class="bell" title="Ring for last orders">
-                <Bell />
-                <span class="sr">Ring the bell for last orders</span>
-              </label>
-              <p class="last-orders" role="status">
-                <b>Last orders!</b> Everything in the window is still true.
-              </p>
             </div>
           </div>
         </header>
@@ -303,7 +327,7 @@ function Toggle({ id, state }: { id: string; state: string }) {
   );
 }
 
-/** The tee, drawn: its print is the logo's stack of squares, one lifted out in pink. */
+/** The tee, drawn: its print is the logo's stack of squares, one lifted out in bone. */
 const TeeArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
     <path class="dye" d="M70 30 L40 42 L18 78 L44 90 L54 76 L54 176 L146 176 L146 76 L156 90 L182 78 L160 42 L130 30 Q100 52 70 30 Z" fill="#0a0a0a" />
@@ -312,23 +336,23 @@ const TeeArt = () => (
     <rect x="80" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="99" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="100" y="93" width="14" height="14" rx="3" fill="none" stroke="#737373" stroke-width="2" stroke-dasharray="3.5 3" />
-    <rect x="105" y="84" width="16" height="16" rx="4" fill="#ff5fae" transform="rotate(12 113 92)" />
+    <rect x="105" y="84" width="16" height="16" rx="4" fill="#e9e4da" transform="rotate(12 113 92)" />
   </svg>
 );
 
-/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, pink cuffs and hem. */
+/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, bone hood, cuffs and hem. */
 const HoodieArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
-    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#ff5fae" />
+    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#e9e4da" />
     <path class="dye" d="M64 50 38 62 22 150 22 168 46 168 54 104 58 94V180H142V94L146 104 154 168 178 168 178 150 162 62 136 50Q118 70 100 72Q82 70 64 50Z" fill="#0a0a0a" />
     <path d="M80 58Q100 34 120 58Q110 70 100 70Q90 70 80 58Z" fill="#262626" />
     <path d="M93 70 91 104M107 70 109 104" stroke="#fafafa" stroke-width="3" stroke-linecap="round" />
     <circle cx="91" cy="106" r="3" fill="#fafafa" />
     <circle cx="109" cy="106" r="3" fill="#fafafa" />
     <path d="M70 136H130L138 166H62Z" fill="none" stroke="rgb(255 255 255 / 0.22)" stroke-width="2.5" stroke-linejoin="round" />
-    <rect x="58" y="176" width="84" height="10" rx="3" fill="#ff5fae" />
-    <rect x="22" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
-    <rect x="154" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
+    <rect x="58" y="176" width="84" height="10" rx="3" fill="#e9e4da" />
+    <rect x="22" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
+    <rect x="154" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
   </svg>
 );
 
@@ -477,9 +501,9 @@ export function createShopApp(deps: {
               )}
               <fieldset class="swatches">
                 <legend>Pick a mood</legend>
-                {SWATCHES.map(([name, color], i) => (
+                {SWATCHES.filter(([name]) => name !== 'pink' || handle === 'lastcall-cap').map(([name, color]) => (
                   <label class="swatch" style={`--c: ${color}`}>
-                    <input type="radio" name="dye" value={name} class="egg" checked={i === (handle === 'lastcall-cap' ? 1 : 0)} />
+                    <input type="radio" name="dye" value={name} class="egg" checked={name === (handle === 'lastcall-cap' ? 'pink' : 'ink')} />
                     <span class="sr">{name}</span>
                   </label>
                 ))}
@@ -561,6 +585,36 @@ export function createShopApp(deps: {
     });
   });
 
+  // The easter egg's role (DreamEgg): a real JobPosting a year out, so a post linking here reads Fresh. Not in /jobs.json.
+  shop.get('/jobs/the-builder', (c) => {
+    const validThrough = fromNow(365);
+    return c.html(
+      render(
+        'Open to work',
+        { '@type': 'JobPosting', title: 'AI engineer, open to work', validThrough, hiringOrganization: { '@type': 'Organization', name: 'Buffer, ideally' } },
+        <article class="role">
+          <p class="kicker">Careers at {BRAND} · the hidden one</p>
+          <h2>Open to work: the person who built Lastcall</h2>
+          <ul class="facts">
+            <li>Subash Pandey</li>
+            <li>AI engineering</li>
+            <li>Dream company: Buffer</li>
+          </ul>
+          <ul class="duties">
+            <li>Built Lastcall alone for Buffer Commit: it reads a queue, checks every link, and holds a post before it goes out wrong.</li>
+            <li>Writes the rules first and the tests before the code. Verdicts here follow rules, never guesses.</li>
+            <li>Ships carefully: never publishes for you, never changes a word, never spends a request it doesn’t need.</li>
+          </ul>
+          <a class="buy" href={BUILDER_URL} rel="noopener">
+            Say hello
+          </a>
+          <p class="note">Lastcall checks this page like any job post. It stays Fresh until Subash is hired.</p>
+        </article>,
+        'jobs',
+      ),
+    );
+  });
+
   shop.get('/jobs/:slug', (c) => {
     const slug = c.req.param('slug');
     const job = findJob(slug);
@@ -582,12 +636,13 @@ export function createShopApp(deps: {
             </ul>
             <ul class="duties">
               <li>Pull a good espresso at 23:00 without asking why.</li>
-              <li>Ring the bell at last orders. Gently.</li>
+              <li>Close up at last orders. Gently.</li>
             </ul>
             <span class="buy" {...(job.openDays <= 0 && { 'aria-disabled': 'true' })}>
               {job.openDays > 0 ? 'Apply' : 'No longer taking applications'}
             </span>
           </article>
+          <DreamEgg />
           {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
         'jobs',

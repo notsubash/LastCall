@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import type { Config } from '../config';
 import { parseJsonLd } from '../core/parse/jsonld';
 import { parseShopifyJs } from '../core/parse/shopify';
+import { decide } from '../core/verdict/decide';
 import { openDb } from '../db/db';
 import { createApp, type AppDeps } from '../web/app';
 import { HOODIE_SMALL_VARIANT_ID } from './catalogue';
@@ -83,11 +84,10 @@ describe('demo shop', () => {
     expect(res.headers.get('location')).toBe(to);
   });
 
-  it('its toys are visible and need no script: the bell, the swatches, the ticket stub, the teapot, a friendly 404', async () => {
+  it('its toys are visible and need no script: the swatches, the ticket stub, the teapot, a friendly 404', async () => {
     const tee = await (await shop.request('/products/lastcall-tee')).text();
-    expect(tee).toContain('for="bell"');
-    expect(tee).toContain('Last orders!');
-    expect([...tee.matchAll(/name="dye" value="(\w+)"/g)].map((m) => m[1])).toEqual(['ink', 'pink', 'violet', 'bone']);
+    expect(tee).not.toContain('for="bell"');
+    expect([...tee.matchAll(/name="dye" value="(\w+)"/g)].map((m) => m[1])).toEqual(['ink', 'violet', 'bone']);
     expect(tee).toContain('href="/teapot"');
     expect(tee).not.toMatch(/<script(?! type="application\/ld\+json")/);
     expect(await (await shop.request('/events/lastcall-live')).text()).toContain('for="tear"');
@@ -212,6 +212,51 @@ describe('demo shop catalogue', () => {
 
     expect(ld).toMatchObject({ '@type': 'Event', eventStatus, startDate: new Date(now().getTime() + 30 * day).toISOString() });
     if (offers) expect(ld.offers).toEqual(offers);
+  });
+
+  it.each(['/products/lastcall-tee', '/products/night-shift-tee', '/products/two-tone-hoodie', '/products/sold-out-tee'])(
+    '%s: the drawing and its swatches carry no pink',
+    async (path) => {
+      const html = await (await shop.request(path)).text();
+      const art = html.slice(html.indexOf('<div class="art'), html.indexOf('class="buy"'));
+      expect(art).toContain('<svg');
+      expect(art).not.toMatch(/#ff5fae|#ff2e93|#e0267d|#ff85c1/i);
+      expect(art).not.toContain('value="pink"');
+    },
+  );
+
+  it('the cap keeps its pink', async () => {
+    const cap = await (await shop.request('/products/lastcall-cap')).text();
+    expect(cap).toContain('value="pink"');
+  });
+
+  describe('the builder’s easter egg on the jobs page', () => {
+    it('the jobs page hides a dream-company guess: type it anywhere, or open the hint on a phone', async () => {
+      const html = await (await shop.request('/jobs/barista')).text();
+      expect(html).toMatch(/<details class="psst">[\s\S]*<input[^>]*id="dream"/);
+      expect(html).toMatch(/<div class="dream-card" id="dream-card" hidden[^>]*>[\s\S]*href="\/jobs\/the-builder"/);
+      expect(html).toMatch(/<script>[\s\S]*reveal[\s\S]*<\/script>/);
+      expect(html).not.toMatch(/buffer/i);
+    });
+
+    it('only the jobs pages carry a script', async () => {
+      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/collections/summer', '/teapot']) {
+        expect(await (await shop.request(path)).text()).not.toMatch(/<script(?! type="application\/ld\+json")/);
+      }
+    });
+
+    it('/jobs/the-builder is a real open role Lastcall reads as Fresh, linking to the builder, and stays out of the jobs feed', async () => {
+      const res = await shop.request('https://shop.example.com/jobs/the-builder');
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('Subash Pandey');
+      expect(html).toContain('Buffer');
+      expect(html).toMatch(/<a class="buy" href="https:\/\/[^"]+" rel="noopener"/);
+      const verdict = decide(parseJsonLd(html, 'https://shop.example.com/jobs/the-builder', now()), undefined, now());
+      expect(verdict.verdict).toBe('fresh');
+      const feedBody = (await (await shop.request('/jobs.json')).json()) as { jobs: { absolute_url: string }[] };
+      expect(feedBody.jobs.some((j) => j.absolute_url.endsWith('/the-builder'))).toBe(false);
+    });
   });
 
   it.each([
