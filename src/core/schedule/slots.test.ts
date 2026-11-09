@@ -56,6 +56,13 @@ describe('restoreTime (P3-02)', () => {
     expect(restoreTime({ ...base, originalDueAt })).toEqual({ at: originalDueAt, kind: 'original' });
   });
 
+  it('keeps the original time exactly 10 minutes ahead, the guard’s own boundary (never earlier)', () => {
+    const originalDueAt = new Date(now.getTime() + MIN_RESTORE_LEAD_MS);
+    expect(restoreTime({ ...base, originalDueAt })).toEqual({ at: originalDueAt, kind: 'original' });
+    const justInside = new Date(now.getTime() + MIN_RESTORE_LEAD_MS - 1);
+    expect(restoreTime({ ...base, originalDueAt: justInside })).toEqual({ at: at('2026-11-02T12:00Z'), kind: 'slot' });
+  });
+
   it('uses the next slot when the original is 9 minutes ahead', () => {
     const originalDueAt = new Date(now.getTime() + 9 * 60_000);
     expect(restoreTime({ ...base, originalDueAt })).toEqual({ at: at('2026-11-02T12:00Z'), kind: 'slot' });
