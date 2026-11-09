@@ -1076,7 +1076,7 @@ export function TimelinePage(props: {
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
   // The live reload keeps the page as it is: the same view, the same open evidence.
-  const refresh = `${LIVE_REFRESH}${calendar ? `&view=calendar${props.month ? `&month=${props.month}` : ''}` : ''}${props.openEvidence ? `&evidence=${encodeURIComponent(props.openEvidence)}` : ''}`;
+  const refresh = `${LIVE_REFRESH}${calendar ? `&view=calendar${props.month ? `&month=${props.month}` : ''}` : '&view=list'}${props.openEvidence ? `&evidence=${encodeURIComponent(props.openEvidence)}` : ''}`;
   const needs = rows.filter((r) => badgeFor(r) === 'Stale');
   const empty = 'Your queue has no upcoming posts';
   const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');

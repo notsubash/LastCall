@@ -205,6 +205,8 @@ export const UI_SCRIPT = `(() => {
       const doc = new DOMParser().parseFromString(await loadSwap(a.href), 'text/html');
       const next = doc.getElementById(a.dataset.swap);
       if (!next) throw new Error();
+      // The live updater compares what it fetches with what it drew: tell it this is drawn now
+      document.dispatchEvent(new CustomEvent('lc-swapped', { detail: { id: a.dataset.swap, html: next.outerHTML } }));
       swapping?.finish();
       const current = document.getElementById(a.dataset.swap);
       const dir = a.dataset.dir === 'prev' ? -1 : 1;

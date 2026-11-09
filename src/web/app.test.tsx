@@ -1366,6 +1366,14 @@ describe('timeline, hold and restore', () => {
     expect(await list.text()).toMatch(/href="\/\?view=list" aria-current="page"/);
   });
 
+  it('the live refresh and month swaps only read the view: one landing after you switched never switches you back', async () => {
+    await home();
+    for (const path of ['/?live=1&view=calendar', '/?live=1&view=calendar&month=2026-12', '/?live=1&view=list']) {
+      const res = await home(path);
+      expect(res.headers.getSetCookie().find((c) => c.startsWith('lc_view=')), path).toBeUndefined();
+    }
+  });
+
   it('an action taken on the calendar comes back to the calendar', async () => {
     await home();
     seedStale();

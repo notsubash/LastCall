@@ -256,8 +256,11 @@ export function createApp(deps: AppDeps): Hono {
 
     // The view you picked is remembered, so the rail's Timeline (and every redirect to /) opens it again
     const asked = c.req.query('view');
-    if (asked === 'calendar') setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
-    if (asked === 'list') deleteCookie(c, VIEW_COOKIE, { path: '/' });
+    // Only a page you open remembers its view: the live refresh and the calendar's month swaps (live=1) only read it,
+    // or one landing after you switched would switch you back
+    const live = c.req.query('live') === '1';
+    if (asked === 'calendar' && !live) setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    if (asked === 'list' && !live) deleteCookie(c, VIEW_COOKIE, { path: '/' });
     // A post's evidence lives in the list: "Show evidence" from a calendar card opens it there, and keeps the calendar remembered
     const evidence = c.req.query('evidence');
     const view = !evidence && (asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar')) ? 'calendar' : 'list';

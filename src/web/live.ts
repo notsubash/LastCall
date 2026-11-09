@@ -11,6 +11,8 @@ export const LIVE_SCRIPT = `(() => {
   const parts = (doc) => [...doc.querySelectorAll('main [id^="live-"]')];
   const line = (doc) => doc.querySelector('[data-say]')?.textContent;
   let seen = new Map(parts(document).map((el) => [el.id, el.outerHTML]));
+  // A part swapped in by the page itself (the calendar's months) is what this view now shows: not a change to redraw
+  document.addEventListener('lc-swapped', (e) => seen.set(e.detail.id, e.detail.html));
   let spoken = line(document);
   const open = (el) => { try { return el.querySelector('[popover]:popover-open'); } catch { return null; } };
   const busy = (el) => !!el && (!!open(el) || [...el.querySelectorAll('input:not([type=hidden]), textarea')].some((i) => i.value !== i.defaultValue));

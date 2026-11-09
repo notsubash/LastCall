@@ -146,3 +146,30 @@ test('calendar: with reduced motion the month still changes in place, with nothi
   expect(await page.evaluate(() => document.getAnimations().length), 'nothing animates').toBe(0);
   expect(await page.evaluate(() => (window as unknown as { stayed?: boolean }).stayed)).toBe(true);
 });
+
+test('calendar: a changed month and a switch to List stay put while the page refreshes itself', async ({ page }) => {
+  // A sample keeps the timeline refreshing itself every 3 seconds (P4-02), which is when this went wrong
+  await createSample(page, 'lastcall-cap', false);
+  await page.goto('/?view=calendar');
+  await expect(page.locator('#live')).toHaveCount(1);
+  let redraws = 0;
+  await page.exposeFunction('countRedraw', () => void redraws++);
+  await page.evaluate(() => new MutationObserver((list) => list.some((m) => [...m.addedNodes].some((n) => (n as Element).id === 'live-calendar')) && (window as unknown as { countRedraw: () => void }).countRedraw()).observe(document.querySelector('main')!, { childList: true, subtree: true }));
+  const title = page.locator('#cal-title');
+  const first = (await title.textContent())!.trim();
+  await page.getByRole('link', { name: 'Next month' }).click();
+  await expect(title).not.toHaveText(first);
+  const second = (await title.textContent())!.trim();
+  // The live refresh runs every 3 seconds while links are being checked: give it two turns
+  await page.waitForTimeout(7000);
+  await expect(title).toHaveText(second);
+  expect(redraws, 'one change of month draws the calendar once').toBe(1);
+
+  await page.getByRole('link', { name: 'List' }).click();
+  await expect(page.locator('#live-calendar')).toHaveCount(0);
+  await page.waitForTimeout(7000);
+  await expect(page.locator('#live-calendar'), 'the list stays the list').toHaveCount(0);
+  await page.goto('/');
+  await expect(page.locator('#live-calendar'), 'List is remembered').toHaveCount(0);
+  await deleteSamples(page);
+});

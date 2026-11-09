@@ -373,8 +373,8 @@ describe('the proof', () => {
 
   it('a live page swaps in changes by script, with the refresh as its no-script fallback; a calm page has neither', async () => {
     const live = await page([row({ sample: true })]);
-    expect(live).toContain('<noscript><meta http-equiv="refresh" content="3;url=/?live=1"/></noscript>');
-    expect(live).toContain('<script id="live" data-url="/?live=1" data-seconds="3">');
+    expect(live).toContain('<noscript><meta http-equiv="refresh" content="3;url=/?live=1&amp;view=list"/></noscript>');
+    expect(live).toContain('<script id="live" data-url="/?live=1&amp;view=list" data-seconds="3">');
     expect(live).toContain('id="live-post-p1"');
 
     const calm = await page([row()]);
@@ -520,7 +520,7 @@ describe('TimelinePage markup', () => {
       ).toString(),
     );
   const unchecked = (displayUrl: string) => row({ linkVerdicts: [undefined], links: [{ displayUrl, evidence: [], ignored: false }] });
-  const REFRESH = '<meta http-equiv="refresh" content="3;url=/?live=1"/>';
+  const REFRESH = '<meta http-equiv="refresh" content="3;url=/?live=1&amp;view=list"/>';
 
   it.each<{ name: string; rows: TimelineRow[]; refresh: boolean }>([
     { name: 'a sample post (the judge is watching the toggle)', rows: [row({ sample: true, linkVerdicts: ['fresh'] })], refresh: true },
