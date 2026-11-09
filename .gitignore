@@ -34,3 +34,7 @@ Thumbs.db
 !.vscode/extensions.json
 *.log
 .claude/
+
+# Playwright output
+test-results/
+playwright-report/

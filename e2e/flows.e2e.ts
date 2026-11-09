@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test';
+import { signIn, tick, toggleShop, watchErrors, world } from './helpers';
+
+// The flows a judge and a real user go through, by clicking, against the mock Buffer. Each test checks the page
+// (what the user sees) and the mock Buffer (what really happened to the post). One world per project, so the tests
+// in this file run in order and clean up their samples.
+test.describe.configure({ mode: 'serial' });
+
+const SAMPLE = /^post_fake_created_/;
+
+/** Creates one sample on the Bluesky channel for `item` from the Try page, and returns its Buffer post. */
+async function createSample(page: Page, item = 'lastcall-tee', autoHold = true) {
+  const before = (await world(page.request)).posts.map((p) => p.id);
+  await page.goto('/try');
+  await page.locator('label[for="channel-chan_bsky"]').click();
+  await page.locator(`label[for="item-${item}"]`).click();
+  await page.locator('#auto-hold').setChecked(autoHold);
+  await page.locator('form.trial button[type="submit"]').click();
+  await page.waitForURL((u) => !u.pathname.startsWith('/samples'));
+  const created = (await world(page.request)).posts.find((p) => SAMPLE.test(p.id) && !before.includes(p.id));
+  expect(created, 'a sample post was created in Buffer').toBeTruthy();
+  return created!;
+}
+
+async function deleteSamples(page: Page) {
+  await page.goto('/try');
+  await page.getByRole('button', { name: /Delete sample posts/ }).click();
+  await expect.poll(async () => (await world(page.request)).posts.filter((p) => SAMPLE.test(p.id)).length).toBe(0);
+}
+
+const row = (page: Page, postId: string) => page.locator(`#live-post-${postId}`);
+
+test.beforeEach(async ({ page }) => {
+  await signIn(page);
+  await tick(page.request);
+});
+
+test('the judge path, by clicking: sample, sold out → Held, in stock, restore, delete, within the request budget', async ({ page }) => {
+  const errors = watchErrors(page);
+  const start = (await world(page.request)).ledger;
+  const sample = await createSample(page);
+
+  await toggleShop(page, '/products/lastcall-tee', /Mark sold out/);
+  await page.goto('/');
+  await expect(row(page, sample.id)).toContainText('Held');
+  const held = (await world(page.request)).posts.find((p) => p.id === sample.id)!;
+  expect(held.status).toBe('draft');
+  expect(held.text).toBe(sample.text);
+
+  await toggleShop(page, '/products/lastcall-tee', /Mark in stock/);
+  await page.goto('/');
+  await row(page, sample.id).getByRole('button', { name: /Restore/ }).click();
+  await expect.poll(async () => (await world(page.request)).posts.find((p) => p.id === sample.id)?.status).toBe('scheduled');
+  const restored = (await world(page.request)).posts.find((p) => p.id === sample.id)!;
+  expect(restored.dueAt).toBe(sample.dueAt);
+  expect(restored.text).toBe(sample.text);
+
+  await deleteSamples(page);
+  const spent = (await world(page.request)).ledger - start;
+  expect(spent, 'Buffer requests from sample to delete').toBeLessThanOrEqual(8);
+  expect((await world(page.request)).requests.join(' ')).not.toMatch(/shareNow|shareNext/);
+  expect(errors).toEqual([]);
+});
+
+test('calendar: Next post reaches a sample months out, it shows once, and its card’s Show evidence opens that post’s evidence', async ({ page }) => {
+  const errors = watchErrors(page);
+  const sample = await createSample(page, 'lastcall-cap', false);
+  await tick(page.request);
+  await page.goto('/?view=calendar');
+  const chip = page.locator(`button[popovertarget="pc-${sample.id}"]:visible`);
+  for (let presses = 0; presses < 12 && (await chip.count()) === 0; presses++) {
+    await page.getByRole('link', { name: /Next post/ }).click();
+  }
+  await expect(chip, 'the sample appears exactly once on its month').toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 2 })).toContainText(new Date(sample.dueAt).toLocaleString('en-GB', { month: 'long', year: 'numeric', timeZone: 'Europe/London' }));
+  await chip.click();
+  const card = page.locator(`#pc-${sample.id}`);
+  await expect(card).toBeVisible();
+  await card.getByRole('link', { name: /Show evidence/ }).click();
+  await expect(row(page, sample.id).locator('details[open]')).toBeVisible();
+  // The calendar is still the remembered view
+  await page.goto('/');
+  await expect(page.locator('#live-calendar')).toBeVisible();
+  await page.getByRole('link', { name: 'Previous month' }).or(page.getByRole('link', { name: 'Next month' })).first().click();
+  await expect(page.locator('#live-calendar')).toBeVisible();
+  await deleteSamples(page);
+  expect(errors).toEqual([]);
+});
