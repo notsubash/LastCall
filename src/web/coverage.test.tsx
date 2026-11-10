@@ -125,6 +125,36 @@ describe('InsightsPage', () => {
     expect(html).toContain('Lastcall can vouch for every post with a link this week.');
     expect(html).not.toContain('posting schedule');
   });
+
+  it('spreads post-by-post and health charts across the 7-day or 30-day window', () => {
+    const postRow = {
+      postId: 'p1',
+      channelName: 'shop.bsky',
+      service: 'bluesky',
+      timezone: 'UTC',
+      dueAt: new Date(NOW.getTime() + 3_600_000).toISOString(),
+      excerpt: 'Post p1',
+      links: [link('https://shop.test/a', { verdict: verdict('fresh', 1) })],
+      hosts: ['shop.test'],
+      linkVerdicts: ['fresh'],
+    } as unknown as TimelineRow;
+
+    const html7 = page(coverageReport([postRow]), {
+      queue: queueInsights([postRow], NOW, 7),
+      healthDays: healthDays([], NOW, 7),
+      filter: { channels: [], days: 7 },
+    });
+    expect(html7).toContain('class="qc qc-7" aria-label="Posts per day, next 7 days" style="--cols: 7;');
+    expect(html7).toContain('class="hc hc-7" aria-label="Watched links per day, last 7 days" style="--cols: 7"');
+
+    const html30 = page(coverageReport([postRow]), {
+      queue: queueInsights([postRow], NOW, 30),
+      healthDays: healthDays([], NOW, 30),
+      filter: { channels: [], days: 30 },
+    });
+    expect(html30).toContain('class="qc qc-30" aria-label="Posts per day, next 30 days" style="--cols: 30;');
+    expect(html30).toContain('class="hc hc-30" aria-label="Watched links per day, last 30 days" style="--cols: 30"');
+  });
 });
 
 describe('the Read by list', () => {

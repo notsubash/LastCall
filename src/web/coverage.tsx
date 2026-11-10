@@ -415,10 +415,11 @@ const NARROW = inZone('UTC', { weekday: 'narrow' }, 'en-GB');
 const KEY_ORDER: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
 const evidenceHref = (postId: string) => `/?evidence=${encodeURIComponent(postId)}#live-post-${postId}`;
 
-/** Next 30 days, post by post: a column per day, a square per post in its status colour, today first. */
+/** Next days (30 or 7), post by post: a column per day, a square per post in its status colour, today first. */
 function QueueChart({ queue }: { queue: QueueInsights }) {
   const decided = (queue.badges.Fresh ?? 0) + (queue.badges.Stale ?? 0) + (queue.badges.Held ?? 0);
   const withLink = queue.posts - queue.noLink;
+  const numDays = queue.days.length;
   return (
     <div class="card ins-queue">
       <p class="ins-big">
@@ -430,7 +431,7 @@ function QueueChart({ queue }: { queue: QueueInsights }) {
           {plural(withLink, 'post')} with links, {decided} checked and decided. {plural(queue.posts, 'post')} in all.
         </span>
       </p>
-      <ol class="qc" aria-label="Posts per day, next 30 days" style={`--rows: ${Math.min(DAY_SQUARES, Math.max(1, ...queue.days.map((d) => d.posts.length)))}`}>
+      <ol class={`qc qc-${numDays}`} aria-label={`Posts per day, next ${numDays} days`} style={`--cols: ${numDays}; --rows: ${Math.min(DAY_SQUARES, Math.max(1, ...queue.days.map((d) => d.posts.length)))}`}>
         {queue.days.map((d, i) => {
           const date = noon(d.date);
           const weekend = [0, 6].includes(date.getUTCDay());
@@ -597,9 +598,10 @@ function Route({ stats, checks }: { stats: HoldStats; checks: number }) {
 /** Link health day by day: a column per day, as tall as the links checked, split by how each ended the day. */
 function HealthChart({ days }: { days: HealthDay[] }) {
   const most = Math.max(1, ...days.map((d) => d.fresh + d.stale + d.cantCheck));
+  const numDays = days.length;
   return (
     <>
-      <ol class="hc" aria-label="Watched links per day, last 30 days">
+      <ol class={`hc hc-${numDays}`} aria-label={`Watched links per day, last ${numDays} days`} style={`--cols: ${numDays}`}>
         {days.map((d, i) => {
           const total = d.fresh + d.stale + d.cantCheck;
           const said = `${SHORT.format(noon(d.date))}: ${total === 0 ? 'no checks' : `${d.fresh} Fresh, ${d.stale} Stale, ${d.cantCheck} Can’t check`}`;
@@ -619,7 +621,7 @@ function HealthChart({ days }: { days: HealthDay[] }) {
         })}
       </ol>
       <p class="ins-axis" aria-hidden="true">
-        <span>{SHORT.format(noon(days[0]!.date))}</span>
+        <span>{days[0]?.date ? SHORT.format(noon(days[0].date)) : ''}</span>
         <span>Today</span>
       </p>
       <ul class="ins-key">

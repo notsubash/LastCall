@@ -75,7 +75,9 @@ export const COVERAGE = `.ins-section { margin-top: 2.5rem; }
 /* Next 30 days, post by post: a column per day, a square per post stacked from the floor, in its status colour.
    The squares are the logo's own: rounded, stacked. Today's date is lit pink; weekends are tinted. */
 .ins-queue { padding: 1.25rem; box-shadow: var(--e-raised); }
-.qc { position: relative; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.qc { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 30), minmax(0, 1fr)); gap: 4px; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.qc.qc-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.qc.qc-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
 .qc-day { display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; min-width: 0; padding: 4px 0 0; border-radius: 6px; }
 .qc-stack { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 3px; min-height: calc(var(--rows, 1) * (var(--sq) + 3px)); --sq: clamp(8px, 1.6vw, 18px); padding: 0 2px; }
 .qc-sq { display: block; height: var(--sq, 0.75rem); min-height: 8px; border-radius: 3px; background: var(--fresh-dot); transform-origin: bottom; animation: sq-in 420ms var(--spring) calc(var(--i, 0) * 18ms) both; }
@@ -144,7 +146,9 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 .route-label { font-size: 0.875rem; color: var(--fg-2); }
 
 /* Link health day by day: columns as tall as the links checked, split by how they ended the day. */
-.hc { position: relative; display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); align-items: end; gap: 3px; height: 5.5rem; margin: 1.25rem 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-2); }
+.hc { position: relative; display: grid; grid-template-columns: repeat(var(--cols, 30), minmax(0, 1fr)); align-items: end; gap: 3px; height: 5.5rem; margin: 1.25rem 0 0; padding: 0; list-style: none; border-bottom: 1px solid var(--line-2); }
+.hc.hc-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.hc.hc-30 { grid-template-columns: repeat(30, minmax(0, 1fr)); }
 .hc li { display: flex; flex-direction: column-reverse; gap: 1px; height: max(var(--h), 3px); overflow: hidden; border-radius: 3px 3px 0 0; transform-origin: bottom; animation: bar-up 600ms var(--out) calc(var(--i) * 12ms) both; }
 .hc li.is-zero { background: var(--line); }
 .hc i { display: block; min-height: 2px; }
@@ -167,6 +171,7 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
   .qc { gap: 2px; }
   .qc-date { font-size: 0.5625rem; }
   .qc { grid-template-columns: repeat(15, minmax(0, 1fr)); row-gap: 0.75rem; }
+  .qc.qc-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .route { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.25rem; }
   .route::before { display: none; }
   .blind-week { gap: 0.25rem; }
