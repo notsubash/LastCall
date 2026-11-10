@@ -46,6 +46,7 @@ const NOTICES = {
   restored_slot: ['done', 'Restored to the next free slot.', 'Its original time had passed or was too close, so it took the next slot in its channel’s schedule.'],
   cant_restore: ['problem', 'Couldn’t restore this post.', 'It’s safe in your Buffer drafts. The reason is on the post below.'],
   ignored: ['done', 'Link ignored.', 'The post’s badge no longer counts it.'],
+  watching: ['done', 'Watching this link again.', 'It counts toward the post’s badge.'],
   changed: ['info', 'This post changed in Buffer.', 'Lastcall didn’t act on it. Reload to see the latest, then try again.'],
   not_stale: ['info', 'Nothing to hold.', 'Only Stale posts can be held, and this one isn’t Stale now.'],
   already_held: ['info', 'Already held.', 'This post is already in your Buffer drafts.'],
@@ -159,8 +160,8 @@ export function stakes(row: TimelineRow, badge: Badge, now: Date): string | unde
 }
 
 
-/** One link of one post on the calendar: `index` is its place in the post's links (its evidence). */
-export type CalendarLink = { postId: string; index: number; time: string; host: string; badge: Badge };
+/** One link of one post on the calendar: `index` is its place in the post's links (its evidence). An ignored link is shown and not tracked. */
+export type CalendarLink = { postId: string; index: number; time: string; host: string; badge: Badge; ignored?: true };
 export type CalendarDay = { day: string; today: boolean; inMonth: boolean; past: boolean; links: CalendarLink[] };
 /** One month as a calendar: whole weeks, Monday first, and where to go from it. */
 export type CalendarMonth = {
@@ -211,18 +212,24 @@ export function calendarMonth(rows: TimelineRow[], now: Date, month?: string, zo
   const sorted = [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
   let nextPost: CalendarMonth['nextPost'];
   for (const row of sorted) {
+    const links = row.links ?? [];
+    if (links.length === 0) continue;
     const at = new Date(row.dueAt);
-    const counted = (row.links ?? []).filter((l) => !l.ignored);
-    if (counted.length === 0) continue;
     const dayKey = at < now ? today : key(at, row.timezone);
     if (!nextPost && dayKey > lastDay) nextPost = { month: dayKey.slice(0, 7), dueAt: row.dueAt, timezone: row.timezone };
     const day = byDay.get(dayKey);
     if (!day) continue;
     const time = formatter(row.timezone, HH_MM).format(at);
-    (row.links ?? []).forEach((link, index) => {
-      if (link.ignored) return;
+    links.forEach((link, index) => {
       const host = (URL.parse(link.resolvedUrl ?? link.displayUrl)?.hostname ?? link.displayUrl).replace(/^www\./, '');
-      day.links.push({ postId: row.postId, index, time, host, badge: linkBadge(row, link) });
+      day.links.push({
+        postId: row.postId,
+        index,
+        time,
+        host,
+        badge: link.ignored ? 'Not checked yet' : linkBadge(row, link),
+        ...(link.ignored && { ignored: true as const }),
+      });
     });
   }
   return { month: shown, thisMonth, prev: shiftMonth(shown, -1), next: shiftMonth(shown, 1), days, ...(nextPost && { nextPost }) };
@@ -394,7 +401,16 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
           </div>
         )}
       </details>
-      {!link.ignored && (
+      {link.ignored ? (
+        <form method="post" action={`/posts/${encodeURIComponent(postId)}/watch`}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <input type="hidden" name="matchKey" value={link.displayUrl} />
+          <button type="submit" class="small ghost">
+            <Icon name="arrow-counter-clockwise" />
+            Watch again
+          </button>
+        </form>
+      ) : (
         <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="matchKey" value={link.displayUrl} />
@@ -502,6 +518,27 @@ export const BADGE_TIP: Record<Badge, [string, string]> = {
 };
 const tip = (badge: Badge) => ({ 'data-tip': BADGE_TIP[badge][0], 'data-tip-sub': BADGE_TIP[badge][1] });
 
+/** Every link on the post is ignored: the post stays visible, and nothing on it is tracked. */
+function notTracked(row: TimelineRow): boolean {
+  const links = row.links ?? [];
+  return links.length > 0 && links.every((l) => l.ignored);
+}
+
+/** The chip on a post: Not tracked when every link is ignored, otherwise its badge. */
+function badgeFace(row: TimelineRow): { chip: string; icon: IconName; words: string; tip: { 'data-tip': string; 'data-tip-sub': string } } {
+  if (notTracked(row)) {
+    return {
+      chip: 'is-nolink',
+      icon: 'eye-slash',
+      words: 'Not tracked',
+      tip: { 'data-tip': 'Not tracked', 'data-tip-sub': 'Lastcall isn’t checking this post’s links.' },
+    };
+  }
+  const badge = badgeFor(row);
+  const [chip, icon] = BADGE_CHIP[badge];
+  return { chip, icon, words: badgeText(row, badge), tip: tip(badge) };
+}
+
 /** A row's class: only Stale and Held carry a mark; the rest are plain text. */
 const BADGE_LOOK: Record<Badge, string> = {
   Fresh: 'post-fresh',
@@ -584,7 +621,7 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
   const move = moveClass(row, now);
   const next = stakes(row, badge, now);
   const shopLink = row.sample ? row.links?.[0]?.displayUrl : undefined;
-  const [chip, icon] = BADGE_CHIP[badge];
+  const face = badgeFace(row);
   const dueMs = Date.parse(row.dueAt) - now.getTime();
   const soon = badge !== 'Held' && dueMs < DAY_MS;
   // Last call (FR-D4): in its final 20 minutes a linked post's links are checked every 5 minutes, whatever the cadence.
@@ -612,9 +649,9 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
       </div>
       <div class="note">
         <p class="verdict">
-          <span class={`chip ${chip}${move ? ' flap' : ''}`} {...tip(badge)}>
-            <Icon name={icon} />
-            {curly(badgeText(row, badge))}
+          <span class={`chip ${face.chip}${move ? ' flap' : ''}`} {...face.tip}>
+            <Icon name={face.icon} />
+            {curly(face.words)}
           </span>
         </p>
         {move === ' post-back' && (
@@ -624,6 +661,16 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
           </p>
         )}
         {next && <p class="stakes">{curly(next)}</p>}
+        {(row.links ?? []).filter((link) => link.ignored).map((link) => (
+          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/watch`}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="matchKey" value={link.displayUrl} />
+            <button type="submit" class="small ghost">
+              <Icon name="arrow-counter-clockwise" />
+              Watch again
+            </button>
+          </form>
+        ))}
         {shopLink && badge !== 'Held' && (
           <p class="problem">
             <a href={shopLink} target="_blank" rel="noopener">
@@ -772,7 +819,7 @@ const evidenceHref = (postId: string) => `/?evidence=${encodeURIComponent(postId
 /** One post as a card over the calendar: when, its status, its words, its channel, and the one thing to do. */
 function PostCard({ row, csrf, now, id, month }: { row: TimelineRow; csrf: string; now: Date; id: string; month: string }) {
   const badge = badgeFor(row);
-  const [chip, icon] = BADGE_CHIP[badge];
+  const face = badgeFace(row);
   const due = new Date(row.dueAt);
   return (
     <div popover="auto" id={id} class="pop post-card" aria-label={`Post at ${formatter(row.timezone, HH_MM).format(due)}`}>
@@ -781,9 +828,9 @@ function PostCard({ row, csrf, now, id, month }: { row: TimelineRow; csrf: strin
           <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(due)}</time>
           <span>{formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(due)}</span>
         </p>
-        <span class={`chip ${chip}`} {...tip(badge)}>
-          <Icon name={icon} />
-          {curly(badgeText(row, badge))}
+        <span class={`chip ${face.chip}`} {...face.tip}>
+          <Icon name={face.icon} />
+          {curly(face.words)}
         </span>
       </div>
       <Excerpt parts={excerptParts(row.excerpt, row.hosts, [])} />
@@ -888,8 +935,9 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
                 <ul class="cal-links">
                   {d.links.slice(0, DAY_CHIPS).map((l) => {
                     const row = byId.get(l.postId)!;
-                    const [chip, icon] = BADGE_CHIP[l.badge];
-                    const name = `${l.time}, ${l.host}, ${curly(l.badge)}, ${row.channelName}`;
+                    const [chip, icon] = l.ignored ? (['is-ignored', 'eye-slash'] as const) : BADGE_CHIP[l.badge];
+                    const words = l.ignored ? 'Not tracked' : curly(l.badge);
+                    const name = `${l.time}, ${l.host}, ${words}, ${row.channelName}`;
                     const face = (
                       <>
                         <Brand service={row.service} />
@@ -900,7 +948,7 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
                     );
                     return (
                       <li>
-                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name} data-tip={`${l.time} · ${curly(l.badge)}`} data-tip-sub={row.excerpt}>
+                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name} data-tip={`${l.time} · ${words}`} data-tip-sub={row.excerpt}>
                           {face}
                         </button>
                         <a class={`cal-chip cal-chip-link ${chip}`} href={evidenceHref(l.postId)} aria-label={name}>
@@ -935,17 +983,16 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
                   </div>
                   <ul class="day-items">
                     {dayPosts.map((row) => {
-                      const badge = badgeFor(row);
-                      const [chip, icon] = BADGE_CHIP[badge];
+                      const face = badgeFace(row);
                       return (
                         <li>
-                          <button type="button" class={`day-item ${chip}`} popovertarget={`pc-${safeId(row.postId)}`}>
+                          <button type="button" class={`day-item ${face.chip}`} popovertarget={`pc-${safeId(row.postId)}`}>
                             <time>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</time>
                             <span class="day-words">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
                             <span class="day-meta">
                               <Brand service={row.service} />
-                              <Icon name={icon} />
-                              {curly(badge)}
+                              <Icon name={face.icon} />
+                              {curly(face.words)}
                             </span>
                           </button>
                         </li>

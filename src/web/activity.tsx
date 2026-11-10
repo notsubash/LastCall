@@ -1,4 +1,4 @@
-import type { ActivityRow, LinkCheck, WatchedLink } from '../db/activity';
+import type { ActivityRow, IgnoredLink, LinkCheck, WatchedLink } from '../db/activity';
 import type { VerdictValue } from '../core/verdict/decide';
 import { Icon, type IconName } from './icons';
 import { curly, Layout, utcTime } from './pages';
@@ -71,7 +71,7 @@ const BAR_WORDS: Record<VerdictValue, string> = { fresh: 'Fresh', stale: 'Stale'
 const KIND_ICON: Record<string, IconName> = {
   hold: 'pause-circle', hold_tagless: 'pause-circle', freeze: 'hush', unfreeze: 'arrow-counter-clockwise',
   restore: 'arrow-counter-clockwise', release: 'hand-palm', hold_released: 'hand-palm',
-  check: 'magnifying-glass', verdict_changed: 'pulse', link_ignored: 'eye-slash',
+  check: 'magnifying-glass', verdict_changed: 'pulse', link_ignored: 'eye-slash', link_watched: 'link',
   sync_started: 'arrows-clockwise', sync_finished: 'arrows-clockwise', reconciled: 'check',
   post_new: 'file-text', post_edited: 'file-text', post_links_changed: 'link', post_due_moved: 'clock', post_left_queue: 'file-text',
   channel_disconnected: 'link-break', email_sent: 'envelope-simple', chat_posted: 'paper-plane-tilt', token_refreshed: 'lock-simple', grant_status: 'lock-simple',
@@ -126,7 +126,7 @@ const KEY_KINDS: Record<string, { tone: EntryTone; chip: string }> = {
   chat_posted: { tone: 'accent', chip: 'Posted' },
 };
 /** Worth seeing but not a status: your own choices and Lastcall's follow-ups. */
-const PLAIN_KINDS = new Set(['link_ignored', 'sample_created', 'reconciled', 'tag_created']);
+const PLAIN_KINDS = new Set(['link_ignored', 'link_watched', 'sample_created', 'reconciled', 'tag_created']);
 const VERDICT_TONE: Record<string, { tone: EntryTone; chip: string }> = {
   Stale: { tone: 'stale', chip: 'Stale' },
   Fresh: { tone: 'fresh', chip: 'Fresh' },
@@ -187,7 +187,21 @@ export function historyDays(rows: ActivityRow[], showAll: boolean): { day: strin
 const dayLabel = (day: string, weekday = false) =>
   new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', ...(weekday && { weekday: 'short' }) });
 
-function LinkRow({ link, now, index }: { link: WatchedLink; now: Date; index: number }) {
+function LinkToggle({ matchKey, csrf, watch }: { matchKey: string; csrf?: string; watch: boolean }) {
+  if (!csrf) return null;
+  return (
+    <form method="post" action={watch ? '/links/watch' : '/links/ignore'}>
+      <input type="hidden" name="csrf" value={csrf} />
+      <input type="hidden" name="matchKey" value={matchKey} />
+      <button type="submit" class="small ghost" data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
+        <Icon name={watch ? 'arrow-counter-clockwise' : 'eye-slash'} />
+        {watch ? 'Watch again' : 'Ignore'}
+      </button>
+    </form>
+  );
+}
+
+function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; index: number; csrf?: string }) {
   const bars = dayBars(link.checks, now);
   const share = freshShare(bars);
   const status = STATUS[link.current?.verdict ?? 'none'];
@@ -207,9 +221,12 @@ function LinkRow({ link, now, index }: { link: WatchedLink; now: Date; index: nu
             {link.current && link.current.verdict !== 'fresh' && link.current.reason && ` · ${link.current.reason}`}
           </span>
         </div>
-        <span class={`chip ${status.chip}`}>
-          <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
-          {curly(status.words)}
+        <span class="watch-actions">
+          <span class={`chip ${status.chip}`}>
+            <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
+            {curly(status.words)}
+          </span>
+          <LinkToggle matchKey={link.matchKey} csrf={csrf} watch={false} />
         </span>
       </div>
       <div class="bars" role="img" aria-label={`Last ${HISTORY_DAYS} days: ${tally.join(', ')}`}>
@@ -287,7 +304,23 @@ function EmptyBoard({ heading, children }: { heading: string; children: unknown 
   );
 }
 
-export function ActivityPage({ links, rows, now, showAll = false }: { links: WatchedLink[]; rows: ActivityRow[]; now: Date; showAll?: boolean }) {
+export function ActivityPage({
+  links,
+  ignored = [],
+  rows,
+  now,
+  showAll = false,
+  csrf,
+  notice,
+}: {
+  links: WatchedLink[];
+  ignored?: IgnoredLink[];
+  rows: ActivityRow[];
+  now: Date;
+  showAll?: boolean;
+  csrf?: string;
+  notice?: string;
+}) {
   const state = queueState(links);
   const sorted = [...links].sort(
     (a, b) => ORDER.indexOf(a.current?.verdict ?? 'none') - ORDER.indexOf(b.current?.verdict ?? 'none') || a.matchKey.localeCompare(b.matchKey),
@@ -301,6 +334,22 @@ export function ActivityPage({ links, rows, now, showAll = false }: { links: Wat
           <p>What Lastcall saw each day, and what it did.</p>
         </div>
       </header>
+      {notice === 'ignored' && (
+        <p class="notice">
+          <Icon name="eye-slash" />
+          <span>
+            <b>Link ignored.</b> It no longer counts toward those posts.
+          </span>
+        </p>
+      )}
+      {notice === 'watching' && (
+        <p class="notice">
+          <Icon name="check-circle" />
+          <span>
+            <b>Watching this link again.</b> It counts toward those posts.
+          </span>
+        </p>
+      )}
 
       <section class={`status-banner tone-${state.tone}`} aria-labelledby="queue-state">
         <span class="status-icon">
@@ -351,12 +400,34 @@ export function ActivityPage({ links, rows, now, showAll = false }: { links: Wat
             <p class="quiet">One bar per UTC day, in its worst colour. Hover a bar for details.</p>
             <ul class="watch-list card">
               {sorted.map((link, index) => (
-                <LinkRow link={link} now={now} index={index} />
+                <LinkRow link={link} now={now} index={index} csrf={csrf} />
               ))}
             </ul>
           </>
         )}
       </section>
+
+      {ignored.length > 0 && (
+        <section class="watched" aria-labelledby="ignored-head">
+          <div class="section-head">
+            <h2 id="ignored-head">Ignored links</h2>
+          </div>
+          <p class="quiet">Lastcall isn’t checking these. Watch one again and it counts toward its posts.</p>
+          <ul class="watch-list card">
+            {ignored.map((link) => (
+              <li class="watch is-quiet">
+                <div class="watch-head">
+                  <div class="watch-name">
+                    <span class="watch-url" title={link.matchKey}>{link.matchKey.replace(/^https?:\/\/(www\.)?/, '')}</span>
+                    <span class="watch-meta">{link.posts === 1 ? 'On 1 post' : `On ${link.posts} posts`}</span>
+                  </div>
+                  <LinkToggle matchKey={link.matchKey} csrf={csrf} watch />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section class="history" aria-labelledby="history-head">
         <div class="section-head">

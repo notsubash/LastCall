@@ -63,11 +63,7 @@ export const COVERAGE = `.ins-section { margin-top: 2.5rem; }
 .ins-key li { display: inline-flex; align-items: center; gap: 0.5rem; }
 .ins-key i { display: inline-block; width: 0.75rem; height: 0.75rem; border-radius: 2px; }
 .ins-key b { color: var(--fg); font-weight: 650; font-variant-numeric: tabular-nums; }
-.ins-blocked { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
-.ins-blocked li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
-.ins-blocked strong { font-weight: 600; overflow-wrap: anywhere; }
 .ins-why { grid-column: 1 / -1; font-size: 0.875rem; color: var(--fg-2); }
-.ins-note { margin: 0.75rem 0 0; font-size: 0.8125rem; color: var(--fg-3); }
 
 .chip.is-read { color: var(--fg); background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); }
 .chip.is-page { color: var(--fg-2); background: none; box-shadow: inset 0 0 0 1px var(--line-2); }
@@ -107,30 +103,37 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 @media (hover: hover) { .reach-link:hover { text-decoration: underline; } }
 .reach-n { margin-left: auto; font-size: 0.875rem; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .reach-line { position: relative; height: 1.75rem; margin: 0 0.875rem; }
-.reach-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-2); }
+.reach-line::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 2px; margin-top: -1px; border-radius: 1px; background: var(--line-2); transform-origin: left; animation: reach-draw 700ms var(--out) calc(var(--i, 0) * 70ms) both; }
+@keyframes reach-draw { from { transform: scaleX(0); } }
 .reach-dot { position: absolute; left: var(--x); top: 50%; display: grid; place-items: center; width: 1.75rem; height: 1.75rem; margin: -0.875rem 0 0 -0.875rem; border-radius: 50%;
-  background: var(--surface); box-shadow: 0 0 0 1.5px var(--fg-2); transition: transform 150ms var(--out); }
+  background: var(--surface); box-shadow: 0 0 0 1.5px var(--fg-2); transition: transform 150ms var(--out); animation: reach-from 700ms var(--out) calc(var(--i, 0) * 70ms) both; }
+@keyframes reach-from { from { left: 0%; opacity: 0; } }
 .reach-dot .brand-mark, .reach-dot .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.5rem; }
 @media (hover: hover) { .reach-dot:hover { transform: scale(1.12); z-index: 1; } }
 .ins-reach li.is-stale .reach-line::before { background: var(--stale-dot); }
 .ins-reach li.is-stale .reach-dot { box-shadow: 0 0 0 1.5px var(--stale); }
 .reach-axis { display: flex; justify-content: space-between; margin: 0.875rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--line); max-width: none; font-size: 0.75rem; color: var(--fg-3); }
 
-/* Blind spots this week: a square per post with a link, solid when vouched for, dashed when not; then each one and why. */
-.blind-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.5rem; margin: 0 0 1.25rem; padding: 0; list-style: none; }
-.blind-week li { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.blind-day { font-size: 0.75rem; color: var(--fg-3); }
-.blind-dots { display: flex; flex-wrap: wrap; gap: 4px; min-height: 0.875rem; }
-.blind-dots i, .ins-key i.blind-sq { width: 0.875rem; height: 0.875rem; border-radius: 3px; }
-.blind-dots i.is-ok, .ins-key i.blind-sq.is-ok { background: var(--fg-2); }
-.blind-dots i.is-blind, .ins-key i.blind-sq.is-blind { box-shadow: inset 0 0 0 1.5px var(--fg); background: repeating-linear-gradient(-45deg, transparent 0 2px, color-mix(in srgb, var(--fg) 30%, transparent) 2px 3px); }
-.blind-dots small { font-size: 0.6875rem; color: var(--fg-3); }
-.blind-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.blind-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
-.blind-list li > .i { flex: none; width: 1rem; height: 1rem; color: var(--fg-2); }
-.blind-why { flex: 1 1 14rem; min-width: 0; }
-.blind-n { font-size: 0.875rem; color: var(--fg-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.blind-list a { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.875rem; font-weight: 600; color: var(--fg); white-space: nowrap; }
+/* Blind spots this week: each platform Lastcall can't check, then the links on it. */
+.blind-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.blind-list > li { display: grid; gap: 0.375rem; padding: 0.875rem 0; border-top: 1px solid var(--line); }
+.blind-list > li:first-child { border-top: 0; padding-top: 0; }
+.blind-platform { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.25rem 0.75rem; }
+.blind-platform > .i { flex: none; align-self: center; width: 1rem; height: 1rem; color: var(--fg-2); }
+.blind-platform strong { font-weight: 650; }
+.blind-why { flex: 1 1 12rem; min-width: 0; color: var(--fg-2); }
+.blind-posts { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.blind-post { display: grid; gap: 0.25rem; min-height: 44px; padding: 0.75rem 0.875rem; color: var(--fg); text-decoration: none; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); transition: border-color 150ms ease; }
+.blind-when { font-size: 0.8125rem; font-weight: 650; color: var(--fg-2); font-variant-numeric: tabular-nums; }
+.blind-link { font-weight: 650; overflow-wrap: anywhere; }
+.blind-excerpt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.45; }
+.blind-go { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.25rem; padding-top: 0.5rem; border-top: 1px solid var(--line); font-size: 0.875rem; color: var(--fg-2); }
+.blind-go span:not(.brand-tile):not(.brand-mark) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.blind-go .i { width: 1rem; height: 1rem; margin-left: auto; transition: transform 200ms var(--out); }
+@media (hover: hover) {
+  .blind-post:hover { border-color: var(--line-2); }
+  .blind-post:hover .blind-go .i { transform: translateX(3px); }
+}
 
 /* Last 30 days: a route line through four stops, each a number. */
 .ins-did, .ins-health { display: flex; flex-direction: column; }
@@ -174,7 +177,6 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
   .qc.qc-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
   .route { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: 1.25rem; }
   .route::before { display: none; }
-  .blind-week { gap: 0.25rem; }
 }
 
 @media (max-width: 52rem) {

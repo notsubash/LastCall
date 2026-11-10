@@ -23,8 +23,16 @@ export const ACTIVITY = `.status-banner { display: flex; align-items: center; ga
 .watch { display: grid; grid-template-columns: minmax(0, 17rem) minmax(0, 1fr); align-items: center; gap: 0 2.5rem; padding: 1.125rem 1.5rem; border-top: 1px solid var(--line); }
 .watch:first-child { border-top: 0; }
 .watch-head { display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; grid-row: span 2; }
+.watch-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.watch-actions form { margin: 0; }
 .watch-name { display: flex; flex-direction: column; min-width: 0; }
 .watch-url { font-weight: 600; overflow-wrap: anywhere; }
+.watch.is-quiet { grid-template-columns: minmax(0, 1fr); }
+.watch.is-quiet .watch-head { flex-direction: row; align-items: center; justify-content: space-between; gap: 1rem; width: 100%; grid-row: auto; }
+.watch.is-quiet .watch-name { flex: 1; }
+.watch.is-quiet .watch-url { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
+.watch.is-quiet .watch-meta { white-space: nowrap; }
+.watch.is-quiet form { flex: none; margin: 0; }
 .watch-meta { color: var(--fg-3); font-size: 0.875rem; }
 
 .bars { display: grid; grid-template-columns: repeat(30, minmax(0, 1fr)); gap: 4px; height: 2.25rem; margin: 0.25rem 0 0.375rem; }

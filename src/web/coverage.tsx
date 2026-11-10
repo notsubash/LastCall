@@ -232,6 +232,11 @@ export function queueInsights(rows: TimelineRow[], now: Date, window: number = W
 }
 
 const urlHost = (url: string) => (URL.parse(url)?.hostname ?? url).replace(/^www\./, '');
+/** A link as a person reads it: host and path, without the scheme or a trailing slash. */
+const linkLabel = (url: string) => {
+  const parsed = URL.parse(url);
+  return parsed ? `${parsed.hostname.replace(/^www\./, '')}${parsed.pathname.replace(/\/$/, '')}` : url;
+};
 
 /** A post as the foresight sections list it. */
 type UpcomingPost = { postId: string; dueAt: string; timezone: string; channelName: string; service: string; excerpt: string };
@@ -270,9 +275,7 @@ export function linkReach(rows: TimelineRow[], now: Date, window: number = WINDO
   return [...groups.values()]
     .filter((g) => g.rows.length >= 2)
     .map((g) => {
-      const url = URL.parse(g.url);
-      const label = url ? `${url.hostname.replace(/^www\./, '')}${url.pathname.replace(/\/$/, '')}` : g.url;
-      return { label, url: g.url, ...(g.verdict && { verdict: g.verdict }), channels: new Set(g.rows.map((r) => r.channelName)).size, posts: g.rows.map(upcoming) };
+      return { label: linkLabel(g.url), url: g.url, ...(g.verdict && { verdict: g.verdict }), channels: new Set(g.rows.map((r) => r.channelName)).size, posts: g.rows.map(upcoming) };
     })
     .sort((a, b) => b.posts.length - a.posts.length || Date.parse(a.posts[0]!.dueAt) - Date.parse(b.posts[0]!.dueAt));
 }
@@ -280,10 +283,11 @@ export function linkReach(rows: TimelineRow[], now: Date, window: number = WINDO
 /** Why Lastcall can't vouch for a post: worst first. */
 const BLIND_ORDER = ['disconnected', 'blocked', 'unreadable', 'page only'] as const;
 export type BlindWhy = (typeof BLIND_ORDER)[number];
-export type BlindSpot = UpcomingPost & { host: string; why: BlindWhy; detail?: string };
-/** One cause behind several blind spots: a host that blocks checks, a channel that's disconnected, and so on. */
-export type BlindGroup = { why: BlindWhy; host: string; posts: number; firstPostId: string; detail?: string };
-export type BlindSpots = { posts: number; week: { date: string; vouched: number; blind: number }[]; spots: BlindSpot[]; groups: BlindGroup[] };
+export type BlindLink = { label: string; posts: UpcomingPost[] };
+export type BlindSpot = UpcomingPost & { host: string; why: BlindWhy; detail?: string; links: BlindLink[] };
+/** One platform behind several blind spots: a host that blocks checks, a channel that's disconnected, and the links on it. */
+export type BlindGroup = { why: BlindWhy; host: string; posts: number; firstPostId: string; detail?: string; links: BlindLink[] };
+export type BlindSpots = { spots: BlindSpot[]; groups: BlindGroup[] };
 const BLIND_DAYS = 7;
 
 /**
@@ -293,43 +297,49 @@ const BLIND_DAYS = 7;
  */
 export function blindSpots(rows: TimelineRow[], now: Date): BlindSpots {
   const zone = rows[0]?.timezone ?? 'UTC';
-  const week = Array.from({ length: BLIND_DAYS }, (_, i) => ({ date: dayKey(new Date(now.getTime() + i * DAY_MS), zone), vouched: 0, blind: 0 }));
-  const index = new Map(week.map((d, i) => [d.date, i]));
+  const horizon = new Set(Array.from({ length: BLIND_DAYS }, (_, i) => dayKey(new Date(now.getTime() + i * DAY_MS), zone)));
   const spots: BlindSpot[] = [];
-  let posts = 0;
   for (const row of [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt))) {
     const at = new Date(row.dueAt);
-    const day = at < now ? undefined : index.get(dayKey(at, zone));
     const counted = (row.links ?? []).filter((l) => !l.ignored);
-    if (day === undefined || counted.length === 0) continue;
-    posts++;
-    const found: { why: BlindWhy; host: string; detail?: string }[] = [];
-    if (row.channelDisconnected) found.push({ why: 'disconnected', host: urlHost(counted[0]!.displayUrl) });
+    if (at < now || !horizon.has(dayKey(at, zone)) || counted.length === 0) continue;
+    const found: { why: BlindWhy; host: string; detail?: string; url: string }[] = [];
     for (const link of counted) {
       const read = readOf(link);
       const host = urlHost(link.resolvedUrl ?? link.displayUrl);
-      if (read === 'walled') found.push({ why: 'blocked', host });
-      else if (read === 'cant_check') found.push({ why: 'unreadable', host, ...(link.verdict?.reason && { detail: link.verdict.reason }) });
-      else if (read === 3) found.push({ why: 'page only', host });
+      const url = link.displayUrl;
+      if (row.channelDisconnected) found.push({ why: 'disconnected', host: urlHost(url), url });
+      else if (read === 'walled') found.push({ why: 'blocked', host, url });
+      else if (read === 'cant_check') found.push({ why: 'unreadable', host, url, ...(link.verdict?.reason && { detail: link.verdict.reason }) });
+      else if (read === 3) found.push({ why: 'page only', host, url });
     }
     const worst = found.sort((a, b) => BLIND_ORDER.indexOf(a.why) - BLIND_ORDER.indexOf(b.why))[0];
-    if (worst) {
-      week[day]!.blind++;
-      spots.push({ ...upcoming(row), ...worst });
-    } else {
-      week[day]!.vouched++;
+    if (!worst) continue;
+    const links: BlindLink[] = [];
+    const post = upcoming(row);
+    for (const item of found) {
+      if (item.why !== worst.why) continue;
+      const label = linkLabel(item.url);
+      if (!links.some((l) => l.label === label)) links.push({ label, posts: [post] });
     }
+    spots.push({ ...upcoming(row), why: worst.why, host: worst.host, ...(worst.detail && { detail: worst.detail }), links });
   }
-  // The pattern: one row per cause (a host, or a disconnected channel), most posts first, then soonest
+  // One row per platform (a host, or a disconnected channel), most posts first, each link listed once
   const groups = new Map<string, BlindGroup>();
   for (const spot of spots) {
     const host = spot.why === 'disconnected' ? spot.channelName : spot.host;
     const key = `${spot.why}|${host}`;
     const group = groups.get(key);
-    if (group) group.posts++;
-    else groups.set(key, { why: spot.why, host, posts: 1, firstPostId: spot.postId, ...(spot.detail && { detail: spot.detail }) });
+    if (group) {
+      group.posts++;
+      for (const link of spot.links) {
+        const existing = group.links.find((l) => l.label === link.label);
+        if (!existing) group.links.push({ label: link.label, posts: [...link.posts] });
+        else for (const post of link.posts) if (!existing.posts.some((p) => p.postId === post.postId)) existing.posts.push(post);
+      }
+    } else groups.set(key, { why: spot.why, host, posts: 1, firstPostId: spot.postId, ...(spot.detail && { detail: spot.detail }), links: spot.links.map((l) => ({ label: l.label, posts: [...l.posts] })) });
   }
-  return { posts, week, spots, groups: [...groups.values()].sort((a, b) => b.posts - a.posts) };
+  return { spots, groups: [...groups.values()].sort((a, b) => b.posts - a.posts) };
 }
 
 /** Each watched link's checked days in the window (UTC), mapped to that day's last verdict. */
@@ -484,10 +494,10 @@ function Reach({ reach, now, days }: { reach: LinkReach[]; now: Date; days: numb
     <div class="card ins-reach">
       <p class="ins-why">If one of these links breaks, every post on its line is affected at once.</p>
       <ol>
-        {reach.slice(0, 6).map((r) => {
+        {reach.slice(0, 6).map((r, i) => {
           const tone = r.verdict && verdictTone[r.verdict];
           return (
-            <li class={r.verdict === 'stale' ? 'is-stale' : undefined}>
+            <li class={r.verdict === 'stale' ? 'reach-row is-stale' : 'reach-row'} style={`--i: ${i}`}>
               <p class="reach-head">
                 <a class="reach-link" href={evidenceHref(r.posts[0]!.postId)}>
                   {r.label}
@@ -517,56 +527,47 @@ function Reach({ reach, now, days }: { reach: LinkReach[]; now: Date; days: numb
 }
 
 const BLIND_SAYS: Record<BlindWhy, (g: BlindGroup) => string> = {
-  disconnected: (g) => `${g.host} is disconnected in Buffer, so its posts won’t publish`,
-  blocked: (g) => `${g.host} blocks automated checks`,
-  unreadable: (g) => `Lastcall couldn’t read ${g.host}${g.detail ? `: ${g.detail}` : ''}`,
-  'page only': (g) => `${g.host} loads, but its stock or status isn’t readable`,
+  disconnected: () => 'Disconnected in Buffer, so its posts won’t publish',
+  blocked: () => 'Blocks automated checks',
+  unreadable: (g) => `Couldn’t read it${g.detail ? `: ${g.detail}` : ''}`,
+  'page only': () => 'Loads, but its stock or status isn’t readable',
 };
 const BLIND_ICON: Record<BlindWhy, IconName> = { disconnected: 'link-break', blocked: 'eye-slash', unreadable: 'question', 'page only': 'monitor' };
-const DAY_DOTS = 6;
 
-/** Blind spots this week: a square per post, solid when Lastcall can vouch for it, dashed when not; then each blind spot and why. */
+const postWhen = (dueAt: string, zone: string) =>
+  new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(dueAt));
+
+/** Blind spots this week: each unchecked link with the post it sits on, opening that post on the timeline. */
 function Blind({ blind }: { blind: BlindSpots }) {
   if (blind.spots.length === 0) return <p class="quiet">Lastcall can vouch for every post with a link this week.</p>;
   return (
     <div class="card ins-blind">
-      <p class="ins-big">
-        <span class="ins-n">{blind.spots.length}</span>
-        <span class="ins-of">{`of ${plural(blind.posts, 'post')} this week Lastcall can’t vouch for. Give ${blind.spots.length === 1 ? 'it' : 'them'} a look yourself.`}</span>
-      </p>
-      <ul class="ins-key">
-        <li>
-          <i class="blind-sq is-ok" />
-          Lastcall can vouch for it
-        </li>
-        <li>
-          <i class="blind-sq is-blind" />
-          It can’t
-        </li>
-      </ul>
-      <ol class="blind-week" aria-hidden="true">
-        {blind.week.map((d) => {
-          const all = [...Array<boolean>(d.vouched).fill(true), ...Array<boolean>(d.blind).fill(false)];
-          return (
-            <li>
-              <span class="blind-day">{WEEKDAY.format(new Date(`${d.date}T12:00:00Z`))}</span>
-              <span class="blind-dots">
-                {all.slice(0, DAY_DOTS).map((ok) => (
-                  <i class={ok ? 'is-ok' : 'is-blind'} />
-                ))}
-                {all.length > DAY_DOTS && <small>+{all.length - DAY_DOTS}</small>}
-              </span>
-            </li>
-          );
-        })}
-      </ol>
       <ul class="blind-list">
         {blind.groups.map((g) => (
           <li>
-            <Icon name={BLIND_ICON[g.why]} />
-            <span class="blind-why">{curly(BLIND_SAYS[g.why](g))}</span>
-            <span class="blind-n">{plural(g.posts, 'post')}</span>
-            <a href={evidenceHref(g.firstPostId)}>{g.posts === 1 ? 'Show it' : 'Show the first'}</a>
+            <span class="blind-platform">
+              <Icon name={BLIND_ICON[g.why]} />
+              <strong>{g.host}</strong>
+              <span class="blind-why">{curly(BLIND_SAYS[g.why](g))}</span>
+            </span>
+            <ul class="blind-posts">
+              {g.links.flatMap((l) =>
+                l.posts.map((p) => (
+                  <li>
+                    <a class="blind-post" href={evidenceHref(p.postId)}>
+                      <span class="blind-when">{postWhen(p.dueAt, p.timezone)}</span>
+                      <span class="blind-link">{l.label}</span>
+                      <span class="blind-excerpt">{p.excerpt}</span>
+                      <span class="blind-go">
+                        <Brand service={p.service} />
+                        <span>{p.channelName}</span>
+                        <Icon name="arrow-right" />
+                      </span>
+                    </a>
+                  </li>
+                )),
+              )}
+            </ul>
           </li>
         ))}
       </ul>
@@ -732,7 +733,6 @@ export function InsightsPage(props: {
     { key: 'pending', label: 'Not checked yet', n: report.pending },
     { key: 'query', label: 'Can’t check', n: report.cantCheck },
   ].filter((t) => t.n > 0);
-  const blocked = report.hosts.filter((h) => h.cantCheck > 0);
   const healthPct = health.days === 0 ? undefined : Math.round((health.fresh / health.days) * 100);
   const maxSource = Math.max(0, ...report.sources.map((s) => s.links));
   const head = (
@@ -767,16 +767,6 @@ export function InsightsPage(props: {
         ) : (
           <QueueChart queue={queue} />
         )}
-      </section>
-
-      <section class="ins-section" aria-labelledby="ins-blind">
-        <h2 id="ins-blind">Blind spots this week</h2>
-        <Blind blind={blindSpots(props.rows ?? [], props.now)} />
-      </section>
-
-      <section class="ins-section" aria-labelledby="ins-reach">
-        <h2 id="ins-reach">One link, many posts</h2>
-        <Reach reach={linkReach(props.rows ?? [], props.now, days)} now={props.now} days={days} />
       </section>
 
       <section class="ins-section" aria-labelledby="ins-last">
@@ -837,21 +827,6 @@ export function InsightsPage(props: {
                   </li>
                 ))}
               </ul>
-              <h3>Can’t check</h3>
-              {blocked.length === 0 ? (
-                <p class="quiet">None. Every host answers.</p>
-              ) : (
-                <ul class="ins-blocked">
-                  {blocked.map((h) => (
-                    <li>
-                      <strong>{h.host}</strong>
-                      <span class="ins-count">{`${h.cantCheck} of ${h.links}`}</span>
-                      <span class="ins-why">{curly(h.explanation)}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <p class="ins-note">Lastcall never acts on a link it can’t check.</p>
             </div>
             <div class="card ins-list">
               <h3>Read by</h3>
@@ -870,6 +845,16 @@ export function InsightsPage(props: {
             </div>
           </div>
         )}
+      </section>
+
+      <section class="ins-section" aria-labelledby="ins-reach">
+        <h2 id="ins-reach">One link, many posts</h2>
+        <Reach reach={linkReach(props.rows ?? [], props.now, days)} now={props.now} days={days} />
+      </section>
+
+      <section class="ins-section" aria-labelledby="ins-blind">
+        <h2 id="ins-blind">Blind spots this week</h2>
+        <Blind blind={blindSpots(props.rows ?? [], props.now)} />
       </section>
     </Layout>
   );

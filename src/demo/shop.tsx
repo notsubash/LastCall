@@ -609,19 +609,20 @@ export function createShopApp(deps: {
         { '@type': 'JobPosting', title: 'AI engineer (the builder, available)', validThrough, hiringOrganization: { '@type': 'Organization', name: BRAND } },
         <article class="notice">
           <p class="kicker">Staff noticeboard</p>
-          <h2>Builder, available</h2>
+          <h2>Engineer, open to new adventures</h2>
           <ul class="facts">
             <li>Subash Pandey</li>
-            <li>AI and Backend engineering</li>
-            <li>Open to work</li>
+            <li>AI/ML · Backend · Applied AI</li>
+            <li>Available for new opportunities</li>
           </ul>
           <ul class="duties">
-            <li>Built Lastcall for Buffer Commit: it reads a queue, checks every link, and holds a post before it goes out wrong.</li>
-            <li>Likes deterministic rules, honest tests and crawlers that knock first.</li>
-            <li>Looking for the next role somewhere that ships carefully.</li>
+            <li>Built Lastcall for Buffer Commit: a tool that checks queued social posts before publication, catching broken links and preventing bad posts from going live.</li>
+            <li>Builds production AI systems, from intelligent agents and evaluation pipelines to backend infrastructure.</li>
+            <li>Believes in deterministic systems, measurable quality, and software that solves actual problems.</li>
+            <li>Looking for the next role.</li>
           </ul>
           <a class="buy" href={BUILDER_URL} rel="noopener">
-            Say hello
+            Let's talk
           </a>
           <p class="fine">
             This page is a real job posting, and Lastcall checks it like any other. The day Subash signs somewhere, it goes Stale, and any post

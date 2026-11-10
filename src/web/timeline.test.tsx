@@ -84,6 +84,7 @@ describe('calendarMonth', () => {
     row({ postId: 'c', dueAt: '2026-12-05T09:00:00Z', links: [ev('https://shop.example.com/c')] }),
     row({ postId: 'd', dueAt: '2026-10-31T09:00:00Z', links: [ev('https://blog.test/e', { resolvedUrl: 'https://www.blog.test/event' })] }),
     row({ postId: 'e', dueAt: '2026-11-02T09:00:00Z', links: [] }),
+    row({ postId: 'muted', dueAt: '2026-11-04T09:00:00Z', hosts: [], linkVerdicts: [], links: [ev('https://quiet.test/a', { ignored: true })] }),
     row({ postId: 'sample', dueAt: '2027-05-09T16:49:00Z', links: [ev('https://shop.example.com/tee')] }),
   ];
 
@@ -103,15 +104,20 @@ describe('calendarMonth', () => {
     expect(on('2026-11-01')).toEqual([
       { postId: 'd', index: 0, time: '09:00', host: 'blog.test', badge: 'Not checked yet' },
       { postId: 'a', index: 0, time: '14:30', host: 'shop.example.com', badge: 'Stale' },
+      { postId: 'a', index: 1, time: '14:30', host: 'x.test', badge: 'Not checked yet', ignored: true },
     ]);
     expect(on('2026-11-03')).toEqual([{ postId: 'b', index: 0, time: '09:00', host: 'eventbrite.com', badge: 'Held' }]);
     // A grid day in the next month still shows its posts
     expect(on('2026-12-05')).toEqual([{ postId: 'c', index: 0, time: '09:00', host: 'shop.example.com', badge: 'Not checked yet' }]);
   });
 
-  it('leaves out ignored links and posts without links', () => {
-    const ids = calendarMonth(rows, now).days.flatMap((d) => d.links).map((l) => l.postId);
-    expect(ids).toEqual(['d', 'a', 'b', 'c']);
+  it('shows an ignored link on its post, including a post whose only link is ignored, and still leaves out a post with no link', () => {
+    const links = calendarMonth(rows, now).days.flatMap((d) => d.links);
+    expect(links.filter((l) => l.ignored).map((l) => [l.postId, l.host])).toEqual([
+      ['a', 'x.test'],
+      ['muted', 'quiet.test'],
+    ]);
+    expect(links.some((l) => l.postId === 'e')).toBe(false);
   });
 
   it('shows any month asked for, and points to the next post after the last day shown', () => {
@@ -558,7 +564,7 @@ describe('TimelinePage markup', () => {
 
     expect(html).toContain('Your queue has no upcoming posts');
     expect(html).toContain('Posts you schedule for the next 30 days appear here.');
-    expect(html).toMatch(/<a [^>]*href="\/try"[^>]*>Create a sample post<\/a>/);
+    expect(html).toMatch(/<a [^>]*href="\/try\/real"[^>]*>\s*Create a sample post\s*<\/a>/);
   });
 
   it('shows a known notice and the summary', async () => {
@@ -802,6 +808,27 @@ describe('list or calendar, evidence on request, and checking now', () => {
   const linked = row({ postId: 'p-cal', sample: true, links: [{ displayUrl: 'https://shop.example.com/a', evidence: [], ignored: false }] });
   const render = async (props: { view?: 'list' | 'calendar'; month?: string; openEvidence?: string; checkWait?: number } = {}) =>
     String(await (<TimelinePage email="u@example.com" groups={groupByDay([linked])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} {...props} />).toString());
+
+  it('keeps a post whose only link is ignored on the list and the calendar, and offers to watch it again', async () => {
+    const muted = row({
+      postId: 'p-off',
+      dueAt: '2026-10-30T15:00:00Z',
+      excerpt: 'Quiet tee',
+      hosts: [],
+      linkVerdicts: [],
+      links: [{ displayUrl: 'https://quiet.test/a', evidence: [], ignored: true }],
+    });
+    const props = { email: 'u@example.com', groups: groupByDay([muted]), summary: { counts, lastSyncFailed: false as const }, csrf: 't', now };
+    const list = String(await (<TimelinePage {...props} />).toString());
+    expect(list).toContain('id="live-post-p-off"');
+    expect(list).toContain('>Not tracked<');
+    expect(list).toContain('action="/posts/p-off/watch"');
+    expect(list).toContain('Watch again');
+    const calendar = String(await (<TimelinePage {...props} view="calendar" />).toString());
+    expect(calendar).toContain('is-ignored');
+    expect(calendar).toContain('quiet.test');
+    expect(calendar).toContain('Not tracked');
+  });
 
   it('shows the list by default, and the calendar instead of the rows when asked; the live reload keeps the view', async () => {
     const list = await render();

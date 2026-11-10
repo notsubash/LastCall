@@ -19,13 +19,13 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
-import { linkHistory, listActivity } from '../db/activity';
+import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, listRules, listWebhooks, setDigestTimeZone, setRule, setWebhook, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
+import { ignoreLink, ignoreLinks, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, watchLink, watchLinks, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { copyCode, demoPath } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
@@ -301,7 +301,17 @@ export function createApp(deps: AppDeps): Hono {
     if (!session) return c.html(<SignedOutPage />);
     const userId = session.user.id;
     const now = deps.now();
-    return c.html(<ActivityPage links={linkHistory(deps.db, userId, windowStart(now))} rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)} now={now} showAll={c.req.query('show') === 'all'} />);
+    return c.html(
+      <ActivityPage
+        links={linkHistory(deps.db, userId, windowStart(now))}
+        ignored={listIgnoredLinks(deps.db, userId)}
+        rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)}
+        now={now}
+        showAll={c.req.query('show') === 'all'}
+        csrf={csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch)}
+        notice={c.req.query('notice')}
+      />,
+    );
   });
 
   app.get('/insights', async (c) => {
@@ -715,6 +725,29 @@ export function createApp(deps: AppDeps): Hono {
       return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
     }, () => c.req.param('id')),
   );
+
+  app.post('/posts/:id/watch', (c) =>
+    act(c, async (userId) => {
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      return watchLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'watching' : 'not_found';
+    }, () => c.req.param('id')),
+  );
+
+  // Activity acts on the link itself: every queued post that carries it.
+  const watchFromActivity = (c: Context, watch: boolean) =>
+    (async () => {
+      const session = await formSession(c);
+      if (session instanceof Response) return session;
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      const run = watch ? watchLinks : ignoreLinks;
+      if (!run(deps.db, session.user.id, key, deps.now())) return c.notFound();
+      return c.redirect(`/activity?notice=${watch ? 'watching' : 'ignored'}`, 303);
+    })();
+
+  app.post('/links/ignore', (c) => watchFromActivity(c, false));
+  app.post('/links/watch', (c) => watchFromActivity(c, true));
 
   /** The user's held posts, for the delete pages. */
   const heldPosts = (userId: number) =>

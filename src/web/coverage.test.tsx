@@ -83,12 +83,15 @@ describe('coverageReport (FR-H4)', () => {
 });
 
 describe('InsightsPage', () => {
-  it('lists only the hosts Lastcall can’t check, with how many of their links', () => {
+  it('counts what Lastcall can read, and leaves the hosts it can’t check to Blind spots', () => {
     const html = page(coverageReport([row(link('https://www.etsy.com/listing/1'), link('https://shop.test/products/a'))]));
     expect(html).toContain('Lastcall can read 1 of 2 links.');
-    expect(html).toContain('www.etsy.com');
-    expect(html).toContain('1 of 1');
-    expect(html).not.toContain('<strong>shop.test</strong>');
+    expect(html).not.toContain('www.etsy.com');
+    expect(html).not.toContain('ins-blocked');
+    const at = (id: string) => html.indexOf(`id="${id}"`);
+    expect(at('ins-last')).toBeLessThan(at('ins-read'));
+    expect(at('ins-read')).toBeLessThan(at('ins-reach'));
+    expect(at('ins-reach')).toBeLessThan(at('ins-blind'));
   });
 
   it('says 1 link in the singular', () => {
@@ -124,6 +127,39 @@ describe('InsightsPage', () => {
     expect(html).toContain('Blind spots this week');
     expect(html).toContain('Lastcall can vouch for every post with a link this week.');
     expect(html).not.toContain('posting schedule');
+    expect(html).not.toContain('blind-week');
+  });
+
+  it('lists the links and platforms Lastcall can’t check, one link under its platform', () => {
+    const at = (h: number) => new Date(NOW.getTime() + h * 3_600_000).toISOString();
+    const post = (postId: string, dueAt: string, links: LinkEvidence[]) =>
+      ({ postId, channelName: 'shop.bsky', service: 'bluesky', timezone: 'UTC', channelDisconnected: false, dueAt, excerpt: `Post ${postId}`, links, hosts: [], linkVerdicts: [] }) as unknown as TimelineRow;
+    const html = page(coverageReport([]), {
+      rows: [
+        post('b', at(26), [link('https://www.etsy.com/listing/1'), link('https://www.etsy.com/listing/2')]),
+        post('d', at(40), [link('https://slow.test/x', { verdict: verdict('cant_check', null, 'timed out') })]),
+      ],
+    });
+    expect(html).toContain('etsy.com/listing/1');
+    expect(html).toContain('etsy.com/listing/2');
+    expect(html).toContain('slow.test/x');
+    expect(html).toContain('>etsy.com<');
+    expect(html).toContain('>slow.test<');
+    expect(html).toContain('Post b');
+    expect(html).toContain('href="/?evidence=b#live-post-b"');
+    expect(html).toContain('href="/?evidence=d#live-post-d"');
+    expect(html).not.toContain('blind-week');
+    expect(html).not.toContain('blind-sq');
+  });
+
+  it('draws each shared link in from the start of the period', () => {
+    const at = (h: number) => new Date(NOW.getTime() + h * 3_600_000).toISOString();
+    const tee = link('https://shop.test/products/tee', { verdict: verdict('fresh', 1) });
+    const post = (postId: string, dueAt: string) =>
+      ({ postId, channelName: 'shop.bsky', service: 'bluesky', timezone: 'UTC', dueAt, excerpt: `Post ${postId}`, links: [tee], hosts: [], linkVerdicts: [] }) as unknown as TimelineRow;
+    const html = page(coverageReport([]), { rows: [post('a', at(2)), post('b', at(30))] });
+    expect(html).toContain('class="reach-row" style="--i: 0"');
+    expect(html).toContain('class="reach-dot" style="--x:');
   });
 
   it('spreads post-by-post and health charts across the 7-day or 30-day window', () => {
@@ -263,20 +299,13 @@ describe('blindSpots: the posts Lastcall can’t vouch for this week', () => {
     expect(spots.spots[2]!.detail).toBe('timed out');
   });
 
-  it('counts the week’s posts with links, day by day, vouched or not', () => {
-    expect(spots.posts).toBe(5);
-    expect(spots.week).toHaveLength(7);
-    // now is 10:00: +26 h and +30 h are tomorrow, +40 h and +60 h the day after
-    expect(spots.week.map((d) => [d.vouched, d.blind])).toEqual([[1, 0], [0, 2], [0, 2], [0, 0], [0, 0], [0, 0], [0, 0]]);
-  });
-
-  it('groups the blind spots by cause, so the pattern shows: most posts first, each with its first post to open', () => {
+  it('groups the blind spots by platform and lists each link under it, most posts first', () => {
     const more = [...rows, post('e', at(70), [link('https://www.etsy.com/listing/2')]), post('k', at(80), [link('https://www.etsy.com/listing/3')])];
-    expect(blindSpots(more, now).groups.map((g) => [g.why, g.host, g.posts, g.firstPostId])).toEqual([
-      ['blocked', 'etsy.com', 3, 'b'],
-      ['page only', 'example.com', 1, 'c'],
-      ['unreadable', 'slow.test', 1, 'd'],
-      ['disconnected', 'shop.bsky', 1, 'f'],
+    expect(blindSpots(more, now).groups.map((g) => [g.why, g.host, g.posts, g.firstPostId, g.links.map((l) => l.label)])).toEqual([
+      ['blocked', 'etsy.com', 3, 'b', ['etsy.com/listing/1', 'etsy.com/listing/2', 'etsy.com/listing/3']],
+      ['page only', 'example.com', 1, 'c', ['example.com/offer']],
+      ['unreadable', 'slow.test', 1, 'd', ['slow.test/x']],
+      ['disconnected', 'shop.bsky', 1, 'f', ['shop.test/f']],
     ]);
   });
 

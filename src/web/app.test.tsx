@@ -1590,6 +1590,57 @@ describe('timeline, hold and restore', () => {
       expect(page).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
     });
 
+    it('watching an ignored link counts it again, with 0 requests', async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      const before = ledger();
+
+      const res = await submit('/posts/post_stale/watch', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toMatch(/^\/\?notice=watching#live-post-[\w-]+$/);
+      const page = await (await home('/?notice=watching')).text();
+      expect(page).toContain('<b>Watching this link again.</b>');
+      expect(page).toContain('>Stale: sold out<');
+      expect(ledger()).toBe(before);
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 0 });
+    });
+
+    it('activity can ignore a watched link and watch it again, with 0 requests', async () => {
+      await home();
+      seedStale();
+      const before = ledger();
+      expect(await (await home('/activity')).text()).toContain('action="/links/ignore"');
+
+      const ignored = await submit('/links/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      expect(ignored.status).toBe(303);
+      expect(ignored.headers.get('location')).toBe('/activity?notice=ignored');
+      const page = await (await home('/activity?notice=ignored')).text();
+      expect(page).toContain('<b>Link ignored.</b>');
+      expect(page).toContain('action="/links/watch"');
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 1 });
+
+      const watching = await submit('/links/watch', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      expect(watching.headers.get('location')).toBe('/activity?notice=watching');
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 0 });
+      expect(ledger()).toBe(before);
+    });
+
+    it('ignoring a link from activity without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      seedStale();
+      expect((await submit('/links/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/links/ignore', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
+    it('watch without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      seedStale();
+      expect((await submit('/posts/post_stale/watch', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/posts/post_stale/watch', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
     it('ignore without CSRF → 403; an unknown link → 404', async () => {
       await home();
       expect((await submit('/posts/post_stale/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);

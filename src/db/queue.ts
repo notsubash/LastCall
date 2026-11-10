@@ -95,6 +95,44 @@ export function ignoreLink(db: Database, userId: number, postId: string, matchKe
   return true;
 }
 
+/** Watch an ignored link again: it counts toward the post. False when it isn't this user's ignored link. */
+export function watchLink(db: Database, userId: number, postId: string, matchKey: string, now: Date): boolean {
+  const changed = db
+    .prepare('UPDATE post_links SET ignored = 0 WHERE user_id = ? AND post_id = ? AND match_key = ? AND ignored = 1')
+    .run(userId, postId, matchKey).changes;
+  if (changed === 0) return false;
+  logActivity(db, userId, 'link_watched', `Watching a link again: ${hostOf(matchKey)}`, { postId, matchKey }, now);
+  return true;
+}
+
+/** Queued posts of this user that carry `matchKey` in the asked ignore state. */
+function queuedLinkPosts(db: Database, userId: number, matchKey: string, ignored: 0 | 1): string[] {
+  const rows = db
+    .prepare(
+      `SELECT pl.post_id AS id FROM post_links pl
+       JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+       WHERE pl.user_id = ? AND pl.match_key = ? AND pl.ignored = ? AND p.left_queue_at IS NULL`,
+    )
+    .all(userId, matchKey, ignored) as { id: string }[];
+  return rows.map((row) => row.id);
+}
+
+/** Ignore this link on every queued post that still counts it. False when none do. */
+export function ignoreLinks(db: Database, userId: number, matchKey: string, now: Date): boolean {
+  const posts = queuedLinkPosts(db, userId, matchKey, 0);
+  if (posts.length === 0) return false;
+  for (const postId of posts) ignoreLink(db, userId, postId, matchKey, now);
+  return true;
+}
+
+/** Watch this link again on every queued post where it is ignored. False when none are. */
+export function watchLinks(db: Database, userId: number, matchKey: string, now: Date): boolean {
+  const posts = queuedLinkPosts(db, userId, matchKey, 1);
+  if (posts.length === 0) return false;
+  for (const postId of posts) watchLink(db, userId, postId, matchKey, now);
+  return true;
+}
+
 /** When the channel's other queued, scheduled posts are due: slots a restore must not take. */
 export function occupiedTimes(db: Database, userId: number, channelId: string, exceptPostId: string): Date[] {
   const rows = db

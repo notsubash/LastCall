@@ -113,7 +113,9 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-chip.is-fresh > .i { color: var(--fresh); }
 .cal-chip.is-stale > .i { color: var(--stale); }
 .cal-chip.is-held > .i { color: var(--held); }
-.cal-chip.is-query > .i, .cal-chip.is-pending > .i { color: var(--quiet); }
+.cal-chip.is-query > .i, .cal-chip.is-pending > .i, .cal-chip.is-ignored > .i { color: var(--quiet); }
+.cal-chip.is-ignored { color: var(--fg-3); box-shadow: inset 0 0 0 1px var(--line); }
+.cal-chip.is-ignored::before { background: var(--line-2); }
 .cal-chip .brand-mark, .cal-chip .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.625rem; }
 .cal-chip time { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
 .cal-host { grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: 0.75rem; }
