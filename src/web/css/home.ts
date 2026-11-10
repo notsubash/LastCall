@@ -124,6 +124,10 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .logo-cloud li:hover { color: var(--brand); background: var(--raised); }
 .logo-cloud svg { display: block; width: auto; max-width: 5.5rem; }
 .platforms-note { max-width: 44rem; margin: 1rem 0 0; font-size: 0.9375rem; line-height: 1.55; color: var(--fg-3); }
+.proof-line { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0; font-size: 0.9375rem; color: var(--fg-2); }
+.proof-line .i { flex: none; color: var(--fresh); }
+.proof-line b { color: var(--fg); font-variant-numeric: tabular-nums; }
+.proof-line a { color: var(--fg); }
 @media (prefers-reduced-motion: reduce) { .logo-cloud li { transition: none; } }
 @media (max-width: 44rem) { .logo-cloud { grid-template-columns: repeat(3, minmax(0, 1fr)); } .logo-cloud li { height: 4.5rem; } }
 
@@ -171,6 +175,12 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .try-map li + li { margin-top: 0; }
 .try-map a { display: flex; align-items: center; gap: 0.875rem; height: 100%; padding: 0.875rem 1rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); text-decoration: none; transition: box-shadow 150ms ease; }
 .try-map a:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.try-map a[aria-current="page"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); cursor: default; }
+.try-map a[aria-current="page"] .step { background: var(--accent); color: var(--on-accent); }
+.try-back { margin: 0 0 0.5rem; }
+.try-back a { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--fg-2); font-size: 0.875rem; font-weight: 500; text-decoration: none; }
+.try-back a:hover { color: var(--fg); text-decoration: underline; }
+.try-back .i { width: 1rem; height: 1rem; }
 .try-map a > span:not(.step) { display: grid; gap: 0.125rem; flex: 1; }
 .try-map small { font-size: 0.8125rem; color: var(--fg-2); }
 .try-map .i { width: 1.125rem; height: 1.125rem; color: var(--accent); }

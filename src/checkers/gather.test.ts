@@ -190,6 +190,43 @@ describe('gatherEvidence', () => {
       expect(evidence).toContainEqual(expect.objectContaining({ tier: 2, says: 'unavailable' }));
     });
 
+    describe('a product page on a WooCommerce site at another address', () => {
+      const page = 'https://shop.test/stars/';
+      const slugApi = 'https://shop.test/wp-json/wc/store/v1/products?slug=stars';
+      const wooPage = '<html><body class="page woocommerce-uses-block-theme">SOLD OUT</body></html>';
+      const product = (inStock: boolean, permalink: string) => JSON.stringify([{ slug: 'stars', type: 'simple', permalink, is_in_stock: inStock, is_purchasable: true }]);
+
+      it('reads the page, then the Store API for the product the store says lives there', async () => {
+        const { deps, fetched } = setup({ [page]: ok(page, wooPage), [slugApi]: ok(slugApi, product(false, '/stars'), 200, 'application/json') });
+        const evidence = await gatherEvidence(deps, page);
+        expect(fetched).toEqual([page, slugApi]);
+        expect(evidence[0]).toMatchObject({ tier: 1, source: 'woocommerce', says: 'unavailable', reason: 'sold out' });
+      });
+
+      it('a product with that slug at another address gives no stock evidence', async () => {
+        const { deps } = setup({ [page]: ok(page, wooPage), [slugApi]: ok(slugApi, product(false, 'https://shop.test/product/stars/'), 200, 'application/json') });
+        const evidence = await gatherEvidence(deps, page);
+        expect(evidence.some((e) => e.tier === 1 && e.says === 'unavailable')).toBe(false);
+      });
+
+      it.each([
+        ['blocked', { ok: false as const, error: 'blocked' as const, redirects: [] }],
+        ['rate limited', { ok: false as const, error: 'rate_limited' as const, redirects: [] }],
+        ['a bot wall served with 200', ok(slugApi, '<html>Just a moment</html>')],
+      ])('a Store API that is %s gives nothing to act on: the page’s own evidence decides', async (_, answer) => {
+        const { deps } = setup({ [page]: ok(page, wooPage), [slugApi]: answer });
+        const evidence = await gatherEvidence(deps, page);
+        expect(evidence[0]).toMatchObject({ tier: 1, source: 'woocommerce', says: 'none' });
+        expect(evidence.some((e) => e.tier < 3 && e.says === 'unavailable')).toBe(false);
+      });
+
+      it('a page on a site that isn’t WooCommerce never asks a Store API', async () => {
+        const { deps, fetched } = setup({ [page]: ok(page, '<html><body class="page">Sold out</body></html>') });
+        await gatherEvidence(deps, page);
+        expect(fetched).toEqual([page]);
+      });
+    });
+
     it('a store that blocks the API falls through to the page, and the block never reads as sold out', async () => {
       const { deps } = setup({ [api]: { ok: false, error: 'blocked', redirects: [] }, [url]: ok(url, '<html></html>') });
       const evidence = await gatherEvidence(deps, url);

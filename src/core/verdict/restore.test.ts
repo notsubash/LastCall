@@ -34,6 +34,16 @@ describe('restoreEligible (spec §8.4, ADR-0006)', () => {
     expect(restoreEligible([[fresh(3, 10), fresh(3, 0)]], soldOutHold)).toBe(false);
   });
 
+  it.each([
+    { tiers: [3, 3], eligible: false, why: 'page loads alone: a script-built shop page still sold out loads fine' },
+    { tiers: [2, 3], eligible: false, why: 'one of the two checks only saw the page load' },
+    { tiers: [2, 2], eligible: true, why: 'structured data says in stock twice' },
+    { tiers: [1, 2], eligible: true, why: 'a stronger tier counts' },
+  ] as const)('a hold caused by structured data (tier 2), Fresh from tiers $tiers → $eligible: $why', ({ tiers, eligible }) => {
+    const structuredDataHold = { causingTier: 2 as const, frozen: false };
+    expect(restoreEligible([[fresh(tiers[0], 5), fresh(tiers[1], 0)]], structuredDataHold)).toBe(eligible);
+  });
+
   it('two 200s at least 5 minutes apart on a page-gone hold → eligible', () => {
     expect(restoreEligible([[fresh(3, 5), fresh(3, 0)]], pageGoneHold)).toBe(true);
   });

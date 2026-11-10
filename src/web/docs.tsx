@@ -305,14 +305,24 @@ const DOCS: Doc[] = [
               <td>The video was removed</td>
             </tr>
             <tr>
+              <td>Wellfound</td>
+              <td>Job data on the page (tier 2)</td>
+              <td>Past its closing date, or its page gone, seen twice</td>
+            </tr>
+            <tr>
               <td>Eventbrite, Luma, Meetup</td>
               <td>Event data on the page (tier 2)</td>
-              <td>Cancelled or sold out</td>
+              <td>Cancelled or sold out. A date that has passed only gets a notice</td>
             </tr>
             <tr>
               <td>Squarespace, Wix, Big Cartel, Gumroad and other shops</td>
               <td>Product data on the page (tier 2)</td>
               <td>Out of stock, sold out or discontinued</td>
+            </tr>
+            <tr>
+              <td>Dice, Tito, Zoom, Patreon, GoFundMe, Lemon Squeezy</td>
+              <td>The page’s HTTP answer (tier 3)</td>
+              <td>Gone or moved, seen twice</td>
             </tr>
             <tr>
               <td>Any other page</td>
@@ -328,6 +338,9 @@ const DOCS: Doc[] = [
         </p>
         <p>
           <b>Insights</b> shows how much of your own queue Lastcall can read, and from which source. Filter it by channel and period.
+        </p>
+        <p>
+          Every platform above is checked on live pages before each release, and the results are published: see <a href="/proof">Proof</a>.
         </p>
       </>
     ),

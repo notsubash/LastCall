@@ -71,8 +71,11 @@ describe('assertSafe: deletePost', () => {
     expect(() => assertSafe(DELETE_POST, { id: 'p1' }, sampleCtx)).not.toThrow();
   });
 
-  it('refuses an id that is not in deletableIds even when another id is', () => {
+  it('refuses an id that is not in deletableIds even when another id in the same request is', () => {
     expect(() => assertSafe(DELETE_POST, { id: 'p2' }, sampleCtx)).toThrow(UnsafeRequestError);
+    // A batched delete carrying one sample and one of the user's own posts is refused whole
+    expect(() => assertSafe(DELETE_POST, { a: 'p1', b: 'p2' }, sampleCtx)).toThrow(UnsafeRequestError);
+    expect(() => assertSafe(DELETE_POST, { ids: ['p1', 'p2'] }, sampleCtx)).toThrow(UnsafeRequestError);
   });
 
   it('refuses a deletePost with no id at all', () => {

@@ -171,6 +171,114 @@ export const UI_SCRIPT = `(() => {
     const el = place && place.to === location.pathname + location.search && document.querySelector('[data-keep-place="' + place.id + '"]');
     if (el) scrollTo({ top: el.getBoundingClientRect().top + scrollY - place.top, behavior: 'instant' });
   } catch {}
+  // A link marked data-swap replaces only that part of the page (the calendar's months): no reload, no jump, the
+  // address bar follows, and the live updater is pointed at the new view. The next view is fetched as soon as the
+  // link is hovered or focused, as a live reload (never a Buffer sync), so the press answers at once. Motion, as a
+  // departures board: the old board steps away, the new one's rows flip in the way you went, and the title
+  // ([data-swap-flip]) flips like a split-flap. Pressing again mid-way finishes the last change first. Reduced motion:
+  // the same swap, still. Anything that fails falls back to following the link.
+  /* 0ms old board drops out 100ms (fast first, so it never shares the screen) · 80ms new rows flip in, 20ms apart,
+     240ms each · title: out 110ms, in 220ms */
+  const SWAP = { leave: 100, start: 80, stagger: 20, cell: 240, flipOut: 110, flipIn: 220 };
+  const OUT = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  const swapCache = new Map();
+  const swapUrl = (href) => { const u = new URL(href, location.href); u.hash = ''; u.searchParams.set('live', '1'); return u.href; };
+  const loadSwap = (href) => {
+    const key = swapUrl(href);
+    const hit = swapCache.get(key);
+    if (hit && Date.now() - hit.at < 20000) return hit.text;
+    const text = fetch(key).then((r) => { if (!r.ok) throw new Error(); return r.text(); });
+    text.catch(() => swapCache.delete(key));
+    swapCache.set(key, { at: Date.now(), text });
+    return text;
+  };
+  const warm = (e) => { const a = e.target.closest?.('a[data-swap]'); if (a) loadSwap(a.href); };
+  document.addEventListener('pointerover', warm);
+  document.addEventListener('focusin', warm);
+  let swapping = null;
+  document.addEventListener('click', async (e) => {
+    const a = e.target.closest?.('a[data-swap]');
+    if (!a || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if (!document.getElementById(a.dataset.swap)) return;
+    e.preventDefault();
+    try {
+      const doc = new DOMParser().parseFromString(await loadSwap(a.href), 'text/html');
+      const next = doc.getElementById(a.dataset.swap);
+      if (!next) throw new Error();
+      // The live updater compares what it fetches with what it drew: tell it this is drawn now
+      document.dispatchEvent(new CustomEvent('lc-swapped', { detail: { id: a.dataset.swap, html: next.outerHTML } }));
+      swapping?.finish();
+      const current = document.getElementById(a.dataset.swap);
+      const dir = a.dataset.dir === 'prev' ? -1 : 1;
+      const focused = current.contains(document.activeElement);
+      const oldTitleEl = current.querySelector('[data-swap-flip]');
+      const titleBox = oldTitleEl?.getBoundingClientRect();
+      const oldBoard = current.querySelector('[data-swap-cells]');
+      const boardBox = oldBoard?.getBoundingClientRect();
+      // A shorter month would pull the page up under you: the part keeps at least the height it had
+      next.style.minHeight = Math.max(current.offsetHeight, parseFloat(current.style.minHeight) || 0) + 'px';
+      next.classList.add('swap-quiet');
+      current.replaceWith(next);
+      history.pushState({ swapped: true }, '', a.href);
+      const live = document.getElementById('live'), fresh = doc.getElementById('live');
+      if (live && fresh) live.dataset.url = fresh.dataset.url;
+      if (focused) (next.querySelector('a[data-dir="' + a.dataset.dir + '"]') || next.querySelector('[data-swap-flip]'))?.focus({ preventScroll: true });
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { next.classList.remove('swap-quiet'); return; }
+      const anims = [];
+      let ghost = null;
+      if (oldBoard && boardBox) {
+        // The old board leaves from where it was, over the new one, and never shares the screen for long
+        const here = next.getBoundingClientRect();
+        ghost = oldBoard;
+        ghost.inert = true;
+        ghost.setAttribute('aria-hidden', 'true');
+        Object.assign(ghost.style, { position: 'absolute', left: boardBox.left - here.left + 'px', top: boardBox.top - here.top + 'px', width: boardBox.width + 'px', margin: '0', zIndex: '1', pointerEvents: 'none' });
+        next.append(ghost);
+        anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: SWAP.leave, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'forwards' }));
+      }
+      const board = next.querySelector('[data-swap-cells]');
+      if (board) {
+        const cols = getComputedStyle(board).gridTemplateColumns.split(' ').length || 1;
+        const cells = [...board.children].filter((c) => c.offsetParent !== null);
+        const rows = Math.ceil(cells.length / cols);
+        cells.forEach((cell, i) => {
+          const row = Math.floor(i / cols);
+          const order = Math.min(dir > 0 ? row : rows - 1 - row, 8);
+          // What's in the day flips in; the day itself (its tile and grid lines) is there at once, so no gap shows through
+          for (const part of cell.children) {
+            if (part.hasAttribute('popover')) continue;
+            anims.push(part.animate(
+              [{ opacity: 0, transform: 'perspective(800px) rotateX(' + -28 * dir + 'deg) translateY(' + 6 * dir + 'px)' }, { opacity: 1, transform: 'none' }],
+              { duration: SWAP.cell, delay: SWAP.start + order * SWAP.stagger, easing: OUT, fill: 'backwards' },
+            ));
+          }
+        });
+      }
+      // The title flips like the board: the old name leaves as a copy over the new one, which flips in a beat later.
+      // The new name's own text never changes, so nothing can leave it hidden.
+      const title = next.querySelector('[data-swap-flip]');
+      let titleGhost = null;
+      if (title && oldTitleEl && titleBox && oldTitleEl.textContent !== title.textContent) {
+        const here = next.getBoundingClientRect();
+        titleGhost = oldTitleEl;
+        titleGhost.removeAttribute('id');
+        titleGhost.setAttribute('aria-hidden', 'true');
+        Object.assign(titleGhost.style, { position: 'absolute', left: titleBox.left - here.left + 'px', top: titleBox.top - here.top + 'px', margin: '0', zIndex: '1', pointerEvents: 'none' });
+        next.append(titleGhost);
+        anims.push(titleGhost.animate([{ transform: 'none', opacity: 1 }, { transform: 'perspective(240px) rotateX(' + 80 * dir + 'deg)', opacity: 0 }], { duration: SWAP.flipOut, easing: 'ease-in', fill: 'forwards' }));
+        anims.push(title.animate([{ transform: 'perspective(240px) rotateX(' + -80 * dir + 'deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SWAP.flipIn, delay: SWAP.flipOut * 0.7, easing: OUT, fill: 'backwards' }));
+      }
+      // Done, or cut short by the next press: every animation is cancelled (never left holding its end) and the copies go
+      const done = () => { anims.forEach((x) => x.cancel()); ghost?.remove(); titleGhost?.remove(); next.classList.remove('swap-quiet'); };
+      swapping = { finish: () => { done(); swapping = null; } };
+      const mine = swapping;
+      await Promise.allSettled(anims.map((x) => x.finished));
+      if (swapping === mine) mine.finish();
+    } catch {
+      location.href = a.href;
+    }
+  });
+  addEventListener('popstate', (e) => { if (e.state?.swapped || history.state === null) location.reload(); });
   // A page that takes a moment shows a thin pink line rather than nothing
   document.addEventListener('click', (e) => {
     const a = e.target.closest?.('a[href^="/"]');

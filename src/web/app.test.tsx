@@ -44,6 +44,20 @@ describe('design assets and error pages', () => {
     expect((await app.request('/fonts/..%2Fapp.tsx')).status).toBe(404);
   });
 
+  it('serves the chat avatar Discord messages point at, as a real PNG Slack also accepts as an app icon', async () => {
+    const app = createApp({ config } as AppDeps);
+
+    const res = await app.request('/brand/lastcall-avatar-1024.png');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    const png = new Uint8Array(await res.arrayBuffer());
+    expect([...png.slice(1, 4)].map((b) => String.fromCharCode(b)).join('')).toBe('PNG');
+    // Slack app icons must be 512–2000 px square: width and height are big-endian at bytes 16 and 20
+    const view = new DataView(png.buffer);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([1024, 1024]);
+  });
+
   it('answers an unexpected error with the designed 500, and logs only the error type', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 
@@ -701,22 +715,46 @@ describe('timeline, hold and restore', () => {
     const create = (over: Record<string, string> = {}) =>
       submit('/samples', { csrf: csrf(), channelId: channel.id, item: 'lastcall-tee', autoHold: '1', ...over });
 
+    it('opens the practice run from Try it, and keeps the real trial on its own page', async () => {
+      await home();
+      const tryHtml = await (await home('/try')).text();
+      expect(tryHtml).toContain('id="practice"');
+      expect(tryHtml).toContain('href="/try/practice"');
+      expect(tryHtml).toContain('href="/try/real"');
+      expect(tryHtml).not.toContain('action="/samples"');
+      expect(tryHtml).not.toContain('Choose what trial to do.');
+
+      const practiceHtml = await (await home('/try/practice')).text();
+      expect(practiceHtml).toContain('id="practice"');
+      expect(practiceHtml).not.toContain('action="/samples"');
+      expect(practiceHtml).toContain('href="/try/real"');
+
+      const realHtml = await (await home('/try/real')).text();
+      expect(realHtml).toContain('action="/samples"');
+      expect(realHtml).not.toContain('id="practice"');
+      expect(realHtml).toContain('href="/try/practice"');
+
+      expect(await (await home('/try?part=practice')).text()).toContain('id="practice"');
+      expect(await (await home('/try?part=real')).text()).toContain('action="/samples"');
+    });
+
     it('lists connected channels, the four demo items with shop links, and the pre-ticked auto-hold box, at 0 requests', async () => {
       buffer.state.channels.push({ ...channel, id: 'chan_off', name: 'off.bsky.social', isDisconnected: true });
       await home();
       const before = ledger();
 
-      const html = await (await home('/try')).text();
+      const html = await (await home('/try/real')).text();
 
       expect(ledger()).toBe(before);
       expect(html).toContain(`value="${channel.id}"`);
       expect(html).toMatch(/value="chan_off"[^>]*disabled/);
       expect(html).toContain('Reconnect it in Buffer');
+      // Each link opens this user's own copy of the item, so their toggles never hold anyone else's sample
       for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/products/lastcall-cap']) {
-        expect(html).toContain(`href="https://shop.example.com${path}"`);
+        expect(html).toMatch(new RegExp(`href="https://shop\\.example\\.com${path}~[a-z0-9]{6}"`));
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
-      expect(html).toContain('Demo shop only. Your other rules stay as they are.');
+      expect(html).toContain('Untick to only be told. Demo shop only: your other rules stay as they are.');
     });
 
     it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
@@ -745,7 +783,7 @@ describe('timeline, hold and restore', () => {
       await home();
       for (let i = 0; i < 3; i++) await create();
 
-      const html = await (await home('/try')).text();
+      const html = await (await home('/try/real')).text();
 
       expect(html).toContain('You have 3 sample posts. Delete them to make another.');
       expect(html).not.toContain('action="/samples"');
@@ -812,7 +850,7 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain('href="/"');
     });
 
-    it('a demo-shop link that timed out → a banner on the timeline and the try page', async () => {
+    it('a demo-shop link that timed out → a banner on the timeline and the real trial', async () => {
       await home();
       await create();
       const key = 'https://shop.example.com/products/lastcall-tee';
@@ -820,7 +858,7 @@ describe('timeline, hold and restore', () => {
       const evidenceId = (db.prepare('SELECT max(id) AS id FROM evidence').get() as { id: number }).id;
       db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
 
-      for (const path of ['/?live=1', '/try']) {
+      for (const path of ['/?live=1', '/try/real']) {
         expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now.');
       }
     });
@@ -1196,6 +1234,13 @@ describe('timeline, hold and restore', () => {
         expect(html).toMatch(/name="kind" value="slack"[\s\S]*?Connect/);
       });
 
+      it('the preview shows the same avatar the channel gets, in either theme, and Slack setup links the icon to upload', async () => {
+        const html = await (await home('/settings')).text();
+        const preview = html.slice(html.indexOf('class="alerts-preview"'));
+        expect(preview).toMatch(/<span class="alerts-avatar"><img src="\/brand\/lastcall-avatar-1024\.png"/);
+        expect(html).toMatch(/href="\/brand\/lastcall-avatar-1024\.png" download/);
+      });
+
       it('Discord and Slack can both be connected, and each disconnects on its own', async () => {
         await connect('discord', HOOK);
         clock = new Date(clock.getTime() + 31_000);
@@ -1342,6 +1387,14 @@ describe('timeline, hold and restore', () => {
     const list = await home('/?view=list');
     expect(list.headers.getSetCookie().find((c) => c.startsWith('lc_view='))).toMatch(/Max-Age=0/);
     expect(await list.text()).toMatch(/href="\/\?view=list" aria-current="page"/);
+  });
+
+  it('the live refresh and month swaps only read the view: one landing after you switched never switches you back', async () => {
+    await home();
+    for (const path of ['/?live=1&view=calendar', '/?live=1&view=calendar&month=2026-12', '/?live=1&view=list']) {
+      const res = await home(path);
+      expect(res.headers.getSetCookie().find((c) => c.startsWith('lc_view=')), path).toBeUndefined();
+    }
   });
 
   it('an action taken on the calendar comes back to the calendar', async () => {
@@ -1537,6 +1590,57 @@ describe('timeline, hold and restore', () => {
       expect(page).toMatch(/<form method="post" action="\/posts\/post_stale\/ignore">/);
     });
 
+    it('watching an ignored link counts it again, with 0 requests', async () => {
+      await home();
+      seedStale();
+      await submit('/posts/post_stale/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      const before = ledger();
+
+      const res = await submit('/posts/post_stale/watch', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toMatch(/^\/\?notice=watching#live-post-[\w-]+$/);
+      const page = await (await home('/?notice=watching')).text();
+      expect(page).toContain('<b>Watching this link again.</b>');
+      expect(page).toContain('>Stale: sold out<');
+      expect(ledger()).toBe(before);
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 0 });
+    });
+
+    it('activity can ignore a watched link and watch it again, with 0 requests', async () => {
+      await home();
+      seedStale();
+      const before = ledger();
+      expect(await (await home('/activity')).text()).toContain('action="/links/ignore"');
+
+      const ignored = await submit('/links/ignore', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      expect(ignored.status).toBe(303);
+      expect(ignored.headers.get('location')).toBe('/activity?notice=ignored');
+      const page = await (await home('/activity?notice=ignored')).text();
+      expect(page).toContain('<b>Link ignored.</b>');
+      expect(page).toContain('action="/links/watch"');
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 1 });
+
+      const watching = await submit('/links/watch', { csrf: csrf(), matchKey: matchKey(SHOP_URL) });
+      expect(watching.headers.get('location')).toBe('/activity?notice=watching');
+      expect(db.prepare('SELECT ignored FROM post_links').get()).toEqual({ ignored: 0 });
+      expect(ledger()).toBe(before);
+    });
+
+    it('ignoring a link from activity without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      seedStale();
+      expect((await submit('/links/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/links/ignore', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
+    it('watch without CSRF → 403; an unknown link → 404', async () => {
+      await home();
+      seedStale();
+      expect((await submit('/posts/post_stale/watch', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
+      expect((await submit('/posts/post_stale/watch', { csrf: csrf(), matchKey: 'https://nope.example' })).status).toBe(404);
+    });
+
     it('ignore without CSRF → 403; an unknown link → 404', async () => {
       await home();
       expect((await submit('/posts/post_stale/ignore', { matchKey: matchKey(SHOP_URL) })).status).toBe(403);
@@ -1581,6 +1685,10 @@ describe('timeline, hold and restore', () => {
 
     expect((await submit('/posts/post_stale/hold', form)).status).toBe(403);
     expect((await submit('/holds/1/restore', form)).status).toBe(403);
+    // A forged swap would rewrite a post's words; a forged webhook would send alerts to someone else's channel
+    expect((await submit('/holds/1/swap', { ...form, oldUrl: SHOP_URL, newUrl: 'https://example.com/new' })).status).toBe(403);
+    expect((await submit('/settings/webhook', { ...form, kind: 'discord', url: 'https://discord.com/api/webhooks/123456/forged' })).status).toBe(403);
+    expect((await submit('/settings/webhook/test', { ...form, kind: 'discord' })).status).toBe(403);
     expect(ledger()).toBe(before);
     expect(mockPost('post_stale').status).toBe('scheduled');
   });

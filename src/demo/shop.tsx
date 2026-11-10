@@ -3,7 +3,10 @@ import { Hono } from 'hono';
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import { EVENTS, JOBS, PRODUCTS, RENAMED, RENAMED_EVENTS, type Product } from './catalogue';
-import { createToggleLimiter, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
+import { createToggleLimiter, demoPath, demoState as stateOf, isDemoItem, setDemoState, STATE_LABEL, TOGGLES } from './toggles';
+
+/** The catalogue key behind a handle: the handle itself, or the item a personal copy (`item~code`) is of. */
+const itemOf = (handle: string): string | undefined => (handle.includes('~') ? (isDemoItem(handle) ? handle.split('~')[0] : undefined) : handle);
 
 // The demo shop (FR-I1): a fictional store on SHOP_HOST with one product in every state Lastcall reads.
 // It answers the same signals real sites give: the Shopify `.js` feed, schema.org JSON-LD and plain HTTP.
@@ -12,12 +15,15 @@ const BRAND = 'Lastcall Shop';
 const DAY_MS = 86_400_000;
 const FLAKY_DELAY_MS = 11_000;
 const PRICE = '25.00';
+/** Where the builder's easter egg sends people: the person who made Lastcall. */
+const BUILDER_URL = 'https://github.com/notsubash';
 const stockUrl = (available: boolean) => (available ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock');
 
 // Lastcall's own merch shop: white paper, black ink, the pink lift. The tee's print is the logo's stack, the gig's date
 // is split-flap tiles, a deleted product leaves a dashed gap. The demo control sits apart, at the foot, in black.
-// A few things to play with, in plain HTML and CSS (no script): the last-orders bell in the header, colour swatches
-// that recolour the drawing, a ticket stub that tears off, date tiles that flip on hover, a teapot that pours.
+// A few things to play with, in plain HTML and CSS: colour swatches that recolour the drawing, a ticket stub that
+// tears off, date tiles that flip on hover, a teapot that pours, and on the jobs pages a Staff only door that swings
+// open onto a pinned note from the person who built the place (/jobs/the-builder).
 const STYLE = `*, *::before, *::after { box-sizing: border-box; }
 html { overflow-x: clip; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 18px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: #0a0a0a; background: #fafafa; overflow-wrap: anywhere; }
@@ -39,6 +45,7 @@ h2 { margin: 0 0 0.75rem; font-size: clamp(2.5rem, 7vw, 4.5rem); line-height: 1;
 .pill::before { content: ""; width: 0.5rem; height: 0.5rem; border-radius: 2px; background: currentcolor; }
 .pill.is-out { background: #f6e3de; color: #a33a24; }
 .buy { display: flex; width: fit-content; align-items: center; justify-content: center; min-height: 48px; margin-top: 1.5rem; padding: 0 1.5rem; border-radius: 999px; font: 600 1rem/1 system-ui, sans-serif; background: #0a0a0a; color: #fafafa; border: 0; }
+a.buy { text-decoration: none; }
 .buy[aria-disabled] { background: #e5e5e5; color: #737373; cursor: not-allowed; }
 .note { margin: 0.75rem 0 0; font: 0.875rem/1.5 system-ui, sans-serif; color: #737373; }
 main > :nth-last-child(2) { margin-bottom: 3rem; }
@@ -54,7 +61,7 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .art svg { width: 72%; height: auto; }
 .sizes { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; padding: 0; }
 .sizes li { padding: 0.375rem 0.875rem; border: 1px solid #d4d4d4; border-radius: 8px; font: 500 0.9375rem/1.3 system-ui, sans-serif; }
-.sizes li.is-out { color: #a3a3a3; text-decoration: line-through; }
+.sizes li.is-out { color: #737373; text-decoration: line-through; }
 .sizes li:last-child { border-bottom: 1px solid #d4d4d4; }
 .gap { position: relative; display: grid; place-items: center; aspect-ratio: 1; border: 3px dashed #d4d4d4; border-radius: 20px; font: 600 1rem/1.4 system-ui, sans-serif; color: #a3a3a3; text-align: center; padding: 2rem; }
 
@@ -87,6 +94,26 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .facts { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0 0; padding: 0; }
 .facts li, .facts li:last-child { padding: 0.25rem 0.75rem; border: 0; border-radius: 999px; background: #f0f0f0; font: 500 0.875rem/1.4 system-ui, sans-serif; }
 .duties { font-size: 1.0625rem; }
+/* The Staff only door: a small door under the role. Open it and it swings in, and a note is pinned behind it. */
+.staff { max-width: 44rem; margin-top: 2rem; }
+.staff summary { display: inline-flex; align-items: center; gap: 0.625rem; min-height: 44px; list-style: none; cursor: pointer; font: 600 0.8125rem/1 system-ui, sans-serif; letter-spacing: 0.14em; text-transform: uppercase; color: #737373; }
+.staff summary::-webkit-details-marker { display: none; }
+.staff summary:hover { color: #0a0a0a; }
+.staff summary:focus-visible { outline: 2px solid #0a0a0a; outline-offset: 4px; border-radius: 4px; }
+.door { width: 1.5rem; height: 2rem; perspective: 120px; }
+.door-leaf { transform-origin: 0 50%; transition: transform 520ms cubic-bezier(0.3, 1.3, 0.5, 1); }
+.staff[open] .door-leaf { transform: rotateY(-62deg); }
+.note { position: relative; max-width: 26rem; margin: 0.75rem 0 0 0.5rem; padding: 1.5rem 1.5rem 1.25rem; background: #fffdf6; color: #262626; font: 1rem/1.5 system-ui, sans-serif;
+  box-shadow: 0 1px 0 #e5e5e5, 0 14px 28px -16px rgb(0 0 0 / 0.35); transform: rotate(-1.5deg); transform-origin: 50% 0; animation: pin 520ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.note::before { content: ""; position: absolute; top: -0.5rem; left: 50%; width: 1rem; height: 1rem; margin-left: -0.5rem; border-radius: 50%; background: #0a0a0a; box-shadow: inset -3px -3px 0 rgb(255 255 255 / 0.18); }
+.note p { margin: 0; }
+.note .sig { margin-top: 0.75rem; font-size: 0.875rem; color: #737373; }
+.note a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 0.25rem; font-weight: 600; color: #0a0a0a; }
+@keyframes pin { from { opacity: 0; transform: rotate(-6deg) translateY(-8px); } }
+/* The notice itself: paper on the board, pinned, a little crooked. */
+.notice { position: relative; max-width: 40rem; padding: 2.25rem 2rem 2rem; background: #fffdf6; box-shadow: 0 1px 0 #e5e5e5, 0 18px 40px -22px rgb(0 0 0 / 0.4); transform: rotate(-0.6deg); }
+.notice::before { content: ""; position: absolute; top: -0.625rem; left: 2rem; width: 1.25rem; height: 1.25rem; border-radius: 50%; background: #0a0a0a; box-shadow: inset -3px -3px 0 rgb(255 255 255 / 0.18); }
+.notice .fine { margin: 1.5rem 0 0; padding-top: 1rem; border-top: 1px dashed #d4d4d4; font: 0.9375rem/1.5 system-ui, sans-serif; color: #525252; }
 
 /* The stamp: lands on the drawing, the ticket or the role. */
 .stamped { position: relative; }
@@ -96,16 +123,7 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 /* The toys. Each is a real input, hidden, its label the thing you press. */
 .egg { position: absolute; opacity: 0; width: 1px; height: 1px; pointer-events: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.masthead-in { position: relative; }
-.bell { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; cursor: pointer; color: #737373; transition: background-color 120ms ease; }
-.bell:hover { background: #f0f0f0; }
-.bell-art { width: 28px; height: 28px; transform-origin: 50% 12%; }
-.egg:focus-visible + label, .swatch:has(.egg:focus-visible) { outline: 2px solid #0a0a0a; outline-offset: 2px; }
-#bell:checked + .bell .bell-art { animation: ring 900ms cubic-bezier(0.3, 0.6, 0.4, 1); }
-@keyframes ring { 15% { transform: rotate(18deg); } 35% { transform: rotate(-15deg); } 55% { transform: rotate(10deg); } 75% { transform: rotate(-5deg); } }
-.last-orders { position: absolute; right: 1.5rem; top: calc(100% + 0.75rem); z-index: 5; margin: 0; padding: 0.625rem 1rem; border-radius: 10px; font: 0.9375rem/1.4 system-ui, sans-serif; color: #fafafa; background: #0a0a0a; box-shadow: 0 12px 32px -12px rgb(0 0 0 / 0.5); opacity: 0; translate: 0 -6px; pointer-events: none; transition: opacity 200ms ease, translate 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.last-orders b { color: #ff5fae; }
-#bell:checked ~ .last-orders { opacity: 1; translate: 0 0; }
+.swatch:has(.egg:focus-visible) { outline: 2px solid #0a0a0a; outline-offset: 2px; }
 .swatches { display: flex; align-items: center; gap: 0.5rem; margin: 1.25rem 0 0; padding: 0; border: 0; }
 .swatches legend { float: left; margin-right: 0.5rem; padding: 0; font: 600 0.875rem/2 system-ui, sans-serif; color: #737373; }
 .swatch { width: 2rem; height: 2rem; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.15); cursor: pointer; transition: transform 150ms cubic-bezier(0.3, 1.4, 0.5, 1); }
@@ -155,6 +173,11 @@ button:active { transform: scale(0.97); }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }`;
 
+/** The shop's tab icon: its sign, inline, so the shop asks for no /favicon.ico. */
+const FAVICON = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 2 76 76"><rect x="20" y="22" width="24" height="24" rx="6"/><rect x="20" y="50" width="24" height="24" rx="6"/><rect x="48" y="50" width="24" height="24" rx="6"/><rect x="56" y="10" width="24" height="24" rx="6" fill="#ff2e93" transform="rotate(12 68 22)"/></svg>',
+)}`;
+
 /** The shop's sign: Lastcall's mark in ink, the lifted square in pink. */
 const Sign = () => (
   <svg class="sign" viewBox="12 2 76 76" aria-hidden="true">
@@ -163,16 +186,6 @@ const Sign = () => (
     <rect x="48" y="50" width="24" height="24" rx="6" fill="currentColor" />
     <rect x="49.5" y="23.5" width="21" height="21" rx="5" fill="none" stroke="#a3a3a3" stroke-width="3" stroke-dasharray="5 4" />
     <rect x="56" y="10" width="24" height="24" rx="6" fill="#ff2e93" transform="rotate(12 68 22)" />
-  </svg>
-);
-
-/** The last-orders bell: a brass bell on a bracket. */
-const Bell = () => (
-  <svg class="bell-art" viewBox="0 0 32 32" aria-hidden="true">
-    <path d="M16 4v3" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-    <path d="M8 22c0-2 1.5-3 1.5-7a6.5 6.5 0 0 1 13 0c0 4 1.5 5 1.5 7Z" fill="#f2b84b" stroke="#8a5a12" stroke-width="1.5" stroke-linejoin="round" />
-    <path d="M6.5 22h19" stroke="#8a5a12" stroke-width="2" stroke-linecap="round" />
-    <circle cx="16" cy="25.5" r="2" fill="#8a5a12" />
   </svg>
 );
 
@@ -198,6 +211,32 @@ const Teapot = () => (
   </svg>
 );
 
+/** A door, drawn: a frame and a leaf that swings in when the Staff only door is open. */
+const Door = () => (
+  <svg class="door" viewBox="0 0 24 32" aria-hidden="true">
+    <rect x="1" y="1" width="22" height="30" rx="2" fill="none" stroke="currentColor" stroke-width="2" />
+    <g class="door-leaf">
+      <rect x="3" y="3" width="18" height="28" rx="1" fill="#0a0a0a" />
+      <circle cx="17" cy="18" r="1.5" fill="#fafafa" />
+    </g>
+  </svg>
+);
+
+/** The easter egg under every jobs page: a Staff only door, and behind it a note pinned by the person who built the place. */
+const StaffDoor = () => (
+  <details class="staff">
+    <summary>
+      <Door />
+      Staff only
+    </summary>
+    <div class="note">
+      <p>This shop, and the app that watches it, were built after hours by Subash Pandey.</p>
+      <p class="sig">Subash is looking for the next shift: AI engineering.</p>
+      <a href="/jobs/the-builder">Read the notice</a>
+    </div>
+  </details>
+);
+
 /** Each product's one-liner under Add to bag. */
 const NOTES: Record<string, string> = {
   'lastcall-tee': 'Soft, black, always in stock. Until it isn’t, and then your post knows first.',
@@ -207,7 +246,7 @@ const NOTES: Record<string, string> = {
   'sold-out-tee': 'So popular it never came back. Lastcall would have told you.',
 };
 
-/** The colours a tee or cap can be tried in: they only recolour the drawing. */
+/** The colours a tee, hoodie or cap can be tried in: they only recolour the drawing. Pink is the cap's alone. */
 const SWATCHES: [string, string][] = [
   ['ink', '#0a0a0a'],
   ['pink', '#ff5fae'],
@@ -230,6 +269,7 @@ function render(title: string, jsonLd: object | null, body: Child, section?: 'sh
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{`${title} · ${BRAND}`}</title>
+        <link rel="icon" href={FAVICON} />
         <style>{raw(STYLE)}</style>
         {ld && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: ld }} />}
       </head>
@@ -251,14 +291,6 @@ function render(title: string, jsonLd: object | null, body: Child, section?: 'sh
                   </a>
                 ))}
               </nav>
-              <input type="checkbox" id="bell" class="egg" />
-              <label for="bell" class="bell" title="Ring for last orders">
-                <Bell />
-                <span class="sr">Ring the bell for last orders</span>
-              </label>
-              <p class="last-orders" role="status">
-                <b>Last orders!</b> Everything in the window is still true.
-              </p>
             </div>
           </div>
         </header>
@@ -282,7 +314,8 @@ const LastcallMark = () => (
 
 /** The public toggle for a demo item (FR-I1): one button per state it isn't in. */
 function Toggle({ id, state }: { id: string; state: string }) {
-  const others = TOGGLES[id]!.states.filter((s) => s !== state);
+  const others = TOGGLES[itemOf(id)!]!.states.filter((s) => s !== state);
+  const copy = id.includes('~');
   return (
     <section class="toggle" aria-label="Lastcall demo control">
       <p class="toggle-head">
@@ -290,8 +323,10 @@ function Toggle({ id, state }: { id: string; state: string }) {
         Lastcall demo control
       </p>
       <p>
-        Now: <strong>{STATE_LABEL[state]}</strong>. Lastcall checks the posts that link here as soon as you change it. Anyone can change this, and it resets
-        every hour.
+        Now: <strong>{STATE_LABEL[state]}</strong>. Lastcall checks the posts that link here as soon as you change it.{' '}
+        {copy
+          ? 'This is your copy of the item: only posts that link this copy change, and it goes back to normal after a day without changes.'
+          : 'Anyone can change this, and it resets every hour.'}
       </p>
       {others.map((next) => (
         <form method="post" action={`/demo/toggle/${id}`}>
@@ -303,7 +338,7 @@ function Toggle({ id, state }: { id: string; state: string }) {
   );
 }
 
-/** The tee, drawn: its print is the logo's stack of squares, one lifted out in pink. */
+/** The tee, drawn: its print is the logo's stack of squares, one lifted out in bone. */
 const TeeArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
     <path class="dye" d="M70 30 L40 42 L18 78 L44 90 L54 76 L54 176 L146 176 L146 76 L156 90 L182 78 L160 42 L130 30 Q100 52 70 30 Z" fill="#0a0a0a" />
@@ -312,23 +347,23 @@ const TeeArt = () => (
     <rect x="80" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="99" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="100" y="93" width="14" height="14" rx="3" fill="none" stroke="#737373" stroke-width="2" stroke-dasharray="3.5 3" />
-    <rect x="105" y="84" width="16" height="16" rx="4" fill="#ff5fae" transform="rotate(12 113 92)" />
+    <rect x="105" y="84" width="16" height="16" rx="4" fill="#e9e4da" transform="rotate(12 113 92)" />
   </svg>
 );
 
-/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, pink cuffs and hem. */
+/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, bone hood, cuffs and hem. */
 const HoodieArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
-    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#ff5fae" />
+    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#e9e4da" />
     <path class="dye" d="M64 50 38 62 22 150 22 168 46 168 54 104 58 94V180H142V94L146 104 154 168 178 168 178 150 162 62 136 50Q118 70 100 72Q82 70 64 50Z" fill="#0a0a0a" />
     <path d="M80 58Q100 34 120 58Q110 70 100 70Q90 70 80 58Z" fill="#262626" />
     <path d="M93 70 91 104M107 70 109 104" stroke="#fafafa" stroke-width="3" stroke-linecap="round" />
     <circle cx="91" cy="106" r="3" fill="#fafafa" />
     <circle cx="109" cy="106" r="3" fill="#fafafa" />
     <path d="M70 136H130L138 166H62Z" fill="none" stroke="rgb(255 255 255 / 0.22)" stroke-width="2.5" stroke-linejoin="round" />
-    <rect x="58" y="176" width="84" height="10" rx="3" fill="#ff5fae" />
-    <rect x="22" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
-    <rect x="154" y="164" width="24" height="10" rx="3" fill="#ff5fae" />
+    <rect x="58" y="176" width="84" height="10" rx="3" fill="#e9e4da" />
+    <rect x="22" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
+    <rect x="154" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
   </svg>
 );
 
@@ -387,12 +422,12 @@ export function createShopApp(deps: {
   const fromNow = (days: number) => new Date(deps.now().getTime() + days * DAY_MS).toISOString();
 
   /** The toggled state of a demo item, or undefined for an item with no demo_items row (its state is in the catalogue). */
-  const demoState = (id: string): string | undefined =>
-    (deps.db.prepare('SELECT state FROM demo_items WHERE id = ?').get(id) as { state: string } | undefined)?.state;
+  const demoState = (id: string): string | undefined => stateOf(deps.db, id);
 
   /** The catalogue product, with a toggled product's stock from demo_items. A deleted one is not found. */
   const find = (handle: string): Product | undefined => {
-    const product = PRODUCTS[handle];
+    const key = itemOf(handle);
+    const product = key === undefined ? undefined : PRODUCTS[key];
     const state = product && demoState(handle);
     if (!product || state === undefined) return product;
     if (state === 'deleted') return undefined;
@@ -401,7 +436,8 @@ export function createShopApp(deps: {
 
   /** The catalogue event, with a toggled event's status and offer from demo_items. */
   const findEvent = (slug: string) => {
-    const event = EVENTS[slug];
+    const key = itemOf(slug);
+    const event = key === undefined ? undefined : EVENTS[key];
     const state = event && demoState(slug);
     if (!event || state === undefined) return event;
     if (state === 'cancelled') return { name: event.name, status: 'EventCancelled' as const };
@@ -410,7 +446,8 @@ export function createShopApp(deps: {
 
   /** The catalogue job; a toggled job that is closed reads as closed yesterday. */
   const findJob = (slug: string) => {
-    const job = JOBS[slug];
+    const key = itemOf(slug);
+    const job = key === undefined ? undefined : JOBS[key];
     return job && demoState(slug) === 'closed' ? { ...job, openDays: -1 } : job;
   };
 
@@ -477,9 +514,9 @@ export function createShopApp(deps: {
               )}
               <fieldset class="swatches">
                 <legend>Pick a mood</legend>
-                {SWATCHES.map(([name, color], i) => (
+                {SWATCHES.filter(([name]) => name !== 'pink' || handle === 'lastcall-cap').map(([name, color]) => (
                   <label class="swatch" style={`--c: ${color}`}>
-                    <input type="radio" name="dye" value={name} class="egg" checked={i === (handle === 'lastcall-cap' ? 1 : 0)} />
+                    <input type="radio" name="dye" value={name} class="egg" checked={name === (handle === 'lastcall-cap' ? 'pink' : 'ink')} />
                     <span class="sr">{name}</span>
                   </label>
                 ))}
@@ -526,7 +563,8 @@ export function createShopApp(deps: {
               <p class="kicker">Live in the back room</p>
               <h2>{event.name}</h2>
               <p class="lede">Doors 21:00. Last orders 23:45. No encore for dead links.</p>
-              <p class="flaps" aria-label={startDate.slice(0, 10)}>
+              <p class="flaps">
+                <span class="sr">{startDate.slice(0, 10)}</span>
                 {tiles.map((ch) => (
                   <span class={ch === ' ' ? 'flap sep' : 'flap'} aria-hidden="true">
                     {ch === ' ' ? '·' : ch}
@@ -561,6 +599,41 @@ export function createShopApp(deps: {
     });
   });
 
+  // The Staff only notice (StaffDoor): a real JobPosting a year out, so a post linking here reads Fresh, and goes Stale
+  // the day it closes. Not in /jobs.json.
+  shop.get('/jobs/the-builder', (c) => {
+    const validThrough = fromNow(365);
+    return c.html(
+      render(
+        'Builder, available',
+        { '@type': 'JobPosting', title: 'AI engineer (the builder, available)', validThrough, hiringOrganization: { '@type': 'Organization', name: BRAND } },
+        <article class="notice">
+          <p class="kicker">Staff noticeboard</p>
+          <h2>Engineer, open to new adventures</h2>
+          <ul class="facts">
+            <li>Subash Pandey</li>
+            <li>AI/ML · Backend · Applied AI</li>
+            <li>Available for new opportunities</li>
+          </ul>
+          <ul class="duties">
+            <li>Built Lastcall for Buffer Commit: a tool that checks queued social posts before publication, catching broken links and preventing bad posts from going live.</li>
+            <li>Builds production AI systems, from intelligent agents and evaluation pipelines to backend infrastructure.</li>
+            <li>Believes in deterministic systems, measurable quality, and software that solves actual problems.</li>
+            <li>Looking for the next role.</li>
+          </ul>
+          <a class="buy" href={BUILDER_URL} rel="noopener">
+            Let's talk
+          </a>
+          <p class="fine">
+            This page is a real job posting, and Lastcall checks it like any other. The day Subash signs somewhere, it goes Stale, and any post
+            linking here gets held. Fair warning.
+          </p>
+        </article>,
+        'jobs',
+      ),
+    );
+  });
+
   shop.get('/jobs/:slug', (c) => {
     const slug = c.req.param('slug');
     const job = findJob(slug);
@@ -582,12 +655,13 @@ export function createShopApp(deps: {
             </ul>
             <ul class="duties">
               <li>Pull a good espresso at 23:00 without asking why.</li>
-              <li>Ring the bell at last orders. Gently.</li>
+              <li>Close up at last orders. Gently.</li>
             </ul>
             <span class="buy" {...(job.openDays <= 0 && { 'aria-disabled': 'true' })}>
               {job.openDays > 0 ? 'Apply' : 'No longer taking applications'}
             </span>
           </article>
+          <StaffDoor />
           {state !== undefined && <Toggle id={slug} state={state} />}
         </>,
         'jobs',
@@ -620,13 +694,14 @@ export function createShopApp(deps: {
     const id = c.req.param('id');
     const form = await c.req.parseBody();
     const state = typeof form.state === 'string' ? form.state : '';
-    const item = TOGGLES[id];
+    const key = itemOf(id);
+    const item = key === undefined || !isDemoItem(id) ? undefined : TOGGLES[key];
     if (!item?.states.includes(state)) return c.text('Unknown demo item or state', 400);
     // Caddy appends the client's address last; without a proxy (local runs) every toggle shares one bucket.
     const ip = c.req.header('x-forwarded-for')?.split(',').at(-1)?.trim() || 'direct';
     if (!allowToggle(ip)) return c.text('Too many toggles. Try again in a minute.', 429);
     if (setDemoState(deps.db, id, state, deps.now())) deps.onDemoChange?.(id);
-    return c.redirect(item.path, 303);
+    return c.redirect(demoPath(id), 303);
   });
 
   // The nav's "Tea": HTTP 418, and a teapot that pours when pressed. Not a demo item; it changes no state.

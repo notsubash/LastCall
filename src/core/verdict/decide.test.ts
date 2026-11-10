@@ -46,6 +46,12 @@ describe('decide, spec §8.2 (first match wins)', () => {
     expect(decide([removed], undefined, NOW)).toMatchObject({ verdict: 'stale', reason: 'video removed', tierUsed: 1 });
   });
 
+  it('conflicts list only lower tiers that disagree: agreeing data and a page that merely loads are not conflicts', () => {
+    // The evidence drawer shows conflicts as disagreements; a 200 says nothing about stock either way
+    expect(decide([FEED_SOLD_OUT, LD_OUT, HTTP_200], undefined, NOW).conflicts).toEqual([]);
+    expect(decide([LD_OUT, HTTP_200], undefined, NOW).conflicts).toEqual([]);
+  });
+
   it('rule 2: tier 1 available → Fresh even when lower tiers disagree, which is logged as conflicts', () => {
     expect(decide([FEED_IN_STOCK, LD_OUT, HINT_OOS], undefined, NOW)).toEqual({
       verdict: 'fresh',
@@ -206,6 +212,8 @@ describe('headsUpDue (rule 8)', () => {
   it.each<[VerdictValue | undefined, VerdictValue, number, boolean]>([
     ['cant_check', 'cant_check', 119, true],
     ['cant_check', 'cant_check', 121, false],
+    ['cant_check', 'cant_check', 120, true],
+    ['cant_check', 'cant_check', 0, false],
     ['cant_check', 'cant_check', -1, false],
     ['fresh', 'cant_check', 60, false],
     [undefined, 'cant_check', 60, false],

@@ -227,6 +227,19 @@ progress::-moz-progress-bar { background: var(--accent); }
 .policy .docs-lede { margin-top: 0.75rem; font-size: 1.1875rem; color: var(--fg-2); }
 .policy-updated { margin-top: 3rem; font-size: 0.875rem; color: var(--fg-3); }
 .prose h2 { margin-top: 2.5rem; }
+.proof-table td.is-right, .proof-table td.is-wrong { white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+.proof-table td .i { width: 1rem; height: 1rem; margin-right: 0.375rem; vertical-align: -0.1875rem; }
+.proof-table td.is-right .i { color: var(--fresh); }
+.proof-table td.is-wrong .i { color: var(--stale); }
+@media (max-width: 40rem) {
+  .proof-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .proof-table, .proof-table tbody { display: block; }
+  .proof-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.125rem 1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+  .proof-table td { display: block; padding: 0; border: 0; }
+  .proof-table td:first-child { font-weight: 650; }
+  .proof-table td:nth-child(2), .proof-table td:nth-child(3) { grid-column: 1 / -1; grid-row: auto; color: var(--fg-2); font-size: 0.875rem; }
+  .proof-table td:nth-child(4) { grid-column: 2; grid-row: 1; }
+}
 .prose li + li { margin-top: 0.375rem; }
 
 /* Pencil marks for rare moments, drawn in pink. */

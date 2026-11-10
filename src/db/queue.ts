@@ -95,25 +95,42 @@ export function ignoreLink(db: Database, userId: number, postId: string, matchKe
   return true;
 }
 
-/** A channel as Insights shows it: its Buffer posting schedule and when its queued, scheduled posts are due. */
-export type ChannelSchedule = { name: string; service: string; timeZone: string; disconnected: boolean; schedule: ScheduleDay[]; dueAts: Date[] };
+/** Watch an ignored link again: it counts toward the post. False when it isn't this user's ignored link. */
+export function watchLink(db: Database, userId: number, postId: string, matchKey: string, now: Date): boolean {
+  const changed = db
+    .prepare('UPDATE post_links SET ignored = 0 WHERE user_id = ? AND post_id = ? AND match_key = ? AND ignored = 1')
+    .run(userId, postId, matchKey).changes;
+  if (changed === 0) return false;
+  logActivity(db, userId, 'link_watched', `Watching a link again: ${hostOf(matchKey)}`, { postId, matchKey }, now);
+  return true;
+}
 
-/** Every channel of the user's (or just `channelId`), by name, with its posting schedule (read at sync, so no extra Buffer request). */
-export function channelSchedules(db: Database, userId: number, channelId?: string): ChannelSchedule[] {
-  const channels = db
-    .prepare('SELECT id, name, service, timezone, is_disconnected, posting_schedule FROM channels WHERE user_id = ? AND (? IS NULL OR id = ?) ORDER BY name, id')
-    .all(userId, channelId ?? null, channelId ?? null) as { id: string; name: string; service: string; timezone: string | null; is_disconnected: number; posting_schedule: string | null }[];
-  const due = db.prepare(
-    `SELECT due_at FROM posts WHERE user_id = ? AND channel_id = ? AND status = 'scheduled' AND left_queue_at IS NULL AND due_at IS NOT NULL ORDER BY due_at`,
-  );
-  return channels.map((c) => ({
-    name: c.name,
-    service: c.service,
-    timeZone: c.timezone ?? 'UTC',
-    disconnected: c.is_disconnected === 1,
-    schedule: c.posting_schedule ? (JSON.parse(c.posting_schedule) as ScheduleDay[]) : [],
-    dueAts: (due.all(userId, c.id) as { due_at: string }[]).map((r) => new Date(r.due_at)),
-  }));
+/** Queued posts of this user that carry `matchKey` in the asked ignore state. */
+function queuedLinkPosts(db: Database, userId: number, matchKey: string, ignored: 0 | 1): string[] {
+  const rows = db
+    .prepare(
+      `SELECT pl.post_id AS id FROM post_links pl
+       JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+       WHERE pl.user_id = ? AND pl.match_key = ? AND pl.ignored = ? AND p.left_queue_at IS NULL`,
+    )
+    .all(userId, matchKey, ignored) as { id: string }[];
+  return rows.map((row) => row.id);
+}
+
+/** Ignore this link on every queued post that still counts it. False when none do. */
+export function ignoreLinks(db: Database, userId: number, matchKey: string, now: Date): boolean {
+  const posts = queuedLinkPosts(db, userId, matchKey, 0);
+  if (posts.length === 0) return false;
+  for (const postId of posts) ignoreLink(db, userId, postId, matchKey, now);
+  return true;
+}
+
+/** Watch this link again on every queued post where it is ignored. False when none are. */
+export function watchLinks(db: Database, userId: number, matchKey: string, now: Date): boolean {
+  const posts = queuedLinkPosts(db, userId, matchKey, 1);
+  if (posts.length === 0) return false;
+  for (const postId of posts) watchLink(db, userId, postId, matchKey, now);
+  return true;
 }
 
 /** When the channel's other queued, scheduled posts are due: slots a restore must not take. */

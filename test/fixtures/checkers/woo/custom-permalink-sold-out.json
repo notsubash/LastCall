@@ -1,0 +1,7 @@
+{
+  "source": "https://burrowpress.com/wp-json/wc/store/v1/products?slug=stars",
+  "capturedAt": "2026-11-09T15:30:00.000Z",
+  "page": "https://burrowpress.com/stars/",
+  "status": 200,
+  "body": "[{\"id\":19476,\"slug\":\"stars\",\"type\":\"simple\",\"permalink\":\"/stars\",\"is_in_stock\":false,\"is_purchasable\":true,\"is_on_backorder\":false}]"
+}

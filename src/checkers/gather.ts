@@ -5,7 +5,7 @@ import { isUnlisted, jobClosed, jobLink, parseJobList } from '../core/parse/jobs
 import { parsePageHints } from '../core/parse/hints';
 import { parseJsonLd } from '../core/parse/jsonld';
 import { oEmbedUrl, parseOEmbed } from '../core/parse/oembed';
-import { parseWooProducts, wooProduct } from '../core/parse/woo';
+import { parseWooProducts, wooProduct, wooSiteProduct } from '../core/parse/woo';
 import { route } from '../core/url/links';
 import type { FetchResult } from '../fetcher/fetcher';
 
@@ -32,7 +32,7 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
     }
     case 'woocommerce': {
       const feed = await wooFeed(deps, url);
-      return feed.says === 'none' ? [feed, ...(await pageChain(deps, url))] : [feed];
+      return feed.says === 'none' ? [feed, ...(await pageChain(deps, url, { wooAsked: true }))] : [feed];
     }
     case 'greenhouse':
     case 'lever':
@@ -79,13 +79,19 @@ async function jobChain(deps: GatherDeps, url: string): Promise<Evidence[]> {
 }
 
 /** One page fetch: structured data, the HTTP outcome and page hints. */
-async function pageChain(deps: GatherDeps, url: string): Promise<Evidence[]> {
+async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boolean } = {}): Promise<Evidence[]> {
   const res = await deps.fetchPage(url);
   const fetchedAt = deps.now();
   if (!res.ok) return [failed(3, 'http', res.error, fetchedAt)];
   // An error page's markup (a 404 template, a 503 maintenance page) says nothing about the item's stock.
   if (res.status < 200 || res.status >= 300) return [parseHttp(res, fetchedAt)];
-  return [...parseJsonLd(res.body, res.finalUrl, fetchedAt), parseHttp(res, fetchedAt), ...parsePageHints(res.body, fetchedAt)];
+  const page = [...parseJsonLd(res.body, res.finalUrl, fetchedAt), parseHttp(res, fetchedAt), ...parsePageHints(res.body, fetchedAt)];
+  // A product on a WooCommerce site at an address that isn't /product/<slug>: its store's own API, by the page's slug
+  const woo = opts.wooAsked ? undefined : wooSiteProduct(res.body, new URL(res.finalUrl));
+  if (!woo) return page;
+  const api = await deps.fetchPage(woo.apiUrl);
+  const feed = api.ok ? parseWooProducts(api, woo.slug, deps.now(), res.finalUrl) : failed(1, 'woocommerce', api.error, deps.now());
+  return [feed, ...page];
 }
 
 function failed(tier: 1 | 3, source: string, detail: string, fetchedAt: Date): Evidence {

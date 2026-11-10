@@ -63,12 +63,29 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-wrap { container: cal / inline-size; margin-top: 1rem; }
 .cal-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
 .cal-head h2 { font-size: 1.5rem; letter-spacing: -0.02em; }
-.cal-head h2 span { color: var(--fg-3); font-weight: 500; }
 .cal-count { margin: 0; color: var(--fg-2); font-size: 0.9375rem; font-variant-numeric: tabular-nums; }
 .cal-count b { color: var(--fg); font-weight: 650; }
+.cal-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; margin-right: auto; }
+.cal-nav .button.small { min-height: 44px; min-width: 44px; justify-content: center; }
+.cal-jump { gap: 0.375rem; }
+.cal-gap { visibility: hidden; }
+/* The month name keeps one width, so the arrows beside it never shift as the name changes */
+.cal-head h2 { min-width: 11ch; }
+.cal-head { align-items: center; }
+/* Changing month (UI_SCRIPT, data-swap): the old board leaves over the new one, so the wrap holds it; what's on the new
+   board arrives with its rows, not with its own entrances. */
+.cal-wrap { position: relative; }
+.cal-head h2 { transform-origin: 50% 50%; backface-visibility: hidden; }
+.cal-head h2:focus { outline: none; }
+.swap-quiet .cal-chip, .swap-quiet .cal-day.is-today .cal-dn { animation: none; }
+.cal > li { backface-visibility: hidden; }
+.cal-note, .cal-empty { margin: 0 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
 .cal-day { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; min-height: 6.5rem; padding: 0.5rem; background: var(--surface); }
-.cal-day.is-weekend, .cal-pad { background: color-mix(in srgb, var(--surface) 95%, var(--fg)); }
+.cal-day.is-weekend { background: color-mix(in srgb, var(--surface) 95%, var(--fg)); }
+/* The days of the month before and after: there, but quiet */
+.cal-day.is-out { background: color-mix(in srgb, var(--surface) 88%, var(--bg)); }
+.cal-day.is-out .cal-dn, .cal-day.is-past:not(.is-today) .cal-dn { color: var(--fg-3); font-weight: 500; background: none; box-shadow: none; }
 .cal-date { display: flex; align-items: center; gap: 0.375rem; margin: 0; font-size: 0.75rem; color: var(--fg-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-wd { margin-right: auto; font-weight: 500; }
 .cal-dn { position: relative; display: inline-grid; place-items: center; min-width: 1.75rem; height: 1.75rem; padding: 0 0.25rem; border-radius: 5px; font-size: 0.9375rem; font-weight: 650; color: var(--fg);
@@ -96,7 +113,9 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-chip.is-fresh > .i { color: var(--fresh); }
 .cal-chip.is-stale > .i { color: var(--stale); }
 .cal-chip.is-held > .i { color: var(--held); }
-.cal-chip.is-query > .i, .cal-chip.is-pending > .i { color: var(--quiet); }
+.cal-chip.is-query > .i, .cal-chip.is-pending > .i, .cal-chip.is-ignored > .i { color: var(--quiet); }
+.cal-chip.is-ignored { color: var(--fg-3); box-shadow: inset 0 0 0 1px var(--line); }
+.cal-chip.is-ignored::before { background: var(--line-2); }
 .cal-chip .brand-mark, .cal-chip .brand-tile { width: 0.875rem; height: 0.875rem; font-size: 0.625rem; }
 .cal-chip time { flex: none; font-weight: 650; font-variant-numeric: tabular-nums; }
 .cal-host { grid-column: 1 / -1; grid-row: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg-2); font-size: 0.75rem; }
@@ -105,9 +124,9 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-more { display: flex; align-items: center; width: 100%; min-height: 28px; padding: 0 0.625rem; border: 1px dashed var(--line-2); border-radius: 6px; background: none; font-size: 0.8125rem; font-weight: 600; color: var(--fg-2); text-decoration: none; }
 
 /* Over the calendar: a post as a card, or a busy day as a list. */
-.post-card .pc-head, .day-card .pc-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-.pc-when { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; color: var(--fg-2); font-size: 0.875rem; }
-.pc-when time { font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
+.post-card .pc-head, .day-card .pc-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 0.75rem; }
+.pc-when { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; white-space: nowrap; color: var(--fg-2); font-size: 0.875rem; }
+.pc-when time { white-space: nowrap; font-size: 1.5rem; font-weight: 650; letter-spacing: -0.02em; color: var(--fg); font-variant-numeric: tabular-nums; }
 .post-card .excerpt { margin: 0.875rem 0 0.5rem; font-size: 1.0625rem; }
 .post-card .stakes { margin-top: 0.5rem; }
 .pc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line); }
@@ -130,7 +149,7 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
   .cal-day.is-weekend { background: none; }
   .cal-day.is-today { background: none; }
   .cal-day.is-today::after { display: none; }
-  .cal-day.is-quiet:not(.is-today), .cal-pad { display: none; }
+  .cal-day.is-quiet:not(.is-today), .cal-day.is-out { display: none; }
   .cal-date { flex: none; flex-direction: column; align-items: flex-start; gap: 0.25rem; width: 3rem; }
   .cal-wd { margin: 0; }
   .cal-links { flex: 1; min-width: 0; }

@@ -6,7 +6,7 @@ import type { TeamKind } from '../db/rules';
 import { BoardArt } from './art';
 import { Icon, type IconName } from './icons';
 import { ChatLogo } from './brands';
-import { BUSY, DocLink, Layout, Mark, Notice } from './pages';
+import { BUSY, DocLink, Layout, Notice } from './pages';
 
 /** Every Stale reason, in the order the settings page lists them: the reason, its label, what its switch does, its icon. */
 export const REASONS: [Reason, string, string, IconName][] = [
@@ -201,7 +201,10 @@ export type WebhookView = { label: string; readable: boolean };
 /** What a team-alert form just did, and to which service. */
 export type AlertsSaved = { said: keyof typeof ALERTS_SAID; kind: TeamKind };
 
-const SERVICE: Record<TeamKind, { name: string; example: string; steps: string[] }> = {
+/** The avatar Discord messages carry (src/notify/webhook.ts); Slack shows the app's own icon, so its steps link this to upload. */
+const AVATAR = '/brand/lastcall-avatar-1024.png';
+
+const SERVICE: Record<TeamKind, { name: string; example: string; steps: Child[] }> = {
   discord: {
     name: 'Discord',
     example: 'https://discord.com/api/webhooks/…',
@@ -210,7 +213,18 @@ const SERVICE: Record<TeamKind, { name: string; example: string; steps: string[]
   slack: {
     name: 'Slack',
     example: 'https://hooks.slack.com/services/…',
-    steps: ['At api.slack.com/apps, create an app for your workspace.', 'Turn on Incoming Webhooks, then Add New Webhook, and pick a channel.', 'Copy the webhook URL, and paste it here.'],
+    steps: [
+      'At api.slack.com/apps, create an app for your workspace.',
+      <>
+        Under Basic Information, Display Information, set the app icon to{' '}
+        <a href={AVATAR} download>
+          Lastcall’s icon
+        </a>
+        , so alerts show who sent them.
+      </>,
+      'Turn on Incoming Webhooks, then Add New Webhook, and pick a channel.',
+      'Copy the webhook URL, and paste it here.',
+    ],
   },
 };
 
@@ -322,9 +336,7 @@ function TeamAlerts({ webhooks, error, csrf, saved }: { webhooks: Partial<Record
       <figure class="alerts-preview">
         <figcaption>What your channel sees</figcaption>
         <div class="alerts-msg" aria-hidden="true">
-          <span class="alerts-avatar">
-            <Mark />
-          </span>
+          <span class="alerts-avatar"><img src={AVATAR} alt="" width="40" height="40" /></span>
           <span class="alerts-msg-text">
             <span class="alerts-who">
               Lastcall <span class="alerts-bot">APP</span>

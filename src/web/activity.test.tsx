@@ -115,6 +115,20 @@ describe('ActivityPage', () => {
     expect(html).toContain('Held: sold out, it’s in drafts');
   });
 
+  it('offers Ignore on a watched link and Watch again on an ignored one', () => {
+    const html = String(
+      <ActivityPage links={links} ignored={[{ matchKey: 'https://quiet.test/a', posts: 1 }]} rows={[]} now={NOW} csrf="tok" />,
+    );
+    expect(html).toContain('action="/links/ignore"');
+    expect(html).toContain('name="matchKey" value="https://s.test/fresh"');
+    expect(html).toContain('action="/links/watch"');
+    expect(html).toContain('name="matchKey" value="https://quiet.test/a"');
+    expect(html).toContain('name="csrf" value="tok"');
+    expect(html).toContain('>Ignored links<');
+    expect(html).toContain('class="watch is-quiet"');
+    expect(html).toContain('title="https://quiet.test/a"');
+  });
+
   it('says when there is nothing yet', () => {
     const empty = String(<ActivityPage links={[]} rows={[]} now={NOW} />);
     expect(empty).toContain('No links in your upcoming posts to watch yet');
@@ -141,6 +155,7 @@ describe('importance', () => {
     ['email_sent', 'Emailed you: 1 post is stale', { important: true, tone: 'accent', chip: 'Emailed' }],
     ['freeze', 'Hushed 3 of 3 posts', { important: true, tone: 'held', chip: 'Hushed' }],
     ['link_ignored', 'Ignored a link: shop.test', { important: true }],
+    ['link_watched', 'Watching a link again: shop.test', { important: true }],
     ['check', 'Checked shop.test: Fresh (in stock)', { important: false }],
     ['sync_started', 'Sync started', { important: false }],
     ['sync_finished', 'Sync finished', { important: false }],

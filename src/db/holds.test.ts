@@ -3,8 +3,8 @@ import type { Database } from 'better-sqlite3';
 import { openDb } from './db';
 import { saveCheck } from './checks';
 import { getPostForHold } from './holds';
-import { listActivity } from './activity';
-import { ignoreLink, listTimeline } from './queue';
+import { listActivity, listIgnoredLinks } from './activity';
+import { ignoreLink, ignoreLinks, listTimeline, watchLink, watchLinks } from './queue';
 import { listRules, setRule } from './rules';
 
 const NOW = new Date('2026-10-30T12:00:00.000Z');
@@ -63,6 +63,19 @@ describe('getPostForHold', () => {
       [KEY, true],
     ].sort());
     expect(listActivity(db, 1, 10)).toMatchObject([{ kind: 'link_ignored', message: 'Ignored a link: s.test' }]);
+
+    expect(watchLink(db, 1, 'p1', KEY, NOW)).toBe(true);
+    expect(getPostForHold(db, 1, 'p1')!.verdict).toBe('stale');
+    expect(listTimeline(db, 1)[0]!.links!.find((l) => l.displayUrl === KEY)!.ignored).toBe(false);
+    expect(listActivity(db, 1, 10)[0]).toMatchObject({ kind: 'link_watched', message: 'Watching a link again: s.test' });
+    expect(watchLink(db, 2, 'p1', KEY, NOW)).toBe(false);
+    expect(watchLink(db, 1, 'p1', KEY, NOW)).toBe(false);
+
+    expect(ignoreLinks(db, 1, KEY, NOW)).toBe(true);
+    expect(listIgnoredLinks(db, 1)).toEqual([{ matchKey: KEY, posts: 1 }]);
+    expect(watchLinks(db, 1, KEY, NOW)).toBe(true);
+    expect(listIgnoredLinks(db, 1)).toEqual([]);
+    expect(ignoreLinks(db, 2, KEY, NOW)).toBe(false);
   });
 
   it("ignoreLink and listRules don't cross users", () => {

@@ -3,6 +3,7 @@ import type { Database } from 'better-sqlite3';
 import type { Config } from '../config';
 import { parseJsonLd } from '../core/parse/jsonld';
 import { parseShopifyJs } from '../core/parse/shopify';
+import { decide } from '../core/verdict/decide';
 import { openDb } from '../db/db';
 import { createApp, type AppDeps } from '../web/app';
 import { HOODIE_SMALL_VARIANT_ID } from './catalogue';
@@ -83,11 +84,10 @@ describe('demo shop', () => {
     expect(res.headers.get('location')).toBe(to);
   });
 
-  it('its toys are visible and need no script: the bell, the swatches, the ticket stub, the teapot, a friendly 404', async () => {
+  it('its toys are visible and need no script: the swatches, the ticket stub, the teapot, a friendly 404', async () => {
     const tee = await (await shop.request('/products/lastcall-tee')).text();
-    expect(tee).toContain('for="bell"');
-    expect(tee).toContain('Last orders!');
-    expect([...tee.matchAll(/name="dye" value="(\w+)"/g)].map((m) => m[1])).toEqual(['ink', 'pink', 'violet', 'bone']);
+    expect(tee).not.toContain('for="bell"');
+    expect([...tee.matchAll(/name="dye" value="(\w+)"/g)].map((m) => m[1])).toEqual(['ink', 'violet', 'bone']);
     expect(tee).toContain('href="/teapot"');
     expect(tee).not.toMatch(/<script(?! type="application\/ld\+json")/);
     expect(await (await shop.request('/events/lastcall-live')).text()).toContain('for="tear"');
@@ -212,6 +212,50 @@ describe('demo shop catalogue', () => {
 
     expect(ld).toMatchObject({ '@type': 'Event', eventStatus, startDate: new Date(now().getTime() + 30 * day).toISOString() });
     if (offers) expect(ld.offers).toEqual(offers);
+  });
+
+  it.each(['/products/lastcall-tee', '/products/night-shift-tee', '/products/two-tone-hoodie', '/products/sold-out-tee'])(
+    '%s: the drawing and its swatches carry no pink',
+    async (path) => {
+      const html = await (await shop.request(path)).text();
+      const art = html.slice(html.indexOf('<div class="art'), html.indexOf('class="buy"'));
+      expect(art).toContain('<svg');
+      expect(art).not.toMatch(/#ff5fae|#ff2e93|#e0267d|#ff85c1/i);
+      expect(art).not.toContain('value="pink"');
+    },
+  );
+
+  it('the cap keeps its pink', async () => {
+    const cap = await (await shop.request('/products/lastcall-cap')).text();
+    expect(cap).toContain('value="pink"');
+  });
+
+  describe('the builder’s easter egg on the jobs page', () => {
+    it('a Staff only door at the foot of every jobs page opens, with no script, onto a pinned note', async () => {
+      const html = await (await shop.request('/jobs/barista')).text();
+      expect(html).toMatch(/<details class="staff">\s*<summary[^>]*>[\s\S]*Staff only[\s\S]*<\/summary>[\s\S]*href="\/jobs\/the-builder"/);
+      expect(html).not.toMatch(/buffer|dream|guess/i);
+    });
+
+    it('no shop page carries a script', async () => {
+      for (const path of ['/products/lastcall-tee', '/events/lastcall-live', '/jobs/barista', '/jobs/the-builder', '/collections/summer', '/teapot']) {
+        expect(await (await shop.request(path)).text()).not.toMatch(/<script(?! type="application\/ld\+json")/);
+      }
+    });
+
+    it('/jobs/the-builder is a real posting Lastcall reads as Fresh, says it goes Stale on the day, and stays out of the jobs feed', async () => {
+      const res = await shop.request('https://shop.example.com/jobs/the-builder');
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain('Subash Pandey');
+      expect(html).toContain('goes Stale');
+      expect(html).not.toMatch(/dream|ideally/i);
+      expect(html).toMatch(/<a class="buy" href="https:\/\/[^"]+" rel="noopener"/);
+      const verdict = decide(parseJsonLd(html, 'https://shop.example.com/jobs/the-builder', now()), undefined, now());
+      expect(verdict.verdict).toBe('fresh');
+      const feedBody = (await (await shop.request('/jobs.json')).json()) as { jobs: { absolute_url: string }[] };
+      expect(feedBody.jobs.some((j) => j.absolute_url.endsWith('/the-builder'))).toBe(false);
+    });
   });
 
   it.each([
@@ -362,6 +406,44 @@ describe('public toggles', () => {
     });
   const userRows = () =>
     ['posts', 'holds', 'rules', 'notifications'].map((t) => (db.prepare(`SELECT count(*) AS n FROM ${t}`).get() as { n: number }).n);
+
+  describe('personal copies', () => {
+    const COPY = 'k7f3q2';
+
+    it.each([
+      { item: 'lastcall-tee', path: '/products/lastcall-tee', to: 'sold_out', says: 'Sold out' },
+      { item: 'lastcall-live', path: '/events/lastcall-live', to: 'cancelled', says: 'Cancelled' },
+      { item: 'barista', path: '/jobs/barista', to: 'closed', says: 'Closed' },
+    ])('$item~code is its own copy: its control changes only it, and the shared page stays as it was', async ({ item, path, to, says }) => {
+      const copy = `${item}~${COPY}`;
+      const page = await (await shop.request(`${path}~${COPY}`)).text();
+      expect(page).toContain(`action="/demo/toggle/${copy}"`);
+      expect(page).toContain('your copy');
+
+      const res = await toggle(copy, to);
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe(`${path}~${COPY}`);
+      expect(changed).toEqual([copy]);
+      expect(await (await shop.request(`${path}~${COPY}`)).text()).toContain(says);
+      expect(await (await shop.request(path)).text()).not.toContain(`data-stamp="${says}"`);
+      expect(await (await shop.request(`${path}~zzzzzz`)).text()).not.toContain(`data-stamp="${says}"`);
+    });
+
+    it('a copy of the tee answers its Shopify feed and goes away when deleted, like the real one', async () => {
+      expect(await (await shop.request(`/products/lastcall-tee~${COPY}.js`)).json()).toMatchObject({ available: true });
+      await toggle(`lastcall-tee~${COPY}`, 'sold_out');
+      expect(await (await shop.request(`/products/lastcall-tee~${COPY}.js`)).json()).toMatchObject({ available: false });
+      await toggle(`lastcall-cap~${COPY}`, 'deleted');
+      expect((await shop.request(`/products/lastcall-cap~${COPY}`)).status).toBe(404);
+      expect((await shop.request('/products/lastcall-cap')).status).toBe(200);
+    });
+
+    it('only the four items have copies: anything else is a 404, and a bad code is refused', async () => {
+      expect((await shop.request(`/products/sold-out-tee~${COPY}`)).status).toBe(404);
+      expect((await shop.request('/products/lastcall-tee~NOPE!')).status).toBe(404);
+      expect((await toggle('lastcall-tee~NOPE!', 'sold_out')).status).toBe(400);
+    });
+  });
 
   it.each([
     { path: '/products/lastcall-tee', id: 'lastcall-tee', others: ['sold_out'] },

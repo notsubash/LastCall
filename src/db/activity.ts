@@ -38,6 +38,8 @@ export function pruneActivity(db: Database, before: Date): number {
 export type LinkCheck = { verdict: VerdictValue; reason: string; decidedAt: Date };
 /** A link Lastcall watches for the user: on one of their queued posts, routed to a checker and not ignored. */
 export type WatchedLink = { matchKey: string; posts: number; current?: LinkCheck; checks: LinkCheck[] };
+/** A link the user ignored, still on a queued post, so Activity can offer to watch it again. */
+export type IgnoredLink = { matchKey: string; posts: number };
 
 /**
  * The user's watched links with every verdict since `since`, oldest first, and the current verdict (which may be
@@ -67,4 +69,17 @@ export function linkHistory(db: Database, userId: number, since: Date, channelId
       checks: (inWindow.all(link.match_key, since.toISOString()) as Row[]).map(toCheck),
     };
   });
+}
+
+/** Ignored links still on a queued post, one row per link. */
+export function listIgnoredLinks(db: Database, userId: number): IgnoredLink[] {
+  return db
+    .prepare(
+      `SELECT pl.match_key AS matchKey, count(DISTINCT pl.post_id) AS posts
+       FROM post_links pl
+       JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
+       WHERE pl.user_id = ? AND pl.ignored = 1 AND p.left_queue_at IS NULL
+       GROUP BY pl.match_key ORDER BY pl.match_key`,
+    )
+    .all(userId) as IgnoredLink[];
 }

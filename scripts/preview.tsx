@@ -7,7 +7,7 @@ import { ActivityPage } from '../src/web/activity';
 import { groupByDay, TimelinePage, BADGES, badgeFor, type Badge } from '../src/web/timeline';
 import { SettingsPage } from '../src/web/settings';
 import { TryPage } from '../src/web/try';
-import { InsightsPage, coverageReport, healthDays, queueInsights, scheduleFill } from '../src/web/coverage';
+import { InsightsPage, coverageReport, healthDays, queueInsights } from '../src/web/coverage';
 
 const out = process.argv[2] ?? '.preview';
 mkdirSync(`${out}/fonts`, { recursive: true });
@@ -107,12 +107,6 @@ const activityRows = [
   log(-32, 'sync_finished', 'Sync finished'),
 ];
 
-const weekdays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'] as const;
-const previewChannels = [
-  { name: 'harbourcoffee.bsky.social', service: 'bluesky', timeZone: 'Europe/London', disconnected: false, schedule: weekdays.map((day) => ({ day, paused: day === 'sun', times: ['09:00', '12:30', '17:00'] })), dueAts: rows.map((r) => new Date(r.dueAt)) },
-  { name: '@harbour@mastodon.social', service: 'mastodon', timeZone: 'Europe/London', disconnected: true, schedule: weekdays.map((day) => ({ day, paused: false, times: ['10:00'] })), dueAts: [new Date(now.getTime() + 26 * 3600_000)] },
-];
-
 const pages: Record<string, unknown> = {
   signedout: <SignedOutPage />,
   timeline: <TimelinePage email="maya@harbour.example" groups={groupByDay(rows)} summary={summary} csrf="x" now={now} />,
@@ -120,12 +114,12 @@ const pages: Record<string, unknown> = {
   settings: <SettingsPage rules={[{ action: 'hold', reason: 'sold out', scopeHost: '' } as never]} gateOpen={true} csrf="x" saved="holds" defaultTimeZone="Europe/London" email="maya@harbour.example" orgs={[{ id: 'o1', name: 'Harbour Coffee', upcoming: 12, frozen: 0, within: { 24: 2, 72: 5 } }, { id: 'o2', name: 'Side project', upcoming: 3, frozen: 3, within: { 24: 0, 72: 1 } }]} />,
   'settings-gate': <SettingsPage rules={[]} gateOpen={false} csrf="x" digestTimeZone="Europe/London" defaultTimeZone="Europe/London" orgs={[]} />,
   freeze: <SettingsPage rules={[]} gateOpen={true} csrf="x" defaultTimeZone="Europe/London" email="maya@harbour.example" orgs={[{ id: 'o1', name: 'Harbour Coffee', upcoming: 12, frozen: 4, within: { 24: 2, 72: 5 } }, { id: 'o2', name: 'Side project', upcoming: 3, frozen: 0, within: { 24: 0, 72: 1 } }]} run={{ kind: 'freeze', orgId: 'o1', total: 12, done: 4, skipped: 0, cancelled: false, finished: false }} />,
-  try: <TryPage channels={[{ id: 'c1', name: 'harbourcoffee.bsky.social', service: 'bluesky', disconnected: false }, { id: 'c2', name: '@harbour@mastodon.social', service: 'mastodon', disconnected: false }]} samples={1} shopHost="lastcall-shop.subash-pandey.com" csrf="x" demoDown={false} />,
+  try: <TryPage channels={[{ id: 'c1', name: 'harbourcoffee.bsky.social', service: 'bluesky', disconnected: false }, { id: 'c2', name: '@harbour@mastodon.social', service: 'mastodon', disconnected: false }]} samples={1} shopHost="lastcall-shop.subash-pandey.com" copy="k7f3q2" csrf="x" demoDown={false} />,
   'timeline-loading': <TimelinePage email="maya@harbour.example" groups={[]} summary={{ counts: Object.fromEntries(BADGES.map((b) => [b, 0])) as never, lastSyncFailed: false, syncing: true }} csrf="x" now={now} />,
-  insights: <InsightsPage report={coverageReport(rows)} queue={queueInsights(rows, now)} stats={{ staleCaught: 4, held: 3, restored: 2, medianHeldMs: 5 * 3600_000 }} health={{ fresh: 141, days: 156 }} healthDays={healthDays(activityLinks, now)} checks={212} schedule={scheduleFill(previewChannels, now)} now={now} />,
-  'insights-empty': <InsightsPage report={coverageReport([])} queue={queueInsights([], now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], now)} checks={0} schedule={[]} now={now} />,
-  'insights-loading': <InsightsPage report={coverageReport([])} queue={queueInsights([], now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], now)} checks={0} schedule={[]} loading now={now} />,
-  'insights-one': <InsightsPage report={coverageReport(rows.slice(1, 2))} queue={queueInsights(rows.slice(1, 2), now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 2, days: 2 }} healthDays={healthDays(activityLinks.slice(0, 1), now)} checks={2} schedule={scheduleFill(previewChannels.slice(0, 1), now)} now={now} />,
+  insights: <InsightsPage report={coverageReport(rows)} queue={queueInsights(rows, now)} stats={{ staleCaught: 4, held: 3, restored: 2, medianHeldMs: 5 * 3600_000 }} health={{ fresh: 141, days: 156 }} healthDays={healthDays(activityLinks, now)} checks={212} rows={rows} now={now} />,
+  'insights-empty': <InsightsPage report={coverageReport([])} queue={queueInsights([], now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], now)} checks={0} now={now} />,
+  'insights-loading': <InsightsPage report={coverageReport([])} queue={queueInsights([], now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 0, days: 0 }} healthDays={healthDays([], now)} checks={0} loading now={now} />,
+  'insights-one': <InsightsPage report={coverageReport(rows.slice(1, 2))} queue={queueInsights(rows.slice(1, 2), now)} stats={{ staleCaught: 0, held: 0, restored: 0 }} health={{ fresh: 2, days: 2 }} healthDays={healthDays(activityLinks.slice(0, 1), now)} checks={2} rows={rows.slice(1, 2)} now={now} />,
   'timeline-calendar': <TimelinePage email="maya@harbour.example" groups={groupByDay([...rows, ...dense])} summary={summary} csrf="x" now={now} view="calendar" />,
   'timeline-evidence': <TimelinePage email="maya@harbour.example" groups={groupByDay(rows)} summary={summary} csrf="x" now={now} openEvidence="h" checkWait={180_000} />,
   activity: <ActivityPage now={now} links={activityLinks} rows={activityRows} />,

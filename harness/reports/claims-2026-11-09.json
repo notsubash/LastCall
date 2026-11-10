@@ -1,0 +1,1167 @@
+{
+  "date": "2026-11-09",
+  "results": [
+    {
+      "platform": "Ashby",
+      "url": "https://jobs.ashbyhq.com/linear/d3bc1ced-3ce4-4086-a050-555055dbb1ff",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "ashby",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 ashby: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "ashby",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 32 open jobs: d3bc1ced-3ce4-4086-a050-555055dbb1ff"
+        }
+      ]
+    },
+    {
+      "platform": "Ashby",
+      "url": "https://jobs.ashbyhq.com/linear/00000000-0000-4000-8000-000000000000",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "ashby",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 ashby: none; t3 http: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "ashby",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 32 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "job closed",
+          "excerpt": "not among 32 open jobs; its page: HTTP 404"
+        }
+      ]
+    },
+    {
+      "platform": "Big Cartel",
+      "url": "https://claycanoe.bigcartel.com/product/tiki",
+      "expect": "stale",
+      "why": "research sold-out",
+      "route": "woocommerce",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t1 woocommerce: none; t2 jsonld: unavailable; t3 http: available; t4 page-hints: unavailable; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "none",
+          "detail": "no feed",
+          "excerpt": "<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Page Not Found - Clay Canoe</title>\n  <link rel=\"stylesheet\" media=\"screen\" href=\"/asset"
+        },
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "availability: https://schema.org/OutOfStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://claycanoe.bigcartel.com/product/tiki"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "meta availability oos",
+          "excerpt": "<meta property=\"og:availability\" content=\"oos\" />"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "Sold out"
+        }
+      ]
+    },
+    {
+      "platform": "Big Cartel",
+      "url": "https://claycanoe.bigcartel.com/product/this-product-does-not-exist-xyz",
+      "expect": "stale",
+      "why": "bogus (redirect to home)",
+      "route": "woocommerce",
+      "got": "stale",
+      "reason": "page moved",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 woocommerce: none; t3 http: moved; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "none",
+          "detail": "no feed",
+          "excerpt": "<!DOCTYPE html>\n<html>\n<head>\n  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n  <title>Page Not Found - Clay Canoe</title>\n  <link rel=\"stylesheet\" media=\"screen\" href=\"/asset"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "moved",
+          "detail": "redirected to https://claycanoe.bigcartel.com/",
+          "excerpt": "HTTP 200 https://claycanoe.bigcartel.com/"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "Sold out"
+        }
+      ]
+    },
+    {
+      "platform": "Dice",
+      "url": "https://dice.fm/event/8ekrk5-again-new-years-eve-special-playing-fred-again-disclosure-more-31st-dec-dream-bags-jaguar-shoes-london-tickets",
+      "expect": "fresh",
+      "why": "listed event",
+      "route": "page",
+      "got": "fresh",
+      "reason": "event date passed",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "event date passed",
+          "excerpt": "startDate=2025-12-31T22:00:00+00:00 endDate=2026-01-01T03:00:00+00:00 eventStatus=https://schema.org/EventScheduled"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://dice.fm/event/8ekrk5-again-new-years-eve-special-playing-fred-again-disclosure-more-31st-dec-dream-bags-jaguar-shoes-london-tickets"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "meta availability discontinued",
+          "excerpt": "<meta property=\"product:availability\" content=\"discontinued\" data-next-head=\"\"/>"
+        }
+      ]
+    },
+    {
+      "platform": "Dice",
+      "url": "https://dice.fm/event/000000000000000000000000",
+      "expect": "stale",
+      "why": "bogus id (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://dice.fm/event/000000000000000000000000"
+        }
+      ]
+    },
+    {
+      "platform": "Eventbrite",
+      "url": "https://www.eventbrite.com/e/lastcall-test-tickets-1000000000001",
+      "expect": "stale",
+      "why": "bogus id (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://www.eventbrite.com/e/lastcall-test-tickets-1000000000001"
+        }
+      ]
+    },
+    {
+      "platform": "Eventbrite",
+      "url": "https://www.eventbrite.com/e/lean-global-connection-2026-tickets-1992427899482",
+      "expect": "fresh",
+      "why": "linked from the platform’s listing today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "availability: InStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.eventbrite.com/e/lean-global-connection-2026-tickets-1992427899482"
+        }
+      ]
+    },
+    {
+      "platform": "Eventbrite",
+      "url": "https://www.eventbrite.com/e/hbr-press-webinar-unspeakable-tickets-2004063230069",
+      "expect": "fresh",
+      "why": "linked from the platform’s listing today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "availability: InStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.eventbrite.com/e/hbr-press-webinar-unspeakable-tickets-2004063230069"
+        }
+      ]
+    },
+    {
+      "platform": "GoFundMe",
+      "url": "https://www.gofundme.com/f/wildfire-relief-fund-2026",
+      "expect": "fresh",
+      "why": "research live fundraiser",
+      "route": "page",
+      "got": "fresh",
+      "reason": "page loads",
+      "tier": 3,
+      "twice": false,
+      "evidence": "t3 http: available",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.gofundme.com/f/wildfire-relief-fund-2026"
+        }
+      ]
+    },
+    {
+      "platform": "GoFundMe",
+      "url": "https://www.gofundme.com/f/zz-lastcall-does-not-exist-xyz",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://www.gofundme.com/f/zz-lastcall-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "Greenhouse",
+      "url": "https://job-boards.greenhouse.io/discord/jobs/8917177002",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "greenhouse",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 greenhouse: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "greenhouse",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 27 open jobs: 8917177002"
+        }
+      ]
+    },
+    {
+      "platform": "Greenhouse",
+      "url": "https://job-boards.greenhouse.io/discord/jobs/1000000001",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "greenhouse",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 greenhouse: none; t3 http: moved",
+      "read": [
+        {
+          "tier": 1,
+          "source": "greenhouse",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 27 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "moved",
+          "detail": "job closed",
+          "excerpt": "not among 27 open jobs; its page: redirected to https://job-boards.greenhouse.io/discord?error=true"
+        }
+      ]
+    },
+    {
+      "platform": "Gumroad",
+      "url": "https://nikoletadesign.gumroad.com/l/jade-biju-jewelry",
+      "expect": "fresh",
+      "why": "research LimitedAvailability",
+      "route": "page",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "availability: https://schema.org/LimitedAvailability"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://nikoletadesign.gumroad.com/l/jade-biju-jewelry"
+        }
+      ]
+    },
+    {
+      "platform": "Gumroad",
+      "url": "https://nikoletadesign.gumroad.com/l/zzzz-does-not-exist-xyz",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://nikoletadesign.gumroad.com/l/zzzz-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "Lemon Squeezy",
+      "url": "https://harlantest.lemonsqueezy.com/checkout/buy/00000000-0000-0000-0000-000000000000",
+      "expect": "stale",
+      "why": "bogus variant (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://harlantest.lemonsqueezy.com/checkout/buy/00000000-0000-0000-0000-000000000000"
+        }
+      ]
+    },
+    {
+      "platform": "Lever",
+      "url": "https://jobs.lever.co/spotify/2a55d6c9-c564-443a-be3e-a3851db5a93b",
+      "expect": "fresh",
+      "why": "on the board’s open jobs list today",
+      "route": "lever",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 lever: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "lever",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 85 open jobs: 2a55d6c9-c564-443a-be3e-a3851db5a93b"
+        }
+      ]
+    },
+    {
+      "platform": "Lever",
+      "url": "https://jobs.lever.co/spotify/00000000-0000-4000-8000-000000000000",
+      "expect": "stale",
+      "why": "not on the list, page gone",
+      "route": "lever",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 lever: none; t3 http: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "lever",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 85 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "job closed",
+          "excerpt": "not among 85 open jobs; its page: HTTP 404"
+        }
+      ]
+    },
+    {
+      "platform": "Luma",
+      "url": "https://luma.com/7w6gubxp",
+      "expect": "fresh",
+      "why": "research live event",
+      "route": "page",
+      "got": "fresh",
+      "reason": "event date passed",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "event date passed",
+          "excerpt": "startDate=2026-10-28T07:00:00.000-04:00 endDate=2026-10-28T08:00:00.000-04:00 eventStatus=https://schema.org/EventScheduled"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://luma.com/7w6gubxp"
+        }
+      ]
+    },
+    {
+      "platform": "Luma",
+      "url": "https://luma.com/zzlastcallzz",
+      "expect": "stale",
+      "why": "bogus slug (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://luma.com/zzlastcallzz"
+        }
+      ]
+    },
+    {
+      "platform": "Meetup",
+      "url": "https://www.meetup.com/atlanta-startup-drinks/events/312317022/",
+      "expect": "fresh",
+      "why": "upcoming event",
+      "route": "page",
+      "got": "fresh",
+      "reason": "event date passed",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "event date passed",
+          "excerpt": "startDate=2025-12-18T18:00:00-05:00 endDate=2025-12-18T21:00:00-05:00 eventStatus=https://schema.org/EventScheduled"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.meetup.com/atlanta-startup-drinks/events/312317022/"
+        }
+      ]
+    },
+    {
+      "platform": "Meetup",
+      "url": "https://www.meetup.com/nepalcloudpro/events/999999999/",
+      "expect": "stale",
+      "why": "bogus id (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://www.meetup.com/nepalcloudpro/events/999999999/"
+        }
+      ]
+    },
+    {
+      "platform": "Patreon",
+      "url": "https://www.patreon.com/ReShadeGOD",
+      "expect": "fresh",
+      "why": "research live creator",
+      "route": "page",
+      "got": "fresh",
+      "reason": "page loads",
+      "tier": 3,
+      "twice": false,
+      "evidence": "t3 http: available",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.patreon.com/cw/ReShadeGOD"
+        }
+      ]
+    },
+    {
+      "platform": "Patreon",
+      "url": "https://www.patreon.com/zzlastcallzz123",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://www.patreon.com/zzlastcallzz123"
+        }
+      ]
+    },
+    {
+      "platform": "Recruitee",
+      "url": "https://vandebron.recruitee.com/o/marketing-project-manager",
+      "expect": "fresh",
+      "why": "listed by /api/offers today",
+      "route": "recruitee",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 recruitee: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "recruitee",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "listed among 6 open jobs: marketing-project-manager"
+        }
+      ]
+    },
+    {
+      "platform": "Recruitee",
+      "url": "https://vandebron.recruitee.com/o/zz-lastcall-does-not-exist",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "recruitee",
+      "got": "stale",
+      "reason": "job closed",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t1 recruitee: none; t3 http: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "recruitee",
+          "says": "none",
+          "detail": "not on the open jobs list",
+          "excerpt": "not among 6 open jobs"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "job closed",
+          "excerpt": "not among 6 open jobs; its page: HTTP 404"
+        }
+      ]
+    },
+    {
+      "platform": "Shopify",
+      "url": "https://www.tentree.com/products/vancouver-vista-altitude-hat-meteorite-black-climbing-ivy",
+      "expect": "fresh",
+      "why": "every variant available in the store’s products.json today",
+      "route": "shopify-feed",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 shopify-feed: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "shopify-feed",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "available=true variants=1"
+        }
+      ]
+    },
+    {
+      "platform": "Shopify",
+      "url": "https://www.tentree.com/products/woodford-jacket-graphite-cabin-plaid-1",
+      "expect": "stale",
+      "why": "every variant unavailable in the store’s products.json today",
+      "route": "shopify-feed",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 shopify-feed: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "shopify-feed",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "available=false variants=5"
+        }
+      ]
+    },
+    {
+      "platform": "SmartRecruiters",
+      "url": "https://jobs.smartrecruiters.com/smartrecruiters/744000158320111",
+      "expect": "fresh",
+      "why": "listed by postings API today",
+      "route": "smartrecruiters",
+      "got": "fresh",
+      "reason": "job open",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 smartrecruiters: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "smartrecruiters",
+          "says": "available",
+          "detail": "job open",
+          "excerpt": "active posting: 744000158320111"
+        }
+      ]
+    },
+    {
+      "platform": "SmartRecruiters",
+      "url": "https://jobs.smartrecruiters.com/smartrecruiters/744000000000001",
+      "expect": "cant_check",
+      "why": "bogus id: the posting API answers 400, unreadable, so never Stale",
+      "route": "smartrecruiters",
+      "got": "cant_check",
+      "reason": "HTTP 400",
+      "tier": null,
+      "twice": false,
+      "evidence": "t1 smartrecruiters: none; t3 http: none",
+      "read": [
+        {
+          "tier": 1,
+          "source": "smartrecruiters",
+          "says": "none",
+          "detail": "HTTP 400",
+          "excerpt": "{\"id\":\"2d1fcba8-5193-47f5-9145-79f404b434b7\",\"httpCode\":400,\"code\":\"ILLEGAL_ARGUMENT\",\"message\":\"[MDC: ppa-1a46fca3-256b-44af-9265-a45d3a424b3a] Response code: 400. Reason: Provided companyIdentifier "
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "none",
+          "detail": "HTTP 400",
+          "excerpt": "HTTP 400 https://jobs.smartrecruiters.com/smartrecruiters/744000000000001"
+        }
+      ]
+    },
+    {
+      "platform": "Squarespace",
+      "url": "https://savvy-studio.net/shop/p/stationery-set",
+      "expect": "fresh",
+      "why": "research InStock",
+      "route": "page",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available; t4 page-hints: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "availability: InStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://savvy-studio.net/shop/p/stationery-set"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "available",
+          "detail": "meta availability instock",
+          "excerpt": "<meta property=\"product:availability\" content=\"instock\"/>"
+        }
+      ]
+    },
+    {
+      "platform": "Squarespace",
+      "url": "https://savvy-studio.net/shop/p/stationery-cards",
+      "expect": "stale",
+      "why": "research OutOfStock",
+      "route": "page",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: unavailable; t3 http: available; t4 page-hints: unavailable; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "availability: OutOfStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://savvy-studio.net/shop/p/stationery-cards"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "meta availability oos",
+          "excerpt": "<meta property=\"product:availability\" content=\"oos\"/>"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "sold out"
+        }
+      ]
+    },
+    {
+      "platform": "Squarespace",
+      "url": "https://savvy-studio.net/shop/p/this-product-does-not-exist-xyz",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://savvy-studio.net/shop/p/this-product-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "Tito",
+      "url": "https://ti.to/eeca/eeconf-2026",
+      "expect": "fresh",
+      "why": "research live event",
+      "route": "page",
+      "got": "fresh",
+      "reason": "page loads",
+      "tier": 3,
+      "twice": false,
+      "evidence": "t3 http: available",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://ti.to/eeca/eeconf-2026"
+        }
+      ]
+    },
+    {
+      "platform": "Tito",
+      "url": "https://ti.to/zzlastcallzz/zz-2026",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://ti.to/zzlastcallzz/zz-2026"
+        }
+      ]
+    },
+    {
+      "platform": "Wellfound",
+      "url": "https://wellfound.com/jobs/1-zz-lastcall-test",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://wellfound.com/jobs/1-zz-lastcall-test"
+        }
+      ]
+    },
+    {
+      "platform": "Wellfound",
+      "url": "https://wellfound.com/jobs/4970364-software-engineer-generative-ai",
+      "expect": "fresh",
+      "why": "linked from the platform’s listing today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "job posting present",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "job posting present",
+          "excerpt": "no validThrough"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://wellfound.com/jobs/4970364-software-engineer-generative-ai"
+        }
+      ]
+    },
+    {
+      "platform": "Wellfound",
+      "url": "https://wellfound.com/jobs/4970334-ai-engineer-uk",
+      "expect": "fresh",
+      "why": "linked from the platform’s listing today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "job posting present",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "job posting present",
+          "excerpt": "no validThrough"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://wellfound.com/jobs/4970334-ai-engineer-uk"
+        }
+      ]
+    },
+    {
+      "platform": "Wix",
+      "url": "https://www.vivietmargot.com/product-page/le-sac-de-jeanne",
+      "expect": "fresh",
+      "why": "research InStock",
+      "route": "page",
+      "got": "fresh",
+      "reason": "in stock",
+      "tier": 2,
+      "twice": false,
+      "evidence": "t2 jsonld: available; t3 http: available; t4 page-hints: available; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 2,
+          "source": "jsonld",
+          "says": "available",
+          "detail": "in stock",
+          "excerpt": "availability: https://schema.org/InStock"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://www.vivietmargot.com/product-page/le-sac-de-jeanne"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "available",
+          "detail": "meta availability InStock",
+          "excerpt": "<meta property=\"og:availability\" content=\"InStock\"/>"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "Out of Stock"
+        }
+      ]
+    },
+    {
+      "platform": "Wix",
+      "url": "https://www.vivietmargot.com/product-page/this-product-does-not-exist-xyz",
+      "expect": "stale",
+      "why": "bogus (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://www.vivietmargot.com/product-page/this-product-does-not-exist-xyz"
+        }
+      ]
+    },
+    {
+      "platform": "WooCommerce",
+      "url": "https://burrowpress.com/gilded",
+      "expect": "fresh",
+      "why": "listed as in stock by the store’s own API today",
+      "route": "page",
+      "got": "fresh",
+      "reason": "page loads",
+      "tier": 3,
+      "twice": false,
+      "evidence": "t1 woocommerce: none; t3 http: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "none",
+          "detail": "no product",
+          "excerpt": "[]"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://burrowpress.com/gilded/"
+        }
+      ]
+    },
+    {
+      "platform": "WooCommerce",
+      "url": "https://burrowpress.com/stars",
+      "expect": "stale",
+      "why": "listed as out of stock by the store’s own API today",
+      "route": "page",
+      "got": "stale",
+      "reason": "sold out",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 woocommerce: unavailable; t3 http: available; t4 page-hints: unavailable",
+      "read": [
+        {
+          "tier": 1,
+          "source": "woocommerce",
+          "says": "unavailable",
+          "detail": "sold out",
+          "excerpt": "is_in_stock=false is_purchasable=true"
+        },
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "available",
+          "detail": "page loads",
+          "excerpt": "HTTP 200 https://burrowpress.com/stars/"
+        },
+        {
+          "tier": 4,
+          "source": "page-hints",
+          "says": "unavailable",
+          "detail": "page text says sold out",
+          "excerpt": "SOLD OUT"
+        }
+      ]
+    },
+    {
+      "platform": "YouTube",
+      "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+      "expect": "fresh",
+      "why": "public video",
+      "route": "youtube-oembed",
+      "got": "fresh",
+      "reason": "video available",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 youtube-oembed: available",
+      "read": [
+        {
+          "tier": 1,
+          "source": "youtube-oembed",
+          "says": "available",
+          "detail": "video available",
+          "excerpt": "{\"title\":\"Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)\",\"author_name\":\"Rick Astley\",\"author_url\":\"https://www.youtube.com/@RickAstleyYT\",\"type\":\"video\",\"height\":113,\"width\":200"
+        }
+      ]
+    },
+    {
+      "platform": "YouTube",
+      "url": "https://www.youtube.com/watch?v=zzzzzzzzzz0",
+      "expect": "stale",
+      "why": "no such video",
+      "route": "youtube-oembed",
+      "got": "stale",
+      "reason": "video removed",
+      "tier": 1,
+      "twice": false,
+      "evidence": "t1 youtube-oembed: gone",
+      "read": [
+        {
+          "tier": 1,
+          "source": "youtube-oembed",
+          "says": "gone",
+          "detail": "video removed",
+          "excerpt": "Not Found"
+        }
+      ]
+    },
+    {
+      "platform": "Zoom",
+      "url": "https://us02web.zoom.us/webinar/register/WN_zzzzzzzzzzzzzzzzzzzzzz",
+      "expect": "stale",
+      "why": "bogus webinar (404)",
+      "route": "page",
+      "got": "stale",
+      "reason": "page gone",
+      "tier": 3,
+      "twice": true,
+      "evidence": "t3 http: gone",
+      "read": [
+        {
+          "tier": 3,
+          "source": "http",
+          "says": "gone",
+          "detail": "HTTP 404",
+          "excerpt": "HTTP 404 https://us02web.zoom.us/webinar/register/WN_zzzzzzzzzzzzzzzzzzzzzz"
+        }
+      ]
+    }
+  ]
+}

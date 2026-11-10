@@ -9,6 +9,17 @@ export type ChatMessage = { title: string; lines: string[]; url: string };
 const DISCORD = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/(\d+)\/[\w-]+$/;
 const SLACK = /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/([A-Z0-9]+)\/[A-Za-z0-9]+$/;
 const DISCORD_MAX = 2000;
+/** Discord fetches `avatar_url` from its own servers, so an app on localhost or a bare IP borrows the public site's. */
+const PUBLIC_ORIGIN = 'https://lastcall.subash-pandey.com';
+/** The 180 px app icon (black, the mark, the pink lift): what the site already serves to phones. */
+const AVATAR_PATH = '/brand/apple-touch-icon.png';
+
+function avatarUrl(appUrl: string): string {
+  const at = URL.parse(appUrl);
+  const host = at?.hostname ?? '';
+  const local = !at || host === 'localhost' || host.endsWith('.localhost') || /^[\d.]+$/.test(host) || host.startsWith('[');
+  return `${local ? PUBLIC_ORIGIN : at.origin}${AVATAR_PATH}`;
+}
 
 /** Which service a pasted address belongs to, or undefined for anything that isn't exactly an incoming webhook. */
 export function webhookKind(url: string): WebhookKind | undefined {
@@ -32,7 +43,8 @@ const slackEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;'
 
 /**
  * The JSON body for one message. Discord: no mention in it may ping anyone (`allowed_mentions`), and it stays under
- * Discord's 2000-character limit. Slack: escaped text, the app link as Slack's own link form.
+ * Discord's 2000-character limit, and it carries Lastcall's avatar (avatarUrl). Slack: escaped text, the
+ * app link as Slack's own link form; a Slack app's webhook can't set an icon, so Slack shows the app's own (Settings says how).
  */
 export function chatBody(kind: WebhookKind, m: ChatMessage): Record<string, unknown> {
   if (kind === 'slack') return { text: [`*${slackEscape(m.title)}*`, ...m.lines.map(slackEscape), `<${m.url}|Open Lastcall>`].join('\n') };
@@ -40,7 +52,7 @@ export function chatBody(kind: WebhookKind, m: ChatMessage): Record<string, unkn
   const room = DISCORD_MAX - head.length - m.url.length - 2;
   let body = m.lines.join('\n');
   if (body.length > room) body = `${body.slice(0, room - 2)}…`;
-  return { username: 'Lastcall', allowed_mentions: { parse: [] }, content: [head, body, m.url].filter(Boolean).join('\n') };
+  return { username: 'Lastcall', avatar_url: avatarUrl(m.url), allowed_mentions: { parse: [] }, content: [head, body, m.url].filter(Boolean).join('\n') };
 }
 
 /** Posts one message. A failure throws the service and status only, never the address. */

@@ -19,15 +19,15 @@ import { BufferError, RateLimitedError, request, SignInAgainError } from '../buf
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
-import { linkHistory, listActivity } from '../db/activity';
+import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, listRules, listWebhooks, setDigestTimeZone, setRule, setWebhook, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
-import { channelSchedules, ignoreLink, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, type TimelineRow } from '../db/queue';
+import { ignoreLink, ignoreLinks, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, watchLink, watchLinks, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
-import { TOGGLES } from '../demo/toggles';
+import { copyCode, demoPath } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
@@ -35,7 +35,7 @@ import { isSyncing, syncUser } from '../sync/sync';
 import { ActivityPage, windowStart } from './activity';
 import { DOC_SLUGS, DocsPage } from './docs';
 import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
-import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, scheduleFill, type InsightsFilter, type Period } from './coverage';
+import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, type InsightsFilter, type Period } from './coverage';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -57,11 +57,12 @@ import {
 } from './pages';
 import { DEMO_CSS, DEMO_JS, DEMO_KIT_CSS } from './demo';
 import { SignedOutPage } from './home';
+import { ProofPage } from './proof';
 import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { HUSH_HOURS, REASONS, ruleField, SettingsPage, type WebhookView } from './settings';
 import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
-import { TryPage } from './try';
+import { TryPage, type TryPart } from './try';
 
 export type AppDeps = {
   config: Config;
@@ -83,7 +84,7 @@ export type AppDeps = {
 const fontFile = (name: string) => readFileSync(new URL(`./fonts/${name}`, import.meta.url));
 const FONTS = new Map(['sofia-sans.woff2'].map((name) => [name, fontFile(name)]));
 const BRAND_IMAGES = new Map(
-  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
+  ['lastcall-mark-dark-64.png', 'apple-touch-icon.png', 'lastcall-avatar-1024.png'].map((name) => [name, readFileSync(new URL(`./static/brand/${name}`, import.meta.url))]),
 );
 
 const OAUTH_COOKIE = 'lc_oauth';
@@ -128,7 +129,7 @@ export function createApp(deps: AppDeps): Hono {
   const queuedItems = new Set<string>();
   const onDemoChange = (id: string) => {
     const { db, now } = deps;
-    const keys = makeShopLinksDue(db, deps.config.shopHost, TOGGLES[id]!.path, now());
+    const keys = makeShopLinksDue(db, deps.config.shopHost, demoPath(id), now());
     if (queuedItems.has(id)) return;
     queuedItems.add(id);
     const job = demoChecks.then(async () => {
@@ -224,6 +225,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/proof', async (c) => c.html(<ProofPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/cookies', async (c) => c.html(<CookiesPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
@@ -256,9 +258,15 @@ export function createApp(deps: AppDeps): Hono {
 
     // The view you picked is remembered, so the rail's Timeline (and every redirect to /) opens it again
     const asked = c.req.query('view');
-    if (asked === 'calendar') setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
-    if (asked === 'list') deleteCookie(c, VIEW_COOKIE, { path: '/' });
-    const view = asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar') ? 'calendar' : 'list';
+    // Only a page you open remembers its view: the live refresh and the calendar's month swaps (live=1) only read it,
+    // or one landing after you switched would switch you back
+    const live = c.req.query('live') === '1';
+    if (asked === 'calendar' && !live) setCookie(c, VIEW_COOKIE, 'calendar', { path: '/', sameSite: 'Lax', secure: true, maxAge: 31_536_000 });
+    if (asked === 'list' && !live) deleteCookie(c, VIEW_COOKIE, { path: '/' });
+    // A post's evidence lives in the list: "Show evidence" from a calendar card opens it there, and keeps the calendar remembered
+    const evidence = c.req.query('evidence');
+    const view = !evidence && (asked === 'calendar' || (asked !== 'list' && getCookie(c, VIEW_COOKIE) === 'calendar')) ? 'calendar' : 'list';
+    const month = c.req.query('month');
     const rows = withRestoreWait(db, user.id, listTimeline(db, user.id), now());
     const counts = Object.fromEntries(BADGES.map((b) => [b, 0])) as Record<Badge, number>;
     for (const row of rows) counts[badgeFor(row)] += 1;
@@ -281,6 +289,7 @@ export function createApp(deps: AppDeps): Hono {
         notice={c.req.query('notice')}
         {...(/^\d{1,5}$/.test(c.req.query('n') ?? '') && { noticeCount: Number(c.req.query('n')) })}
         view={view}
+        {...(month && { month })}
         {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
         checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
       />,
@@ -292,7 +301,17 @@ export function createApp(deps: AppDeps): Hono {
     if (!session) return c.html(<SignedOutPage />);
     const userId = session.user.id;
     const now = deps.now();
-    return c.html(<ActivityPage links={linkHistory(deps.db, userId, windowStart(now))} rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)} now={now} showAll={c.req.query('show') === 'all'} />);
+    return c.html(
+      <ActivityPage
+        links={linkHistory(deps.db, userId, windowStart(now))}
+        ignored={listIgnoredLinks(deps.db, userId)}
+        rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)}
+        now={now}
+        showAll={c.req.query('show') === 'all'}
+        csrf={csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch)}
+        notice={c.req.query('notice')}
+      />,
+    );
   });
 
   app.get('/insights', async (c) => {
@@ -315,7 +334,7 @@ export function createApp(deps: AppDeps): Hono {
         health={linkHealth(watched)}
         healthDays={healthDays(watched, now, days)}
         checks={watched.reduce((n, l) => n + l.checks.length, 0)}
-        schedule={scheduleFill(channelSchedules(deps.db, userId, channel), now, days)}
+        rows={rows}
         loading={rows.length === 0 && isSyncing(userId) && channel === undefined}
         now={now}
         filter={{ channels, ...(channel && { channel }), days }}
@@ -351,7 +370,13 @@ export function createApp(deps: AppDeps): Hono {
   };
 
   /** A timeline form sent from the calendar says so, and its answer comes back to the calendar. */
-  const viewQuery = async (c: Context) => ((await c.req.parseBody())['view'] === 'calendar' ? 'view=calendar&' : '');
+  /** Back to the view a form came from: the calendar, on the month it showed. */
+  const viewQuery = async (c: Context) => {
+    const form = await c.req.parseBody();
+    if (form['view'] !== 'calendar') return '';
+    const month = typeof form['month'] === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(form['month']) ? `month=${form['month']}&` : '';
+    return `view=calendar&${month}`;
+  };
 
   /** Runs a hold or restore and redirects with its notice to the post it acted on; an unknown post or hold is a 404. */
   const act = async (c: Context, run: (userId: number) => Promise<NoticeCode | 'not_found'>, postId: (userId: number) => string | undefined) => {
@@ -416,7 +441,7 @@ export function createApp(deps: AppDeps): Hono {
   );
 
   /** The try page for this user, with an optional error line. */
-  const tryPage = (userId: number, sessionEpoch: number, error?: string) => {
+  const tryPage = (userId: number, sessionEpoch: number, error?: string, part?: TryPart) => {
     const channels = deps.db
       .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
       .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
@@ -425,18 +450,35 @@ export function createApp(deps: AppDeps): Hono {
         channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
         samples={liveSampleIds(deps.db, userId).length}
         shopHost={deps.config.shopHost}
+        copy={copyCode(deps.config.sessionSecret, userId)}
         demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
         {...(error && { error })}
+        {...(part && { part })}
       />
     );
   };
   const sampleDeps = { ...holdDeps, shopHost: deps.config.shopHost };
 
+  const resolveTryPart = (c: Context): TryPart | undefined => {
+    const raw = (c.req.param('part') || c.req.query('part'))?.toLowerCase();
+    if (raw === 'practice' || raw === 'real') return raw;
+    return undefined;
+  };
+
   app.get('/try', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(tryPage(session.user.id, session.user.sessionEpoch));
+    const part = resolveTryPart(c);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch, undefined, part));
+  });
+
+  app.get('/try/:part{[a-z]+}', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const part = resolveTryPart(c);
+    if (!part) return c.redirect('/try', 302);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch, undefined, part));
   });
 
   app.post('/samples', async (c) => {
@@ -445,10 +487,10 @@ export function createApp(deps: AppDeps): Hono {
     const { id, sessionEpoch } = session.user;
     const form = await c.req.parseBody();
     const text = (key: string) => (typeof form[key] === 'string' ? (form[key] as string) : '');
-    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1' }));
+    const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1', copy: copyCode(deps.config.sessionSecret, id) }));
     if (outcome instanceof Response) return outcome;
-    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why]), 400);
-    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`), 502);
+    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why], 'real'), 400);
+    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`, 'real'), 502);
     return c.redirect('/?notice=sample_created', 303);
   });
 
@@ -683,6 +725,29 @@ export function createApp(deps: AppDeps): Hono {
       return ignoreLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'ignored' : 'not_found';
     }, () => c.req.param('id')),
   );
+
+  app.post('/posts/:id/watch', (c) =>
+    act(c, async (userId) => {
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      return watchLink(deps.db, userId, c.req.param('id'), key, deps.now()) ? 'watching' : 'not_found';
+    }, () => c.req.param('id')),
+  );
+
+  // Activity acts on the link itself: every queued post that carries it.
+  const watchFromActivity = (c: Context, watch: boolean) =>
+    (async () => {
+      const session = await formSession(c);
+      if (session instanceof Response) return session;
+      const form = await c.req.parseBody();
+      const key = typeof form.matchKey === 'string' ? form.matchKey : '';
+      const run = watch ? watchLinks : ignoreLinks;
+      if (!run(deps.db, session.user.id, key, deps.now())) return c.notFound();
+      return c.redirect(`/activity?notice=${watch ? 'watching' : 'ignored'}`, 303);
+    })();
+
+  app.post('/links/ignore', (c) => watchFromActivity(c, false));
+  app.post('/links/watch', (c) => watchFromActivity(c, true));
 
   /** The user's held posts, for the delete pages. */
   const heldPosts = (userId: number) =>

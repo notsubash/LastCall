@@ -46,6 +46,7 @@ const NOTICES = {
   restored_slot: ['done', 'Restored to the next free slot.', 'Its original time had passed or was too close, so it took the next slot in its channel’s schedule.'],
   cant_restore: ['problem', 'Couldn’t restore this post.', 'It’s safe in your Buffer drafts. The reason is on the post below.'],
   ignored: ['done', 'Link ignored.', 'The post’s badge no longer counts it.'],
+  watching: ['done', 'Watching this link again.', 'It counts toward the post’s badge.'],
   changed: ['info', 'This post changed in Buffer.', 'Lastcall didn’t act on it. Reload to see the latest, then try again.'],
   not_stale: ['info', 'Nothing to hold.', 'Only Stale posts can be held, and this one isn’t Stale now.'],
   already_held: ['info', 'Already held.', 'This post is already in your Buffer drafts.'],
@@ -69,7 +70,7 @@ const NOTICES = {
 export type NoticeCode = keyof typeof NOTICES;
 
 /** "Check links now" runs at most this often per user. */
-export const CHECK_EVERY_MS = 5 * 60_000;
+const CHECK_EVERY_MS = 5 * 60_000;
 
 /** How long until the user may check links again: 0 when they may now. */
 export function checkWaitMs(lastAt: number | undefined, now: Date): number {
@@ -110,7 +111,7 @@ export function groupByDay(rows: TimelineRow[]): DayGroup[] {
 
 function badgeText(row: TimelineRow, badge: Badge): string {
   if (badge === 'Stale') return `Stale: ${row.staleReason ?? ''}`;
-  if (badge === 'Checking') return 'Checking: confirming in 10 minutes';
+  if (badge === 'Checking') return 'Checking again in 10 min';
   if (badge === 'Held' && row.hold) {
     const was = formatter(row.timezone, { day: 'numeric', month: 'short', ...HH_MM }).format(new Date(row.hold.originalDueAt));
     return `Held: ${row.hold.reason === 'frozen' ? 'hushed' : row.hold.reason}, was ${was}`;
@@ -158,12 +159,22 @@ export function stakes(row: TimelineRow, badge: Badge, now: Date): string | unde
   return badge === "Can't check" ? "Lastcall won't act on this post." : undefined;
 }
 
-/** The next 30 days, the span the queue covers. */
-const CALENDAR_DAYS = 30;
 
-/** One link of one post on the calendar: `index` is its place in the post's links (its evidence). */
-export type CalendarLink = { postId: string; index: number; time: string; host: string; badge: Badge };
-export type CalendarDay = { day: string; today: boolean; links: CalendarLink[] };
+/** One link of one post on the calendar: `index` is its place in the post's links (its evidence). An ignored link is shown and not tracked. */
+export type CalendarLink = { postId: string; index: number; time: string; host: string; badge: Badge; ignored?: true };
+export type CalendarDay = { day: string; today: boolean; inMonth: boolean; past: boolean; links: CalendarLink[] };
+/** One month as a calendar: whole weeks, Monday first, and where to go from it. */
+export type CalendarMonth = {
+  /** "YYYY-MM" shown. */
+  month: string;
+  /** The current month, in the queue's zone. */
+  thisMonth: string;
+  prev: string;
+  next: string;
+  days: CalendarDay[];
+  /** The first post with a link after the last day shown, to jump to. */
+  nextPost?: { month: string; dueAt: string; timezone: string };
+};
 
 /** A link's own badge: Held while its post is held, otherwise its latest verdict. */
 function linkBadge(row: TimelineRow, link: LinkEvidence): Badge {
@@ -171,27 +182,57 @@ function linkBadge(row: TimelineRow, link: LinkEvidence): Badge {
   return link.verdict ? VERDICT_BADGE[link.verdict.verdict] : 'Not checked yet';
 }
 
+/** "YYYY-MM" a month away from `month`. */
+const shiftMonth = (month: string, by: number) => {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return new Date(Date.UTC(y, m - 1 + by, 1)).toISOString().slice(0, 7);
+};
+
 /**
- * The next 30 days in `zone`, today first, each with the counted links being shared that day in time order. A post
- * already due (a held post past its time) shows today; one after the 30 days is left out.
+ * One month in `zone` as whole weeks, Monday first: each day with the counted links shared that day, in time order. A
+ * post already due (a held post past its time) shows today. `month` is "YYYY-MM"; anything else means this month.
  */
-export function calendarDays(rows: TimelineRow[], now: Date, zone = rows[0]?.timezone ?? 'UTC'): CalendarDay[] {
+export function calendarMonth(rows: TimelineRow[], now: Date, month?: string, zone = rows[0]?.timezone ?? 'UTC'): CalendarMonth {
   const key = (at: Date, tz: string) => formatter(tz, YMD, 'en-CA').format(at);
-  const days: CalendarDay[] = Array.from({ length: CALENDAR_DAYS }, (_, i) => ({ day: key(new Date(now.getTime() + i * DAY_MS), zone), today: i === 0, links: [] }));
+  const today = key(now, zone);
+  const thisMonth = today.slice(0, 7);
+  const shown = month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : thisMonth;
+  const [y, m] = shown.split('-').map(Number) as [number, number];
+  const first = Date.UTC(y, m - 1, 1);
+  const last = Date.UTC(y, m, 0);
+  const start = first - ((new Date(first).getUTCDay() + 6) % 7) * DAY_MS;
+  const end = last + ((7 - new Date(last).getUTCDay()) % 7) * DAY_MS;
+  const days: CalendarDay[] = [];
+  for (let t = start; t <= end; t += DAY_MS) {
+    const day = new Date(t).toISOString().slice(0, 10);
+    days.push({ day, today: day === today, inMonth: day.startsWith(shown), past: day < today, links: [] });
+  }
   const byDay = new Map(days.map((d) => [d.day, d]));
+  const lastDay = days[days.length - 1]!.day;
   const sorted = [...rows].sort((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt));
+  let nextPost: CalendarMonth['nextPost'];
   for (const row of sorted) {
+    const links = row.links ?? [];
+    if (links.length === 0) continue;
     const at = new Date(row.dueAt);
-    const day = at < now ? days[0] : byDay.get(key(at, row.timezone));
+    const dayKey = at < now ? today : key(at, row.timezone);
+    if (!nextPost && dayKey > lastDay) nextPost = { month: dayKey.slice(0, 7), dueAt: row.dueAt, timezone: row.timezone };
+    const day = byDay.get(dayKey);
     if (!day) continue;
     const time = formatter(row.timezone, HH_MM).format(at);
-    (row.links ?? []).forEach((link, index) => {
-      if (link.ignored) return;
+    links.forEach((link, index) => {
       const host = (URL.parse(link.resolvedUrl ?? link.displayUrl)?.hostname ?? link.displayUrl).replace(/^www\./, '');
-      day.links.push({ postId: row.postId, index, time, host, badge: linkBadge(row, link) });
+      day.links.push({
+        postId: row.postId,
+        index,
+        time,
+        host,
+        badge: link.ignored ? 'Not checked yet' : linkBadge(row, link),
+        ...(link.ignored && { ignored: true as const }),
+      });
     });
   }
-  return days;
+  return { month: shown, thisMonth, prev: shiftMonth(shown, -1), next: shiftMonth(shown, 1), days, ...(nextPost && { nextPost }) };
 }
 
 /** A day heading, with "Today" or "Tomorrow" in the row's own time zone. */
@@ -360,7 +401,16 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
           </div>
         )}
       </details>
-      {!link.ignored && (
+      {link.ignored ? (
+        <form method="post" action={`/posts/${encodeURIComponent(postId)}/watch`}>
+          <input type="hidden" name="csrf" value={csrf} />
+          <input type="hidden" name="matchKey" value={link.displayUrl} />
+          <button type="submit" class="small ghost">
+            <Icon name="arrow-counter-clockwise" />
+            Watch again
+          </button>
+        </form>
+      ) : (
         <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="matchKey" value={link.displayUrl} />
@@ -468,6 +518,27 @@ export const BADGE_TIP: Record<Badge, [string, string]> = {
 };
 const tip = (badge: Badge) => ({ 'data-tip': BADGE_TIP[badge][0], 'data-tip-sub': BADGE_TIP[badge][1] });
 
+/** Every link on the post is ignored: the post stays visible, and nothing on it is tracked. */
+function notTracked(row: TimelineRow): boolean {
+  const links = row.links ?? [];
+  return links.length > 0 && links.every((l) => l.ignored);
+}
+
+/** The chip on a post: Not tracked when every link is ignored, otherwise its badge. */
+function badgeFace(row: TimelineRow): { chip: string; icon: IconName; words: string; tip: { 'data-tip': string; 'data-tip-sub': string } } {
+  if (notTracked(row)) {
+    return {
+      chip: 'is-nolink',
+      icon: 'eye-slash',
+      words: 'Not tracked',
+      tip: { 'data-tip': 'Not tracked', 'data-tip-sub': 'Lastcall isn’t checking this post’s links.' },
+    };
+  }
+  const badge = badgeFor(row);
+  const [chip, icon] = BADGE_CHIP[badge];
+  return { chip, icon, words: badgeText(row, badge), tip: tip(badge) };
+}
+
 /** A row's class: only Stale and Held carry a mark; the rest are plain text. */
 const BADGE_LOOK: Record<Badge, string> = {
   Fresh: 'post-fresh',
@@ -496,9 +567,14 @@ function moveClass(row: TimelineRow, now: Date): string {
 const safeId = (id: string) => id.replace(/[^\w-]/g, '-');
 
 /** The one thing to do about a post, if any: Hold post when it is Stale, Restore post when it is held. */
-function PostAction({ row, badge, csrf, calendar }: { row: TimelineRow; badge: Badge; csrf: string; calendar?: boolean }) {
-  // From the calendar, the answer comes back to the calendar
-  const view = calendar && <input type="hidden" name="view" value="calendar" />;
+function PostAction({ row, badge, csrf, calendar }: { row: TimelineRow; badge: Badge; csrf: string; calendar?: string }) {
+  // From the calendar, the answer comes back to the calendar, on the same month
+  const view = calendar && (
+    <>
+      <input type="hidden" name="view" value="calendar" />
+      <input type="hidden" name="month" value={calendar} />
+    </>
+  );
   if (badge === 'Stale') {
     return (
       <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/hold`} {...BUSY}>
@@ -545,7 +621,7 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
   const move = moveClass(row, now);
   const next = stakes(row, badge, now);
   const shopLink = row.sample ? row.links?.[0]?.displayUrl : undefined;
-  const [chip, icon] = BADGE_CHIP[badge];
+  const face = badgeFace(row);
   const dueMs = Date.parse(row.dueAt) - now.getTime();
   const soon = badge !== 'Held' && dueMs < DAY_MS;
   // Last call (FR-D4): in its final 20 minutes a linked post's links are checked every 5 minutes, whatever the cadence.
@@ -573,9 +649,9 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
       </div>
       <div class="note">
         <p class="verdict">
-          <span class={`chip ${chip}${move ? ' flap' : ''}`} {...tip(badge)}>
-            <Icon name={icon} />
-            {curly(badgeText(row, badge))}
+          <span class={`chip ${face.chip}${move ? ' flap' : ''}`} {...face.tip}>
+            <Icon name={face.icon} />
+            {curly(face.words)}
           </span>
         </p>
         {move === ' post-back' && (
@@ -585,6 +661,16 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
           </p>
         )}
         {next && <p class="stakes">{curly(next)}</p>}
+        {(row.links ?? []).filter((link) => link.ignored).map((link) => (
+          <form method="post" action={`/posts/${encodeURIComponent(row.postId)}/watch`}>
+            <input type="hidden" name="csrf" value={csrf} />
+            <input type="hidden" name="matchKey" value={link.displayUrl} />
+            <button type="submit" class="small ghost">
+              <Icon name="arrow-counter-clockwise" />
+              Watch again
+            </button>
+          </form>
+        ))}
         {shopLink && badge !== 'Held' && (
           <p class="problem">
             <a href={shopLink} target="_blank" rel="noopener">
@@ -731,9 +817,9 @@ const DAY_CHIPS = 3;
 const evidenceHref = (postId: string) => `/?evidence=${encodeURIComponent(postId)}#live-post-${postId}`;
 
 /** One post as a card over the calendar: when, its status, its words, its channel, and the one thing to do. */
-function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now: Date; id: string }) {
+function PostCard({ row, csrf, now, id, month }: { row: TimelineRow; csrf: string; now: Date; id: string; month: string }) {
   const badge = badgeFor(row);
-  const [chip, icon] = BADGE_CHIP[badge];
+  const face = badgeFace(row);
   const due = new Date(row.dueAt);
   return (
     <div popover="auto" id={id} class="pop post-card" aria-label={`Post at ${formatter(row.timezone, HH_MM).format(due)}`}>
@@ -742,9 +828,9 @@ function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now:
           <time datetime={row.dueAt}>{formatter(row.timezone, HH_MM).format(due)}</time>
           <span>{formatter(row.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(due)}</span>
         </p>
-        <span class={`chip ${chip}`} {...tip(badge)}>
-          <Icon name={icon} />
-          {curly(badgeText(row, badge))}
+        <span class={`chip ${face.chip}`} {...face.tip}>
+          <Icon name={face.icon} />
+          {curly(face.words)}
         </span>
       </div>
       <Excerpt parts={excerptParts(row.excerpt, row.hosts, [])} />
@@ -753,7 +839,7 @@ function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now:
       </p>
       {stakes(row, badge, now) && <p class="stakes">{curly(stakes(row, badge, now)!)}</p>}
       <div class="pc-actions">
-        <PostAction row={row} badge={badge} csrf={csrf} calendar />
+        <PostAction row={row} badge={badge} csrf={csrf} calendar={month} />
         {row.links && row.links.length > 0 && (
           <a class="button ghost" href={evidenceHref(row.postId)}>
             Show evidence
@@ -768,32 +854,69 @@ function PostCard({ row, csrf, now, id }: { row: TimelineRow; csrf: string; now:
   );
 }
 
+/** Where a calendar month lives, as a link. */
+const monthHref = (month: string) => `/?view=calendar&month=${month}#live-calendar`;
+
 /**
- * The next 30 days as a departures board: a split-flap date per day, today lit, weekends tinted, and a chip per link
- * being shared. A chip opens its post as a card; "+N more" opens the whole day. Without popovers, chips are links to
- * the list.
+ * A month as a departures board, Monday first: a split-flap date per day, today lit, weekends tinted, the days of the
+ * next and last month dimmed, and a chip per link being shared. A chip opens its post as a card; "+N more" opens the
+ * whole day. Previous and next go a month at a time; "Next post" jumps to the month of the first post after this one.
+ * Without popovers, chips are links to the list.
  */
-function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: string }) {
-  const days = calendarDays(rows, now);
+function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now: Date; csrf: string; month?: string }) {
+  const cal = calendarMonth(rows, now, asked);
+  const days = cal.days;
   const byId = new Map(rows.map((r) => [r.postId, r]));
   const weekday = formatter('UTC', { weekday: 'short' });
   const month = formatter('UTC', { month: 'short' });
   const longDate = formatter('UTC', { weekday: 'long', day: 'numeric', month: 'long' });
   const noon = (day: string) => new Date(`${day}T12:00:00Z`);
-  const span = [...new Set([days[0]!, days[days.length - 1]!].map((d) => formatter('UTC', { month: 'long' }).format(noon(d.day))))].join(' – ');
-  const linkCount = days.reduce((n, d) => n + d.links.length, 0);
-  const postCount = new Set(days.flatMap((d) => d.links.map((l) => l.postId))).size;
+  const title = formatter('UTC', { month: 'long', year: 'numeric' }).format(noon(`${cal.month}-15`));
+  const inMonth = days.filter((d) => d.inMonth);
+  const linkCount = inMonth.reduce((n, d) => n + d.links.length, 0);
+  const postCount = new Set(inMonth.flatMap((d) => d.links.map((l) => l.postId))).size;
+  // Sync reads 30 days ahead: further out, the only posts Lastcall knows are its own samples
+  const beyondSync = Date.parse(`${cal.month}-01T00:00:00Z`) > now.getTime() + 30 * DAY_MS;
+  const jump = cal.nextPost && formatter(cal.nextPost.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(cal.nextPost.dueAt));
   return (
     <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
       <header class="cal-head">
-        <h2 id="cal-title">
-          {span} <span>{noon(days[days.length - 1]!.day).getUTCFullYear()}</span>
+        <h2 id="cal-title" tabindex={-1} data-swap-flip>
+          {title}
         </h2>
+        {/* The arrows come first and never move: a press never leaves another button under the pointer */}
+        <nav class="cal-nav" aria-label="Months">
+          {cal.month > cal.thisMonth ? (
+            <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month" data-swap="live-calendar" data-dir="prev">
+              <Icon name="caret-left" />
+            </a>
+          ) : (
+            <span class="button ghost small cal-gap" aria-hidden="true">
+              <Icon name="caret-left" />
+            </span>
+          )}
+          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-swap="live-calendar" data-dir="next">
+            <Icon name="caret-right" />
+          </a>
+          {cal.month !== cal.thisMonth && (
+            <a class="button ghost small" href={monthHref(cal.thisMonth)} data-swap="live-calendar" data-dir={cal.month > cal.thisMonth ? 'prev' : 'next'}>
+              Today
+            </a>
+          )}
+          {cal.nextPost && (
+            <a class="button small cal-jump" href={monthHref(cal.nextPost.month)} data-swap="live-calendar" data-dir="next">
+              Next post: {jump}
+              <Icon name="arrow-right" />
+            </a>
+          )}
+        </nav>
         <p class="cal-count">
-          <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} with links · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'} in all
+          <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} with links · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'} this month
         </p>
       </header>
-      <ol class="cal">
+      {beyondSync && <p class="cal-note">Lastcall reads your queue 30 days ahead. This far out, only its sample posts show.</p>}
+      {postCount === 0 && <p class="cal-empty">No posts with links this month.</p>}
+      <ol class="cal" data-swap-cells>
         {days.map((d, i) => {
           const date = noon(d.day);
           const first = i === 0 || d.day.endsWith('-01');
@@ -802,18 +925,19 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
           const dayPosts = [...new Set(d.links.map((l) => l.postId))].map((id) => byId.get(id)!);
           const dayId = `pd-${d.day}`;
           return (
-            <li class={`cal-day${d.today ? ' is-today' : ''}${weekend ? ' is-weekend' : ''}${d.links.length === 0 ? ' is-quiet' : ''}`}>
+            <li class={`cal-day${d.today ? ' is-today' : ''}${weekend ? ' is-weekend' : ''}${d.links.length === 0 ? ' is-quiet' : ''}${d.inMonth ? '' : ' is-out'}${d.past ? ' is-past' : ''}`}>
               <p class="cal-date">
                 <span class="cal-wd">{d.today ? 'Today' : weekday.format(date)}</span>
                 <span class="cal-dn">{date.getUTCDate()}</span>
-                {first && <span class="cal-mon">{month.format(date)}</span>}
+                {(first || !d.inMonth) && <span class="cal-mon">{month.format(date)}</span>}
               </p>
               {d.links.length > 0 && (
                 <ul class="cal-links">
                   {d.links.slice(0, DAY_CHIPS).map((l) => {
                     const row = byId.get(l.postId)!;
-                    const [chip, icon] = BADGE_CHIP[l.badge];
-                    const name = `${l.time}, ${l.host}, ${curly(l.badge)}, ${row.channelName}`;
+                    const [chip, icon] = l.ignored ? (['is-ignored', 'eye-slash'] as const) : BADGE_CHIP[l.badge];
+                    const words = l.ignored ? 'Not tracked' : curly(l.badge);
+                    const name = `${l.time}, ${l.host}, ${words}, ${row.channelName}`;
                     const face = (
                       <>
                         <Brand service={row.service} />
@@ -824,7 +948,7 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
                     );
                     return (
                       <li>
-                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name} data-tip={`${l.time} · ${curly(l.badge)}`} data-tip-sub={row.excerpt}>
+                        <button type="button" class={`cal-chip ${chip}`} popovertarget={`pc-${safeId(l.postId)}`} aria-label={name} data-tip={`${l.time} · ${words}`} data-tip-sub={row.excerpt}>
                           {face}
                         </button>
                         <a class={`cal-chip cal-chip-link ${chip}`} href={evidenceHref(l.postId)} aria-label={name}>
@@ -846,7 +970,7 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
                 </ul>
               )}
               {dayPosts.map((row) => (
-                <PostCard row={row} csrf={csrf} now={now} id={`pc-${safeId(row.postId)}`} />
+                <PostCard row={row} csrf={csrf} now={now} id={`pc-${safeId(row.postId)}`} month={cal.month} />
               ))}
               {more > 0 && (
                 <div popover="auto" id={dayId} class="pop day-card" aria-label={longDate.format(date)}>
@@ -859,17 +983,16 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
                   </div>
                   <ul class="day-items">
                     {dayPosts.map((row) => {
-                      const badge = badgeFor(row);
-                      const [chip, icon] = BADGE_CHIP[badge];
+                      const face = badgeFace(row);
                       return (
                         <li>
-                          <button type="button" class={`day-item ${chip}`} popovertarget={`pc-${safeId(row.postId)}`}>
+                          <button type="button" class={`day-item ${face.chip}`} popovertarget={`pc-${safeId(row.postId)}`}>
                             <time>{formatter(row.timezone, HH_MM).format(new Date(row.dueAt))}</time>
                             <span class="day-words">{excerptParts(row.excerpt, row.hosts, []).map((p) => p.text).join('')}</span>
                             <span class="day-meta">
                               <Brand service={row.service} />
-                              <Icon name={icon} />
-                              {curly(badge)}
+                              <Icon name={face.icon} />
+                              {curly(face.words)}
                             </span>
                           </button>
                         </li>
@@ -881,11 +1004,28 @@ function Calendar({ rows, now, csrf }: { rows: TimelineRow[]; now: Date; csrf: s
             </li>
           );
         })}
-        {Array.from({ length: (7 - (days.length % 7)) % 7 }, () => (
-          <li class="cal-pad" aria-hidden="true" />
-        ))}
       </ol>
     </section>
+  );
+}
+
+/** Opening or reloading the Timeline syncs once the last sync is this old (ADR-0007's app-open sync). */
+const RELOAD_SYNC_MS = 5 * 60_000;
+
+/**
+ * When the queue is read from Buffer again. A reload does it, once 5 minutes have passed since the last sync, so a post
+ * changed in Buffer shows on the next reload; the 3-hourly background sync (the tooltip) is only for when nobody looks.
+ */
+function ReloadSyncs({ lastSyncAt, nextSyncAt, now }: { lastSyncAt: Date; nextSyncAt?: Date | undefined; now: Date }) {
+  const from = new Date(lastSyncAt.getTime() + RELOAD_SYNC_MS);
+  const background = nextSyncAt ? `Without a reload: ${dueIn(now, nextSyncAt.toISOString())}` : 'Without a reload: on the next background sync';
+  return (
+    <span>
+      Reload syncs{' '}
+      <time datetime={from.toISOString()} data-tip="Changed a post in Buffer? Reload to see it" data-tip-sub={background} tabindex={0}>
+        {from <= now ? 'now' : dueIn(now, from.toISOString())}
+      </time>
+    </span>
   );
 }
 
@@ -901,14 +1041,14 @@ function Times({ summary, now }: { summary: Summary; now: Date }) {
     <p class="times">
       <Icon name="clock" />
       <span>{lastSyncAt ? <>Synced {at('Last sync', lastSyncAt, ago(now, lastSyncAt))}</> : 'Not synced yet'}</span>
-      {nextSyncAt && <span>Next sync {at('Next sync', nextSyncAt, dueIn(now, nextSyncAt.toISOString()))}</span>}
+      {lastSyncAt && <ReloadSyncs lastSyncAt={lastSyncAt} nextSyncAt={nextSyncAt} now={now} />}
       {nextCheckAt && <span>Next check {at('Next check', nextCheckAt, dueIn(now, nextCheckAt.toISOString()))}</span>}
     </p>
   );
 }
 
 /** Check links now: a POST while it may run; while it cools down, the wait instead. */
-function CheckNow({ csrf, waitMs, calendar }: { csrf: string; waitMs: number; calendar: boolean }) {
+function CheckNow({ csrf, waitMs, calendar, month }: { csrf: string; waitMs: number; calendar: boolean; month?: string | undefined }) {
   if (waitMs > 0) {
     return (
       <button type="button" class="small check-now" disabled>
@@ -921,6 +1061,7 @@ function CheckNow({ csrf, waitMs, calendar }: { csrf: string; waitMs: number; ca
     <form method="post" action="/check" class="check-now" {...BUSY}>
       <input type="hidden" name="csrf" value={csrf} />
       {calendar && <input type="hidden" name="view" value="calendar" />}
+      {calendar && month && <input type="hidden" name="month" value={month} />}
       <button type="submit" class="small">
         <Icon name="arrows-clockwise" />
         Check links now
@@ -978,6 +1119,8 @@ export function TimelinePage(props: {
   shopHost?: string;
   now?: Date;
   view?: 'list' | 'calendar';
+  /** The calendar's month, "YYYY-MM"; this month when unset. */
+  month?: string;
   /** The post whose evidence opens with the page (a calendar card's "Show evidence"). */
   openEvidence?: string;
   /** How long until Check links now may run again. */
@@ -1000,7 +1143,7 @@ export function TimelinePage(props: {
   const sinceSync = summary.lastSyncAt ? now.getTime() - summary.lastSyncAt.getTime() : Infinity;
   const live = loading || rows.some((r) => r.sample) || (scan.pending > 0 && sinceSync < FIRST_CHECKS_MS);
   // The live reload keeps the page as it is: the same view, the same open evidence.
-  const refresh = `${LIVE_REFRESH}${calendar ? '&view=calendar' : ''}${props.openEvidence ? `&evidence=${encodeURIComponent(props.openEvidence)}` : ''}`;
+  const refresh = `${LIVE_REFRESH}${calendar ? `&view=calendar${props.month ? `&month=${props.month}` : ''}` : '&view=list'}${props.openEvidence ? `&evidence=${encodeURIComponent(props.openEvidence)}` : ''}`;
   const needs = rows.filter((r) => badgeFor(r) === 'Stale');
   const empty = 'Your queue has no upcoming posts';
   const heading = loading ? 'Reading your queue' : rows.length === 0 ? empty : (queueHeadline(summary.counts, pageOnlyPosts(rows)) ?? 'Upcoming posts');
@@ -1085,7 +1228,7 @@ export function TimelinePage(props: {
             <div class="empty-copy">
               <p class="empty-lead">Posts you schedule for the next 30 days appear here.</p>
               <p class="quiet">See the whole story on a sample post first.</p>
-              <a class="button primary big arrow" href="/try">
+              <a class="button primary big arrow" href="/try/real">
                 Create a sample post
               </a>
             </div>
@@ -1108,7 +1251,7 @@ export function TimelinePage(props: {
             )}
             <div class="glance-foot">
               <Times summary={summary} now={now} />
-              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} />}
+              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} month={props.month} />}
             </div>
           </div>
         )}
@@ -1132,7 +1275,7 @@ export function TimelinePage(props: {
               </a>
             </nav>
             {calendar ? (
-              <Calendar rows={rows} now={now} csrf={csrf} />
+              <Calendar rows={rows} now={now} csrf={csrf} {...(props.month && { month: props.month })} />
             ) : (
               groups.map((group) => {
                 const label = dayLabel(group, now);
