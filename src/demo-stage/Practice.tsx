@@ -138,7 +138,7 @@ export function Practice({ theme }: { theme: Theme }) {
         </button>
         {/* Done: the next step is the real trial below, so say so, and take you there */}
         {finished && (
-          <a className="button primary" href="#trial-title">
+          <a className="button primary" href="/try/real">
             Now try it on a real post
           </a>
         )}

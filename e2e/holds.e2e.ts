@@ -11,7 +11,7 @@ const post = async (page: Page, id: string) => (await world(page.request)).posts
 
 async function createSample(page: Page, autoHold: boolean) {
   const before = (await world(page.request)).posts.map((p) => p.id);
-  await page.goto('/try');
+  await page.goto('/try/real');
   await page.locator('label[for="channel-chan_bsky"]').click();
   await page.locator('label[for="item-lastcall-tee"]').click();
   await page.locator('#auto-hold').setChecked(autoHold);
@@ -21,7 +21,7 @@ async function createSample(page: Page, autoHold: boolean) {
 }
 
 async function deleteSamples(page: Page) {
-  await page.goto('/try');
+  await page.goto('/try/real');
   const button = page.getByRole('button', { name: /Delete sample posts/ });
   if (await button.count()) await button.click();
   await expect.poll(async () => (await world(page.request)).posts.filter((p) => SAMPLE.test(p.id)).length).toBe(0);

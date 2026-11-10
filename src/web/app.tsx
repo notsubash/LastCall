@@ -62,7 +62,7 @@ import { ICON_SPRITE } from './icons';
 import { csrfToken, readSession, SESSION_COOKIE, verifyCsrf } from './session';
 import { HUSH_HOURS, REASONS, ruleField, SettingsPage, type WebhookView } from './settings';
 import { BADGES, badgeFor, checkWaitMs, demoShopDown, groupByDay, TimelinePage, type Badge, type NoticeCode } from './timeline';
-import { TryPage } from './try';
+import { TryPage, type TryPart } from './try';
 
 export type AppDeps = {
   config: Config;
@@ -431,7 +431,7 @@ export function createApp(deps: AppDeps): Hono {
   );
 
   /** The try page for this user, with an optional error line. */
-  const tryPage = (userId: number, sessionEpoch: number, error?: string) => {
+  const tryPage = (userId: number, sessionEpoch: number, error?: string, part?: TryPart) => {
     const channels = deps.db
       .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
       .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
@@ -444,15 +444,31 @@ export function createApp(deps: AppDeps): Hono {
         demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
         {...(error && { error })}
+        {...(part && { part })}
       />
     );
   };
   const sampleDeps = { ...holdDeps, shopHost: deps.config.shopHost };
 
+  const resolveTryPart = (c: Context): TryPart | undefined => {
+    const raw = (c.req.param('part') || c.req.query('part'))?.toLowerCase();
+    if (raw === 'practice' || raw === 'real') return raw;
+    return undefined;
+  };
+
   app.get('/try', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
-    return c.html(tryPage(session.user.id, session.user.sessionEpoch));
+    const part = resolveTryPart(c);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch, undefined, part));
+  });
+
+  app.get('/try/:part{[a-z]+}', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const part = resolveTryPart(c);
+    if (!part) return c.redirect('/try', 302);
+    return c.html(tryPage(session.user.id, session.user.sessionEpoch, undefined, part));
   });
 
   app.post('/samples', async (c) => {
@@ -463,8 +479,8 @@ export function createApp(deps: AppDeps): Hono {
     const text = (key: string) => (typeof form[key] === 'string' ? (form[key] as string) : '');
     const outcome = await bufferAction(c, () => createSample(sampleDeps, id, { channelId: text('channelId'), item: text('item'), autoHold: text('autoHold') === '1', copy: copyCode(deps.config.sessionSecret, id) }));
     if (outcome instanceof Response) return outcome;
-    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why]), 400);
-    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`), 502);
+    if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why], 'real'), 400);
+    if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`, 'real'), 502);
     return c.redirect('/?notice=sample_created', 303);
   });
 

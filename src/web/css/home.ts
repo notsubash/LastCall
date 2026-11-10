@@ -175,6 +175,12 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .try-map li + li { margin-top: 0; }
 .try-map a { display: flex; align-items: center; gap: 0.875rem; height: 100%; padding: 0.875rem 1rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); text-decoration: none; transition: box-shadow 150ms ease; }
 .try-map a:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.try-map a[aria-current="page"] { background: var(--surface); box-shadow: inset 0 0 0 2px var(--accent); cursor: default; }
+.try-map a[aria-current="page"] .step { background: var(--accent); color: var(--on-accent); }
+.try-back { margin: 0 0 0.5rem; }
+.try-back a { display: inline-flex; align-items: center; gap: 0.375rem; color: var(--fg-2); font-size: 0.875rem; font-weight: 500; text-decoration: none; }
+.try-back a:hover { color: var(--fg); text-decoration: underline; }
+.try-back .i { width: 1rem; height: 1rem; }
 .try-map a > span:not(.step) { display: grid; gap: 0.125rem; flex: 1; }
 .try-map small { font-size: 0.8125rem; color: var(--fg-2); }
 .try-map .i { width: 1.125rem; height: 1.125rem; color: var(--accent); }

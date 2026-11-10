@@ -715,12 +715,35 @@ describe('timeline, hold and restore', () => {
     const create = (over: Record<string, string> = {}) =>
       submit('/samples', { csrf: csrf(), channelId: channel.id, item: 'lastcall-tee', autoHold: '1', ...over });
 
+    it('opens the practice run from Try it, and keeps the real trial on its own page', async () => {
+      await home();
+      const tryHtml = await (await home('/try')).text();
+      expect(tryHtml).toContain('id="practice"');
+      expect(tryHtml).toContain('href="/try/practice"');
+      expect(tryHtml).toContain('href="/try/real"');
+      expect(tryHtml).not.toContain('action="/samples"');
+      expect(tryHtml).not.toContain('Choose what trial to do.');
+
+      const practiceHtml = await (await home('/try/practice')).text();
+      expect(practiceHtml).toContain('id="practice"');
+      expect(practiceHtml).not.toContain('action="/samples"');
+      expect(practiceHtml).toContain('href="/try/real"');
+
+      const realHtml = await (await home('/try/real')).text();
+      expect(realHtml).toContain('action="/samples"');
+      expect(realHtml).not.toContain('id="practice"');
+      expect(realHtml).toContain('href="/try/practice"');
+
+      expect(await (await home('/try?part=practice')).text()).toContain('id="practice"');
+      expect(await (await home('/try?part=real')).text()).toContain('action="/samples"');
+    });
+
     it('lists connected channels, the four demo items with shop links, and the pre-ticked auto-hold box, at 0 requests', async () => {
       buffer.state.channels.push({ ...channel, id: 'chan_off', name: 'off.bsky.social', isDisconnected: true });
       await home();
       const before = ledger();
 
-      const html = await (await home('/try')).text();
+      const html = await (await home('/try/real')).text();
 
       expect(ledger()).toBe(before);
       expect(html).toContain(`value="${channel.id}"`);
@@ -760,7 +783,7 @@ describe('timeline, hold and restore', () => {
       await home();
       for (let i = 0; i < 3; i++) await create();
 
-      const html = await (await home('/try')).text();
+      const html = await (await home('/try/real')).text();
 
       expect(html).toContain('You have 3 sample posts. Delete them to make another.');
       expect(html).not.toContain('action="/samples"');
@@ -827,7 +850,7 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain('href="/"');
     });
 
-    it('a demo-shop link that timed out → a banner on the timeline and the try page', async () => {
+    it('a demo-shop link that timed out → a banner on the timeline and the real trial', async () => {
       await home();
       await create();
       const key = 'https://shop.example.com/products/lastcall-tee';
@@ -835,7 +858,7 @@ describe('timeline, hold and restore', () => {
       const evidenceId = (db.prepare('SELECT max(id) AS id FROM evidence').get() as { id: number }).id;
       db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'timeout', 1, ?, ?)").run(key, `[${evidenceId}]`, clock.toISOString());
 
-      for (const path of ['/?live=1', '/try']) {
+      for (const path of ['/?live=1', '/try/real']) {
         expect(await (await home(path)).text()).toContain('The demo shop isn’t answering right now.');
       }
     });

@@ -8,7 +8,7 @@ const SAMPLE = /^post_fake_created_/;
 
 async function createSample(page: Page) {
   const before = (await world(page.request)).posts.map((p) => p.id);
-  await page.goto('/try');
+  await page.goto('/try/real');
   await page.locator('label[for="channel-chan_bsky"]').click();
   await page.locator('label[for="item-lastcall-tee"]').click();
   await page.locator('#auto-hold').setChecked(true);
@@ -24,7 +24,7 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(async ({ page, baseURL }) => {
   await setShop(page.request, baseURL!, await myCopy(page), 'in_stock');
-  await page.goto('/try');
+  await page.goto('/try/real');
   const button = page.getByRole('button', { name: /Delete sample posts/ });
   if (await button.count()) await button.click();
 });

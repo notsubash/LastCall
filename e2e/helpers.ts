@@ -103,7 +103,7 @@ export async function expectNoWrappedTimes(page: Page): Promise<void> {
 
 /** This user's own copy of a demo item (`lastcall-tee~k7f3q2`), as the Try page links it. Samples link this copy. */
 export async function myCopy(page: Page, item = 'lastcall-tee'): Promise<string> {
-  const html = await (await page.request.get('/try')).text();
+  const html = await (await page.request.get('/try/real')).text();
   const found = new RegExp(`/(?:products|events|jobs)/(${item}~[a-z0-9]{6})"`).exec(html);
   expect(found, `the Try page links a copy of ${item}`).toBeTruthy();
   return found![1]!;

@@ -7,11 +7,12 @@ import { BUSY, curly, Layout, Notice } from './pages';
 import { serviceName } from './service';
 import { DEMO_DOWN } from './timeline';
 
-// "Try it" (FR-I2, D3): first a practice run on this page that never touches Buffer (src/demo-stage/Practice.tsx),
-// then the real trial: pick a channel and a demo item, create a sample post, break the item in the demo shop. The
-// auto-hold box scopes automatic holds to the demo shop only.
+// "Try it" (FR-I2, D3): the practice run is the page Try it opens. The real trial is its own page.
+// 1) Practice run: interactive stage on this page that never touches Buffer (src/demo-stage/Practice.tsx).
+// 2) Real trial: pick a channel and a demo item, create a sample post, break the item in the demo shop.
 
 export type TryChannel = { id: string; name: string; service: string; disconnected: boolean };
+export type TryPart = 'practice' | 'real';
 
 const ITEM_ICON: Record<string, IconName> = { 'lastcall-tee': 'shopping-bag', 'lastcall-live': 'ticket', barista: 'briefcase', 'lastcall-cap': 'file-x' };
 
@@ -106,39 +107,64 @@ function TrialForm({ channels, shopHost, copy, csrf }: { channels: TryChannel[];
   );
 }
 
-export function TryPage(props: { channels: TryChannel[]; samples: number; shopHost: string; copy: string; csrf: string; demoDown: boolean; error?: string }) {
-  const { channels, samples, shopHost, csrf } = props;
+export function TryPage(props: {
+  channels: TryChannel[];
+  samples: number;
+  shopHost: string;
+  copy: string;
+  csrf: string;
+  demoDown: boolean;
+  error?: string;
+  part?: TryPart;
+}) {
+  const { channels, samples, shopHost, csrf, part } = props;
   const full = samples >= MAX_SAMPLES;
   const connected = channels.some((c) => !c.disconnected);
+  // /try has no part: that is the practice run, the page the Try it link opens.
+  const view = part ?? 'practice';
+  const title = view === 'practice' ? 'Practice run · Try it · Lastcall' : 'Real trial · Try it · Lastcall';
+
   return (
-    <Layout title="Try it · Lastcall" nav="try">
+    <Layout title={title} nav="try">
       <header class="try-head">
-        <h1>Try it</h1>
-        <p>Two parts. Both are safe; only the second touches Buffer.</p>
-        {/* The page's two parts, up front, so the real trial is never missed below the practice run */}
-        <ol class="try-map">
+        {part && (
+          <p class="try-back">
+            <a href="/try">
+              <Icon name="arrow-left" />
+              All trials
+            </a>
+          </p>
+        )}
+        <h1>{view === 'practice' ? 'Practice run' : 'Real trial'}</h1>
+        <p>
+          {view === 'practice'
+            ? 'About a minute, on this page. Nothing touches Buffer.'
+            : 'A sample post in your Buffer queue, 6 months ahead.'}
+        </p>
+        <ol class="try-map" aria-label="Trial choices">
           <li>
-            <a href="#practice-title">
+            <a href="/try/practice" {...(view === 'practice' && { 'aria-current': 'page' })}>
               <span class="step">1</span>
               <span>
                 <b>Practice run</b>
                 <small>About a minute, on this page. Nothing touches Buffer.</small>
               </span>
+              {view !== 'practice' && <Icon name="arrow-right" />}
             </a>
           </li>
           <li>
-            <a href="#trial-title">
+            <a href="/try/real" {...(view === 'real' && { 'aria-current': 'page' })}>
               <span class="step">2</span>
               <span>
                 <b>Real trial</b>
                 <small>A sample post in your Buffer queue, 6 months ahead.</small>
               </span>
-              <Icon name="arrow-right" />
+              {view !== 'real' && <Icon name="arrow-right" />}
             </a>
           </li>
         </ol>
       </header>
-      {props.demoDown && (
+      {props.demoDown && view !== 'practice' && (
         <Notice tone="info" icon="storefront" title={DEMO_DOWN}>
           The real trial needs it. Try again in a minute; the practice run works without it.
         </Notice>
@@ -148,38 +174,42 @@ export function TryPage(props: { channels: TryChannel[]; samples: number; shopHo
           {curly(props.error)}
         </Notice>
       )}
-      <section class="try-part" aria-labelledby="practice-title">
-        <div class="try-part-head">
-          <h2 id="practice-title">Practice run</h2>
-          <p class="safe">
-            <Icon name="shield-check" />
-            Nothing touches your Buffer queue.
-          </p>
-        </div>
-        <DemoAssets />
-        <div class="practice-frame">
-          <p class="practice-still">The practice run needs JavaScript. The real trial below works without it.</p>
-          <div id="practice" />
-        </div>
-        <DemoScript />
-      </section>
-      <section class="try-part" aria-labelledby="trial-title">
-        <div class="try-part-head">
-          <h2 id="trial-title">Real trial</h2>
-          <p class="safe">
-            <Icon name="calendar-dots" />
-            Scheduled 6 months ahead. Safe to delete.
-          </p>
-        </div>
-        {full ? (
-          <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
-        ) : !connected ? (
-          <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
-        ) : (
-          <TrialForm channels={channels} shopHost={shopHost} copy={props.copy} csrf={csrf} />
-        )}
-      </section>
-      {samples > 0 && (
+      {view === 'practice' && (
+        <section class="try-part" aria-labelledby="practice-title">
+          <div class="try-part-head">
+            <h2 id="practice-title">Practice run</h2>
+            <p class="safe">
+              <Icon name="shield-check" />
+              Nothing touches your Buffer queue.
+            </p>
+          </div>
+          <DemoAssets />
+          <div class="practice-frame">
+            <p class="practice-still">The practice run needs JavaScript. The real trial works without it.</p>
+            <div id="practice" />
+          </div>
+          <DemoScript />
+        </section>
+      )}
+      {view === 'real' && (
+        <section class="try-part" aria-labelledby="trial-title">
+          <div class="try-part-head">
+            <h2 id="trial-title">Real trial</h2>
+            <p class="safe">
+              <Icon name="calendar-dots" />
+              Scheduled 6 months ahead. Safe to delete.
+            </p>
+          </div>
+          {full ? (
+            <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
+          ) : !connected ? (
+            <p class="empty">You have no connected channel. Connect one in Buffer, then reload.</p>
+          ) : (
+            <TrialForm channels={channels} shopHost={shopHost} copy={props.copy} csrf={csrf} />
+          )}
+        </section>
+      )}
+      {samples > 0 && view !== 'practice' && (
         <section class="cleanup" aria-label="Clean up">
           <p>Done? Remove the sample posts from Buffer.</p>
           <form method="post" action="/samples/delete" {...BUSY}>

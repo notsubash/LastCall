@@ -341,7 +341,7 @@ export function ActivityPage({ links, rows, now, showAll = false }: { links: Wat
         {sorted.length === 0 ? (
           <EmptyBoard heading="The board is empty">
             <p>Each scheduled link gets a row, and a bar for every day it’s checked.</p>
-            <a class="button primary arrow" href="/try">
+            <a class="button primary arrow" href="/try/real">
               Create a sample post
               <Icon name="arrow-right" />
             </a>

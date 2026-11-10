@@ -11,7 +11,7 @@ const SAMPLE = /^post_fake_created_/;
 /** Creates one sample on the Bluesky channel for `item` from the Try page, and returns its Buffer post. */
 async function createSample(page: Page, item = 'lastcall-tee', autoHold = true) {
   const before = (await world(page.request)).posts.map((p) => p.id);
-  await page.goto('/try');
+  await page.goto('/try/real');
   await page.locator('label[for="channel-chan_bsky"]').click();
   await page.locator(`label[for="item-${item}"]`).click();
   await page.locator('#auto-hold').setChecked(autoHold);
@@ -23,7 +23,7 @@ async function createSample(page: Page, item = 'lastcall-tee', autoHold = true) 
 }
 
 async function deleteSamples(page: Page) {
-  await page.goto('/try');
+  await page.goto('/try/real');
   await page.getByRole('button', { name: /Delete sample posts/ }).click();
   await expect.poll(async () => (await world(page.request)).posts.filter((p) => SAMPLE.test(p.id)).length).toBe(0);
 }

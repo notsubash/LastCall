@@ -1181,7 +1181,7 @@ export function TimelinePage(props: {
             <div class="empty-copy">
               <p class="empty-lead">Posts you schedule for the next 30 days appear here.</p>
               <p class="quiet">See the whole story on a sample post first.</p>
-              <a class="button primary big arrow" href="/try">
+              <a class="button primary big arrow" href="/try/real">
                 Create a sample post
               </a>
             </div>

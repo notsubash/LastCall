@@ -5,7 +5,7 @@ import { expectAccessible, expectNoOverflow, expectNoWrappedTimes, signIn, tick,
 // scrolls sideways, has no serious accessibility violation, and every link on it leads somewhere.
 
 const PUBLIC = ['/', '/proof', '/about', '/about-checker', '/privacy', '/terms', '/cookies', '/ai-transparency', '/docs/getting-started', '/docs/verdicts', '/docs/holds', '/docs/team-alerts', '/docs/coverage', '/docs/safety'];
-const SIGNED_IN = ['/', '/?view=list', '/?view=calendar', '/activity', '/insights', '/settings', '/try', '/operator', '/docs/getting-started'];
+const SIGNED_IN = ['/', '/?view=list', '/?view=calendar', '/activity', '/insights', '/settings', '/try', '/try/practice', '/try/real', '/operator', '/docs/getting-started'];
 const SHOP = ['/collections/summer', '/products/lastcall-tee', '/products/two-tone-hoodie', '/events/lastcall-live', '/jobs/barista', '/jobs/the-builder', '/teapot'];
 
 /** Every same-origin link on the page answers below 400 (a HEAD-less GET, as a click would). */
