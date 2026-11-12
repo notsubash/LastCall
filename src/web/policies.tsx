@@ -1,12 +1,10 @@
 import type { Child } from 'hono/jsx';
 import { Icon, type IconName } from './icons';
-import { Layout, type Shell } from './pages';
+import { Layout, type Shell, UPDATED } from './pages';
 
 // The policies that apply to Lastcall (Terms, Cookies, AI transparency; Privacy lives in pages.tsx) and the About page.
 // Plain language, and only what is true of the running app: the cookies are the ones app.tsx sets, the processors the
 // ones it calls. Policies for obligations Lastcall doesn't have (DSA, CCPA, EU-US DPF, modern slavery) are left out.
-
-const UPDATED = '9 November 2026';
 
 function Policy({ title, icon, children, shell }: { title: string; icon: IconName; children: Child; shell?: Shell | undefined }) {
   return (
@@ -30,8 +28,8 @@ export function TermsPage({ shell }: { shell?: Shell }) {
       <p>These terms cover your use of Lastcall at lastcall.subash-pandey.com. By signing in, you agree to them.</p>
       <h2>What Lastcall does</h2>
       <p>
-        Lastcall checks the links in the posts you have scheduled in Buffer. When a link stops being true, it tells you, and if you ask it to, it moves the post to your Buffer
-        drafts and later puts it back at its time. It does this through your Buffer account, with the access you grant when you sign in.
+        Lastcall checks the links in the posts you have scheduled in Buffer. When a link stops being true, it tells you by email, or in Discord or Slack if you connect them, and
+        if you ask it to, it moves the post to your Buffer drafts and later puts it back at its time. It does this through your Buffer account, with the access you grant when you sign in.
       </p>
       <h2>Your part</h2>
       <ul>
@@ -89,7 +87,8 @@ export function CookiesPage({ shell }: { shell?: Shell }) {
                 <code>{name}</code>
               </td>
               <td>{why}</td>
-              <td>{kept}</td>
+              {/* "10 minutes" stays on one line */}
+              <td>{kept.replace(' ', '\u00a0')}</td>
             </tr>
           ))}
         </tbody>

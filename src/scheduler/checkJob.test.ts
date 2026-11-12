@@ -149,6 +149,19 @@ describe('link checks', () => {
       expect(nextCheckAt(TEE)).toBe(new Date(clock.getTime() + 15 * MINUTE).toISOString());
     });
 
+    it('a site that asked Lastcall to wait is checked again only once the wait is over, even in pre-flight', async () => {
+      const retryAt = new Date(clock.getTime() + 40 * MINUTE);
+      pages.set(TEE_FEED, { ok: false, error: 'rate_limited', status: 429, redirects: [], retryAt });
+      pages.set(TEE, { ok: false, error: 'rate_limited', redirects: [], retryAt });
+      addPost(alice, 'p-wait', [TEE]);
+      db.prepare("UPDATE posts SET due_at = ? WHERE id = 'p-wait'").run(new Date(clock.getTime() + 10 * MINUTE).toISOString());
+
+      const verdict = await checkLink(deps, link(TEE));
+
+      expect(verdict).toMatchObject({ verdict: 'cant_check', reason: 'rate_limited' });
+      expect(nextCheckAt(TEE)).toBe(retryAt.toISOString());
+    });
+
     it('logs to every user whose queued post carries the link', async () => {
       addPost(bob, 'p9', [TEE]);
       pages.set(TEE_FEED, fixture('sold-out'));
@@ -429,6 +442,18 @@ describe('link checks', () => {
 
     it('confirms a link that has just turned Fresh again in 5 minutes, so a held post restores without a 15-minute wait', () => {
       expect(nextCheckDelayMs('fresh', undefined, NOW, true)).toBe(5 * MINUTE);
+    });
+
+    it.each<[string, Date | undefined, number]>([
+      ['a wait longer than the cadence pushes the check out to it', dueIn(40), 40],
+      ['a wait shorter than the cadence changes nothing', dueIn(3), 15],
+      ['a wait already over changes nothing', dueIn(-1), 15],
+    ])('the site asked Lastcall to wait: %s', (_name, retryAt, minutes) => {
+      expect(nextCheckDelayMs('cant_check', undefined, NOW, false, retryAt)).toBe(minutes * MINUTE);
+    });
+
+    it('a wait outlasts the pre-flight cadence: a check sent before it would only be held back', () => {
+      expect(nextCheckDelayMs('cant_check', dueIn(10), NOW, false, dueIn(25))).toBe(25 * MINUTE);
     });
 
     it.each<VerdictValue>(['fresh', 'stale', 'cant_check', 'checking'])(

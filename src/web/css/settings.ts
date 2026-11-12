@@ -4,12 +4,12 @@ export const SETTINGS = `
    bottom: what it is, the rows, its button at the foot on the right. */
 .settings { max-width: 46rem; }
 .set-tabs { position: sticky; top: 0; z-index: 5; display: flex; gap: 0.25rem; margin: 0 0 1.5rem; padding: 0.5rem 0; overflow-x: auto; scrollbar-width: none;
-  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  background: color-mix(in srgb, var(--bg) 64%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid var(--line); }
 .set-tabs a { position: relative; flex: none; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 40px; padding: 0 0.875rem; border-radius: var(--r-sm); color: var(--fg-2); font-size: 0.9375rem; font-weight: 500; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; }
 .set-tabs a .i { width: 1.125rem; height: 1.125rem; }
 .set-tabs a::after { content: ""; position: absolute; left: 0.875rem; right: 0.875rem; bottom: -0.5625rem; height: 2px; border-radius: 2px 2px 0 0; background: var(--accent); transform: scaleX(0); transition: transform 280ms var(--out); }
-.settings:has(#holds:target) [href="#holds"], .settings:has(#emails:target) [href="#emails"], .settings:has(#chat:target) [href="#chat"], .settings:has(#freeze:target) [href="#freeze"], .settings:has(#account:target) [href="#account"] { color: var(--fg); --tint: var(--accent); --tint-o: 0.9; }
-.settings:has(#holds:target) [href="#holds"]::after, .settings:has(#emails:target) [href="#emails"]::after, .settings:has(#chat:target) [href="#chat"]::after, .settings:has(#freeze:target) [href="#freeze"]::after, .settings:has(#account:target) [href="#account"]::after { transform: none; }
+.settings:has(#holds:target) [href="#holds"], .settings:has(#emails:target) [href="#emails"], .settings:has(#chat:target) [href="#chat"], .settings:has(#freeze:target) [href="#freeze"], .settings:has(#prefs:target) [href="#prefs"], .settings:has(#account:target) [href="#account"] { color: var(--fg); --tint: var(--accent); --tint-o: 0.9; }
+.settings:has(#holds:target) [href="#holds"]::after, .settings:has(#emails:target) [href="#emails"]::after, .settings:has(#chat:target) [href="#chat"]::after, .settings:has(#freeze:target) [href="#freeze"]::after, .settings:has(#prefs:target) [href="#prefs"]::after, .settings:has(#account:target) [href="#account"]::after { transform: none; }
 .set-body { display: grid; gap: 1.5rem; min-width: 0; }
 .set-card { scroll-margin-top: 5rem; overflow: hidden; }
 .set-card:target { animation: lit 1400ms var(--out); }
@@ -28,6 +28,8 @@ export const SETTINGS = `
 /* A row: an icon tile, the name and one line about it, its control on the right. A rule that is on lights its tile pink. */
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4rem; padding: 0.875rem 1.5rem; border-top: 1px solid var(--line); transition: background-color 150ms ease; }
 .set-cap + .set-row { border-top: 0; }
+/* "Every reason" heads the reasons it switches. */
+.set-all + .set-row { border-top-color: var(--line-2); }
 .set-text { flex: 1; display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
 .set-name { margin: 0; font: 600 0.9375rem/1.4 var(--sans); color: var(--fg); }
 .set-row .aside, .set-desc { font-size: 0.875rem; line-height: 1.45; color: var(--fg-2); }
@@ -47,6 +49,12 @@ export const SETTINGS = `
 .set-digest .zone { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.625rem 0 0.125rem 2.125rem; font-size: 0.875rem; color: var(--fg-2); }
 .set-digest .zone select { flex: 1 1 14rem; max-width: 20rem; }
 .set-digest:has(input:not(:checked)) .zone select { opacity: 0.6; }
+/* Email off: the email choices step back, and one line says why. */
+.email-off-note { display: none; color: var(--fg-2); font-weight: 500; }
+.email-when:disabled .email-off-note { display: block; }
+.email-when:disabled .email-off-note ~ .set-row { opacity: 0.5; cursor: not-allowed; }
+.email-when:disabled .set-name, .email-when:disabled .zone { cursor: not-allowed; }
+.email-when:disabled .set-cap[aria-hidden] { display: none; }
 
 /* Team alerts (ADR-0012): one row per service. Each has its logo, its masked name or "Not connected", a Connected
    chip, and then either Send a test and Disconnect, or a field with Connect and the steps behind "Where do I find
@@ -79,6 +87,7 @@ export const SETTINGS = `
 .alerts-who { display: flex; align-items: center; gap: 0.375rem; font-weight: 600; color: #f2f3f5; }
 .alerts-bot { padding: 0 0.3rem; border-radius: 3px; background: #5865f2; color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 1.1rem; }
 .alerts-ev { color: #949ba4; font-size: 0.8125rem; }
+.alerts-link { color: #00a8fc; }
 @media (max-width: 44rem) { .alerts-actions, .alerts-connect { padding-left: 0; } }
 
 /* The foot: a note on the left, then the secondary action, "Saved" and the primary button on the right. */

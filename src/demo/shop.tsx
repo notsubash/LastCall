@@ -246,7 +246,8 @@ const NOTES: Record<string, string> = {
   'sold-out-tee': 'So popular it never came back. Lastcall would have told you.',
 };
 
-/** The colours a tee, hoodie or cap can be tried in: they only recolour the drawing. Pink is the cap's alone. */
+/** The colours a tee, hoodie or cap can be tried in: they only recolour the drawing. Pink is a mood for the cap alone;
+ * the tee and hoodie wear it as a detail. */
 const SWATCHES: [string, string][] = [
   ['ink', '#0a0a0a'],
   ['pink', '#ff5fae'],
@@ -338,7 +339,7 @@ function Toggle({ id, state }: { id: string; state: string }) {
   );
 }
 
-/** The tee, drawn: its print is the logo's stack of squares, one lifted out in bone. */
+/** The tee, drawn: its print is the logo's stack of squares, one lifted out in the logo's pink. */
 const TeeArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
     <path class="dye" d="M70 30 L40 42 L18 78 L44 90 L54 76 L54 176 L146 176 L146 76 L156 90 L182 78 L160 42 L130 30 Q100 52 70 30 Z" fill="#0a0a0a" />
@@ -347,23 +348,24 @@ const TeeArt = () => (
     <rect x="80" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="99" y="111" width="16" height="16" rx="4" fill="#fafafa" />
     <rect x="100" y="93" width="14" height="14" rx="3" fill="none" stroke="#737373" stroke-width="2" stroke-dasharray="3.5 3" />
-    <rect x="105" y="84" width="16" height="16" rx="4" fill="#e9e4da" transform="rotate(12 113 92)" />
+    <rect x="105" y="84" width="16" height="16" rx="4" fill="#ff2e93" transform="rotate(12 113 92)" />
   </svg>
 );
 
-/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, bone hood, cuffs and hem. */
+/** The two-tone hoodie, drawn: hood up behind the neck, drawstrings, a front pocket, and the second tone, the logo's
+ * pink, on the hood, cuffs and hem. */
 const HoodieArt = () => (
   <svg viewBox="0 0 200 200" aria-hidden="true">
-    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#e9e4da" />
+    <path d="M70 54Q100 14 130 54Q118 78 100 80Q82 78 70 54Z" fill="#ff2e93" />
     <path class="dye" d="M64 50 38 62 22 150 22 168 46 168 54 104 58 94V180H142V94L146 104 154 168 178 168 178 150 162 62 136 50Q118 70 100 72Q82 70 64 50Z" fill="#0a0a0a" />
     <path d="M80 58Q100 34 120 58Q110 70 100 70Q90 70 80 58Z" fill="#262626" />
     <path d="M93 70 91 104M107 70 109 104" stroke="#fafafa" stroke-width="3" stroke-linecap="round" />
     <circle cx="91" cy="106" r="3" fill="#fafafa" />
     <circle cx="109" cy="106" r="3" fill="#fafafa" />
     <path d="M70 136H130L138 166H62Z" fill="none" stroke="rgb(255 255 255 / 0.22)" stroke-width="2.5" stroke-linejoin="round" />
-    <rect x="58" y="176" width="84" height="10" rx="3" fill="#e9e4da" />
-    <rect x="22" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
-    <rect x="154" y="164" width="24" height="10" rx="3" fill="#e9e4da" />
+    <rect x="58" y="176" width="84" height="10" rx="3" fill="#ff2e93" />
+    <rect x="22" y="164" width="24" height="10" rx="3" fill="#ff2e93" />
+    <rect x="154" y="164" width="24" height="10" rx="3" fill="#ff2e93" />
   </svg>
 );
 

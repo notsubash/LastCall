@@ -25,7 +25,7 @@ describe('openDb', () => {
     const db = openDb(path);
     const rows = db.prepare('SELECT name FROM schema_migrations').all();
     db.close();
-    expect(rows).toEqual([{ name: '001-init.sql' }, { name: '002-tracer.sql' }, { name: '003-evidence-notice.sql' }, { name: '004-verdicts-v1.sql' }, { name: '005-link-resolution.sql' }, { name: '006-channel-schedule.sql' }, { name: '007-wal-kinds.sql' }, { name: '008-rules-ignore.sql' }, { name: '009-notifications-outbox.sql' }, { name: '010-refresh-count.sql' }, { name: '011-demo-jobs.sql' }, { name: '012-retired-user-ids.sql' }, { name: '013-demo-toggles.sql' }, { name: '014-digest.sql' }, { name: '015-post-assets.sql' }, { name: '016-lastcall-shop.sql' }, { name: '017-link-cards.sql' }, { name: '018-chat-webhook.sql' }, { name: '019-team-webhooks.sql' }]);
+    expect(rows).toEqual([{ name: '001-init.sql' }, { name: '002-tracer.sql' }, { name: '003-evidence-notice.sql' }, { name: '004-verdicts-v1.sql' }, { name: '005-link-resolution.sql' }, { name: '006-channel-schedule.sql' }, { name: '007-wal-kinds.sql' }, { name: '008-rules-ignore.sql' }, { name: '009-notifications-outbox.sql' }, { name: '010-refresh-count.sql' }, { name: '011-demo-jobs.sql' }, { name: '012-retired-user-ids.sql' }, { name: '013-demo-toggles.sql' }, { name: '014-digest.sql' }, { name: '015-post-assets.sql' }, { name: '016-lastcall-shop.sql' }, { name: '017-link-cards.sql' }, { name: '018-chat-webhook.sql' }, { name: '019-team-webhooks.sql' }, { name: '020-email-off-welcome.sql' }, { name: '021-time-zone.sql' }]);
   });
 });
 

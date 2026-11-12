@@ -22,10 +22,11 @@ import { diffSync, type Change } from './diff';
 import { parseSyncPage, type SyncedChannel, type SyncedPost } from './parse';
 
 export type SyncDeps = { db: Database; gateway: GatewayDeps; now: () => Date };
-export type SyncTrigger = 'sign-in' | 'app-open' | 'scheduled';
+export type SyncTrigger = 'sign-in' | 'app-open' | 'manual' | 'scheduled';
 
 const DAY_MS = 24 * 3_600_000;
-const WINDOW_MS = 30 * DAY_MS;
+/** Sync reads the queue this far ahead (the Queue, GLOSSARY). */
+export const SYNC_WINDOW_MS = 30 * DAY_MS;
 const EXCERPT_CODE_POINTS = 80;
 
 const MESSAGES: Record<Change['kind'], [kind: string, message: string]> = {
@@ -101,7 +102,7 @@ async function syncOrganization(deps: SyncDeps, grantId: number, userId: number,
   const base: Record<string, unknown> = {
     org: orgId,
     start: now.toISOString(),
-    end: new Date(now.getTime() + WINDOW_MS).toISOString(),
+    end: new Date(now.getTime() + SYNC_WINDOW_MS).toISOString(),
     first: PAGE_SIZE,
   };
   const samples = cachedSampleIds(db, userId, orgId);

@@ -1,7 +1,8 @@
+import { reasonWords } from '../core/evidence';
 import type { Database } from 'better-sqlite3';
 import { logActivity } from '../db/activity';
 import { getPostForHold, liveHold } from '../db/holds';
-import { renderDigest, renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
+import { chatMessage, renderDigest, renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
 import type { Mailer } from './mailer';
 import { open } from '../auth/seal';
 import { postWebhook } from './webhook';
@@ -31,6 +32,11 @@ const SOURCE_LABEL: Record<string, string> = {
   'walled-host': 'Site',
 };
 
+/** The emails that go out whatever the user's email settings: chat can't fix a lost grant, and a welcome comes first. */
+const ALWAYS_EMAILED = "('reconnect', 'welcome')";
+/** Users who turned email off: honoured only while a team webhook is connected (setEmailOff, setWebhook). */
+const EMAIL_OFF_USERS = 'SELECT u.id FROM users u WHERE u.email_off = 1 AND EXISTS (SELECT 1 FROM team_webhooks w WHERE w.user_id = u.id)';
+
 /** Queues one email. False when this change was already queued (same dedupe key). */
 export function enqueue(
   db: Database,
@@ -48,18 +54,35 @@ export function enqueue(
   );
 }
 
+/** The one welcome email, on a user's first sign-in. Keyed per user ID (never reused), so it is queued once, ever. */
+export function enqueueWelcome(db: Database, userId: number, now: Date): boolean {
+  return enqueue(db, userId, 'welcome', `welcome:${userId}`, null, {}, now);
+}
+
 type Row = { id: number; user_id: number; event: EmailEvent; post_id: string | null; refs: string | null; email: string };
 
 /**
  * Sends up to 20 queued emails, oldest first. A failure is counted and retried next time, up to 5 attempts. A digest
- * user's changes wait for `sendDigests`, except reconnect: without it, Lastcall has stopped working for them.
+ * user's changes wait for `sendDigests`, except reconnect (without it, Lastcall has stopped working for them) and
+ * welcome. An email-off user's change is done, unemailed, once chat has posted it; while chat may still post it, it
+ * waits. One chat can never post (queued before every webhook, or every webhook gave up after 5 tries) is emailed
+ * at once, digest or not, so a user with email off still hears about every change somewhere.
  */
 export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseUrl: string; now: () => Date }): Promise<number> {
   const { db } = deps;
+  db.prepare(
+    `UPDATE notifications SET sent_at = ? WHERE sent_at IS NULL AND event NOT IN ${ALWAYS_EMAILED} AND user_id IN (${EMAIL_OFF_USERS})
+     AND EXISTS (SELECT 1 FROM alert_deliveries d WHERE d.notification_id = notifications.id AND d.posted_at IS NOT NULL)`,
+  ).run(deps.now().toISOString());
+  // A webhook that may still post this change: connected before it, and not given up on it
+  const chatMayPost = `EXISTS (SELECT 1 FROM team_webhooks w LEFT JOIN alert_deliveries d ON d.notification_id = n.id AND d.kind = w.kind
+    WHERE w.user_id = n.user_id AND n.created_at > w.connected_at AND coalesce(d.attempts, 0) < ${MAX_ATTEMPTS})`;
+  const emailOff = `n.event NOT IN ${ALWAYS_EMAILED} AND n.user_id IN (${EMAIL_OFF_USERS})`;
   const rows = db
     .prepare(
       `SELECT n.id, n.user_id, n.event, n.post_id, n.refs, u.email FROM notifications n JOIN users u ON u.id = n.user_id
-       WHERE n.sent_at IS NULL AND n.attempts < ? AND (u.digest_timezone IS NULL OR n.event = 'reconnect') ORDER BY n.id LIMIT ?`,
+       WHERE n.sent_at IS NULL AND n.attempts < ? AND NOT (${emailOff} AND ${chatMayPost})
+       AND (u.digest_timezone IS NULL OR n.event IN ${ALWAYS_EMAILED} OR (${emailOff})) ORDER BY n.id LIMIT ?`,
     )
     .all(MAX_ATTEMPTS, BATCH) as Row[];
   let sent = 0;
@@ -126,10 +149,9 @@ export async function sendChat(deps: { db: Database; fetch: typeof fetch; tokenK
     try {
       const url = open(row.sealed, deps.tokenKey);
       const data = emailData(db, row, (row.refs ? JSON.parse(row.refs) : {}) as Record<string, unknown>);
-      title = renderEmail(row.event, data, deps.appBaseUrl).subject;
-      const post = data.post;
-      const lines = post ? [`“${post.excerpt}”`, `${post.channelName} · ${post.dueAtLocal}`, post.evidenceLine] : [];
-      await postWebhook(deps.fetch, url, { title, lines, url: `${deps.appBaseUrl}/` });
+      const message = chatMessage(row.event, data, deps.appBaseUrl);
+      title = message.title;
+      await postWebhook(deps.fetch, url, message);
     } catch (err) {
       failed.run(row.id, row.kind);
       console.error(`Team alert failed: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -156,13 +178,14 @@ export function digestDay(timeZone: string, now: Date, sentDay: string | undefin
   return Number(part('hour')) === DIGEST_HOUR && day !== sentDay ? day : undefined;
 }
 
-/** FR-G3: one email per digest user with queued changes, in the hour after 08:00 in their zone. A failed send is retried. */
+/** FR-G3: one email per digest user with queued changes, in the hour after 08:00 in their zone, unless email is off. A failed send is retried. */
 export async function sendDigests(deps: { db: Database; mailer: Mailer; appBaseUrl: string; now: () => Date }): Promise<number> {
   const { db } = deps;
   const users = db
     .prepare(
       `SELECT DISTINCT u.id, u.email, u.digest_timezone, u.digest_sent_day FROM users u JOIN notifications n ON n.user_id = u.id
-       WHERE u.digest_timezone IS NOT NULL AND n.sent_at IS NULL AND n.attempts < ? AND n.event != 'reconnect'`,
+       WHERE u.digest_timezone IS NOT NULL AND n.sent_at IS NULL AND n.attempts < ? AND n.event NOT IN ${ALWAYS_EMAILED}
+       AND u.id NOT IN (${EMAIL_OFF_USERS})`,
     )
     .all(MAX_ATTEMPTS) as { id: number; email: string; digest_timezone: string; digest_sent_day: string | null }[];
   let sent = 0;
@@ -172,7 +195,7 @@ export async function sendDigests(deps: { db: Database; mailer: Mailer; appBaseU
     const rows = db
       .prepare(
         `SELECT n.id, n.user_id, n.event, n.post_id, n.refs, ? AS email FROM notifications n
-         WHERE n.user_id = ? AND n.sent_at IS NULL AND n.attempts < ? AND n.event != 'reconnect' ORDER BY n.id`,
+         WHERE n.user_id = ? AND n.sent_at IS NULL AND n.attempts < ? AND n.event NOT IN ${ALWAYS_EMAILED} ORDER BY n.id`,
       )
       .all(user.email, user.id, MAX_ATTEMPTS) as Row[];
     const ready: Row[] = [];
@@ -288,7 +311,7 @@ function postLine(db: Database, userId: number, postId: string, refs: Record<str
     dueAtLocal: post.due_at ? localTime(new Date(post.due_at), timeZone) : 'no time set',
     excerpt: post.text_excerpt,
     link: matchKey ?? '',
-    reason: (typeof refs.reason === 'string' ? refs.reason : undefined) ?? verdict?.reason ?? '',
+    reason: reasonWords((typeof refs.reason === 'string' ? refs.reason : undefined) ?? verdict?.reason ?? ''),
     evidenceLine: evidenceLine(db, refs, verdict, timeZone),
     postId,
   };

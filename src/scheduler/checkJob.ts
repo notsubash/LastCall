@@ -1,5 +1,5 @@
 import type { Database } from 'better-sqlite3';
-import { gatherEvidence } from '../checkers/gather';
+import { gatherEvidence, type Gathered } from '../checkers/gather';
 import type { Evidence } from '../core/evidence';
 import { route } from '../core/url/links';
 import { CHECK_EVERY_MINUTES, CHECKS_PER_USER_PER_DAY } from '../config';
@@ -40,13 +40,15 @@ const warnedAtCap = new WeakMap<Database, Set<string>>();
  * When to check a link again: every 5 minutes while a post carrying it is due within 20 minutes (pre-flight,
  * FR-D4), in 10 minutes to confirm a tier-3 sighting, in 5 minutes when it has just turned Fresh again (a held post
  * restores on a second Fresh check 5+ minutes after the first, §8.4), otherwise every 15 minutes, waking early when
- * a post enters the pre-flight window.
+ * a post enters the pre-flight window. Never before `retryAt`, when the site asked Lastcall to wait (FR-D2): the
+ * fetcher would hold that check back unsent, and it would only count against the day's checks as another Can't check.
  */
-export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date, freshAgain = false): number {
+export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date, freshAgain = false, retryAt?: Date): number {
+  const wait = retryAt ? retryAt.getTime() - now.getTime() : 0;
   const dueIn = soonestDueAt ? soonestDueAt.getTime() - now.getTime() : Infinity;
-  if (dueIn <= PREFLIGHT_WINDOW_MS || freshAgain) return PREFLIGHT_MS;
-  if (verdict === 'checking') return CONFIRM_MS;
-  return Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS));
+  if (dueIn <= PREFLIGHT_WINDOW_MS || freshAgain) return Math.max(PREFLIGHT_MS, wait);
+  if (verdict === 'checking') return Math.max(CONFIRM_MS, wait);
+  return Math.max(Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS)), wait);
 }
 
 /**
@@ -68,12 +70,13 @@ export async function checkLink(deps: CheckDeps, link: DueLink, forUser?: number
   const now = deps.now();
   const verdict = decide(evidence, latestVerdict(db, link.matchKey), now);
   const { changed, previous } = saveCheck(db, link.matchKey, evidence, verdict, now);
+  const retryAt = evidence.reduce<Date | undefined>((latest, e) => (e.retryAt && (!latest || e.retryAt > latest) ? e.retryAt : latest), undefined);
   const soonest = posts
     .map((p) => p.dueAt)
     .filter((dueAt): dueAt is Date => dueAt !== null && dueAt > now)
     .sort((a, b) => a.getTime() - b.getTime())[0];
   db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(
-    new Date(now.getTime() + nextCheckDelayMs(verdict.verdict, soonest, now, changed && verdict.verdict === 'fresh' && previous !== undefined)).toISOString(),
+    new Date(now.getTime() + nextCheckDelayMs(verdict.verdict, soonest, now, changed && verdict.verdict === 'fresh' && previous !== undefined, retryAt)).toISOString(),
     link.matchKey,
   );
 
@@ -147,7 +150,7 @@ export async function checkLinksNow(deps: CheckDeps, matchKeys: string[], forUse
  * reused for 24 hours, then checked as that target.
  * The redirect chain is evidence that says nothing, kept last so a failure's own detail is the Can't check reason.
  */
-async function shortenedEvidence(deps: CheckDeps, link: DueLink): Promise<Evidence[]> {
+async function shortenedEvidence(deps: CheckDeps, link: DueLink): Promise<Gathered[]> {
   const chainEvidence = (detail: string): Evidence => ({
     tier: 3,
     source: 'shortener',

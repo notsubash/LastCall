@@ -4,8 +4,11 @@ import { openDb } from '../db/db';
 import { listActivity } from '../db/activity';
 import { createMemoryMailer } from '../../test/support/memoryMailer';
 import { open, seal } from '../auth/seal';
-import { adoptLegacyWebhooks, listWebhooks, setDigestTimeZone, setWebhook } from '../db/rules';
-import { digestDay, enqueue, sendChat, sendDigests, sendPending } from './outbox';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { adoptLegacyWebhooks, emailOff, listWebhooks, setDigestTimeZone, setEmailOff, setWebhook } from '../db/rules';
+import { digestDay, enqueue, enqueueWelcome, sendChat, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -57,13 +60,27 @@ describe('email outbox (P3-08)', () => {
     expect(mailer.sent).toHaveLength(1);
     const email = mailer.sent[0]!;
     expect(email.to).toBe('a@example.com');
-    expect(email.subject).toBe('Stale: sold out · fake.bsky.social');
+    expect(email.subject).toBe('Stale: “Last few tees left” · sold out');
     for (const field of ['Last few tees left', KEY, 'Sun 1 Nov', '22:30', 'Shopify feed: available: false · checked 10:05']) {
       expect(email.text).toContain(field);
     }
     expect(row('stale:p1:1')).toEqual({ sent_at: NOW.toISOString(), attempts: 0 });
-    expect(listActivity(db, 1, 5)).toMatchObject([{ kind: 'email_sent', message: 'Emailed you: Stale: sold out · fake.bsky.social' }]);
+    expect(listActivity(db, 1, 5)).toMatchObject([{ kind: 'email_sent', message: 'Emailed you: Stale: “Last few tees left” · sold out' }]);
     expect(await sendPending(deps())).toBe(0);
+  });
+
+  it('a heads-up says why Lastcall couldn’t read the link in words, never as an error code', async () => {
+    db.prepare("INSERT INTO verdicts (match_key, verdict, reason, tier_used, evidence_ids, decided_at) VALUES (?, 'cant_check', 'rate_limited', NULL, '[]', ?)").run(
+      KEY,
+      new Date(NOW.getTime() + 60_000).toISOString(),
+    );
+    enqueue(db, 1, 'heads_up', 'heads-up:1:p1', 'p1', { matchKey: KEY }, NOW);
+
+    expect(await sendPending(deps())).toBe(1);
+
+    const email = mailer.sent[0]!;
+    expect(email.text).toContain('the site asked Lastcall to slow down');
+    expect(email.text).not.toContain('rate_limited');
   });
 
   it('a failing send is retried on the next call and given up after 5 attempts', async () => {
@@ -85,7 +102,7 @@ describe('email outbox (P3-08)', () => {
     expect(await sendPending(deps())).toBe(1);
 
     expect(row('restored:bad')).toEqual({ sent_at: null, attempts: 1 });
-    expect(mailer.sent.map((e) => e.subject)).toEqual(['Stale: sold out · fake.bsky.social']);
+    expect(mailer.sent.map((e) => e.subject)).toEqual(['Stale: “Last few tees left” · sold out']);
   });
 
   it('the reconnect email lists held posts', async () => {
@@ -97,7 +114,7 @@ describe('email outbox (P3-08)', () => {
 
     await sendPending(deps());
 
-    expect(mailer.sent[0]!.subject).toBe('Reconnect Lastcall to Buffer');
+    expect(mailer.sent[0]!.subject).toBe('Sign in again: Lastcall lost access to Buffer');
     expect(mailer.sent[0]!.text).toContain('Last few tees left');
   });
 
@@ -111,6 +128,118 @@ describe('email outbox (P3-08)', () => {
   it('rows queued before emails existed are never sent (migration 009)', () => {
     const rows = db.prepare("SELECT count(*) AS n FROM notifications WHERE sent_at IS NULL").get();
     expect(rows).toEqual({ n: 0 });
+  });
+
+  describe('welcome email', () => {
+    it('goes out once, at once, even for a digest user, and a second enqueue changes nothing', async () => {
+      setDigestTimeZone(db, 1, 'Europe/London');
+      expect(enqueueWelcome(db, 1, NOW)).toBe(true);
+      expect(enqueueWelcome(db, 1, NOW)).toBe(false);
+
+      expect(await sendPending(deps())).toBe(1);
+      expect(await sendPending(deps())).toBe(0);
+      expect(mailer.sent.map((e) => e.subject)).toEqual(['Lastcall is now checking your Buffer queue']);
+      expect(enqueueWelcome(db, 1, NOW)).toBe(false);
+    });
+
+    it('is never part of a digest', async () => {
+      setDigestTimeZone(db, 1, 'America/New_York');
+      enqueueWelcome(db, 1, NOW);
+      mailer.failNext();
+      await sendPending(deps());
+      expect(await sendDigests({ ...deps(), now: () => new Date('2026-11-02T13:00:00.000Z') })).toBe(0);
+    });
+
+    it('migration 020 marks everyone who signed in before it as already welcomed', () => {
+      const path = join(mkdtempSync(join(tmpdir(), 'lc-welcome-')), 'db.sqlite');
+      const before = openDb(path);
+      before.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (5, 'old', 'old@example.com', ?)`).run(NOW.toISOString());
+      // Back to the schema before 020, with a user in it.
+      before.exec("ALTER TABLE users DROP COLUMN email_off; DELETE FROM schema_migrations WHERE name LIKE '020-%'");
+      before.close();
+
+      const after = openDb(path);
+      expect(enqueueWelcome(after, 5, NOW)).toBe(false);
+      expect(after.prepare("SELECT count(*) AS n FROM notifications WHERE sent_at IS NULL").get()).toEqual({ n: 0 });
+      after.close();
+    });
+  });
+
+  describe('email off (only while a chat webhook is connected)', () => {
+    const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
+    const connect = () => setWebhook(db, 1, 'discord', seal(HOOK, Buffer.alloc(32, 7)), new Date(NOW.getTime() - 60_000));
+
+    const delivery = (key: string, over: { posted?: boolean; attempts?: number }) =>
+      db
+        .prepare("INSERT INTO alert_deliveries (notification_id, kind, posted_at, attempts) SELECT id, 'discord', ?, ? FROM notifications WHERE dedupe_key = ?")
+        .run(over.posted ? NOW.toISOString() : null, over.attempts ?? 0, key);
+
+    it('with a webhook, an alert waits for chat and is done once chat posts it, never emailed; sign in again and welcome still are', async () => {
+      connect();
+      setEmailOff(db, 1, true);
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+      enqueue(db, 1, 'reconnect', 'reconnect:1', null, {}, NOW);
+      enqueueWelcome(db, 1, NOW);
+
+      expect(await sendPending(deps())).toBe(2);
+      expect(mailer.sent.map((e) => e.subject).sort()).toEqual(['Lastcall is now checking your Buffer queue', 'Sign in again: Lastcall lost access to Buffer']);
+      expect(row('stale:p1:1')).toMatchObject({ sent_at: null });
+
+      delivery('stale:p1:1', { posted: true });
+      expect(await sendPending(deps())).toBe(0);
+      expect(row('stale:p1:1')).toMatchObject({ sent_at: NOW.toISOString() });
+      expect(mailer.sent).toHaveLength(2);
+    });
+
+    it('when chat gives up on an alert (a webhook deleted on Discord’s side), it is emailed after all, digest or not', async () => {
+      connect();
+      setEmailOff(db, 1, true);
+      setDigestTimeZone(db, 1, 'America/New_York');
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+      delivery('stale:p1:1', { attempts: 4 });
+      expect(await sendPending(deps())).toBe(0);
+
+      db.prepare('UPDATE alert_deliveries SET attempts = 5').run();
+      expect(await sendPending(deps())).toBe(1);
+      expect(mailer.sent[0]!.subject).toMatch(/^Stale: /);
+    });
+
+    it('an alert queued before the webhook was connected, which chat never posts, is emailed', async () => {
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, new Date(NOW.getTime() - 120_000));
+      connect();
+      setEmailOff(db, 1, true);
+      expect(await sendPending(deps())).toBe(1);
+    });
+
+    it('a digest user with email off gets no digest', async () => {
+      connect();
+      setEmailOff(db, 1, true);
+      setDigestTimeZone(db, 1, 'America/New_York');
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+      expect(await sendDigests({ ...deps(), now: () => new Date('2026-11-02T13:00:00.000Z') })).toBe(0);
+    });
+
+    it('can’t be turned on without a webhook, and disconnecting the last one turns email back on', async () => {
+      expect(setEmailOff(db, 1, true)).toBe(false);
+      expect(emailOff(db, 1)).toBe(false);
+
+      connect();
+      setWebhook(db, 1, 'slack', seal('https://hooks.slack.com/services/T0/B0/x', Buffer.alloc(32, 7)), NOW);
+      expect(setEmailOff(db, 1, true)).toBe(true);
+      setWebhook(db, 1, 'discord', null, NOW);
+      expect(emailOff(db, 1)).toBe(true);
+      setWebhook(db, 1, 'slack', null, NOW);
+      expect(emailOff(db, 1)).toBe(false);
+
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+      expect(await sendPending(deps())).toBe(1);
+    });
+
+    it('a flag left on with no webhook (written by hand) still emails', async () => {
+      db.prepare('UPDATE users SET email_off = 1 WHERE id = 1').run();
+      enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY }, NOW);
+      expect(await sendPending(deps())).toBe(1);
+    });
   });
 
   describe('daily digest (FR-G3, P5-07)', () => {
@@ -152,9 +281,9 @@ describe('email outbox (P3-08)', () => {
       expect(mailer.sent).toHaveLength(1);
       const email = mailer.sent[0]!;
       expect(email.to).toBe('a@example.com');
-      expect(email.subject).toBe('Lastcall digest: 3 changes');
+      expect(email.subject).toBe('Lastcall digest: 1 Stale, 1 Held, 1 Restored');
       for (const part of [email.text, email.html]) {
-        for (const line of ['Stale: sold out · fake.bsky.social', 'Held: sold out · fake.bsky.social', 'Restored · fake.bsky.social', 'Last few tees left']) {
+        for (const line of ['Stale: “Last few tees left” · sold out', 'Held: “Last few tees left” · sold out', 'Restored: “Last few tees left”', 'Last few tees left']) {
           expect(part).toContain(line);
         }
       }
@@ -180,7 +309,7 @@ describe('email outbox (P3-08)', () => {
 
       await sendDigests(at(EIGHT));
 
-      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 change');
+      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 Restored');
       expect(mailer.sent[0]!.text).not.toContain('Hold this post');
     });
 
@@ -194,7 +323,7 @@ describe('email outbox (P3-08)', () => {
 
       await sendDigests(at(EIGHT));
 
-      expect(mailer.sent[0]!.text).toContain('Held: sold out');
+      expect(mailer.sent[0]!.text).toContain('Held: “Last few tees left” · sold out');
       expect(mailer.sent[0]!.text).not.toContain('Restore this post');
     });
 
@@ -224,7 +353,7 @@ describe('email outbox (P3-08)', () => {
 
       expect(await sendPending(at(new Date('2026-11-02T20:00:00.000Z')))).toBe(1);
 
-      expect(mailer.sent.map((e) => e.subject)).toEqual(['Reconnect Lastcall to Buffer']);
+      expect(mailer.sent.map((e) => e.subject)).toEqual(['Sign in again: Lastcall lost access to Buffer']);
       expect(queued()).toBe(1);
     });
 
@@ -266,7 +395,7 @@ describe('email outbox (P3-08)', () => {
 
       expect(await sendDigests(at(EIGHT))).toBe(1);
 
-      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 change');
+      expect(mailer.sent[0]!.subject).toBe('Lastcall digest: 1 Stale');
       expect(row('stale:bad')).toEqual({ sent_at: null, attempts: 1 });
     });
 
@@ -274,7 +403,7 @@ describe('email outbox (P3-08)', () => {
       digestMode();
       enqueue(db, 1, 'stale', 'stale:1', 'p1', { matchKey: KEY }, NOW);
       await sendDigests(at(EIGHT));
-      expect(listActivity(db, 1, 5).map((r) => r.message)).toContain('Emailed you: Lastcall digest: 1 change');
+      expect(listActivity(db, 1, 5).map((r) => r.message)).toContain('Emailed you: Lastcall digest: 1 Stale');
     });
   });
 });
@@ -330,12 +459,15 @@ describe('team alerts (ADR-0012)', () => {
     expect(posted).toHaveLength(1);
     expect(posted[0]!.url).toBe(HOOK);
     const content = posted[0]!.body.content as string;
-    expect(content).toContain('**Stale: sold out · fake.bsky.social**');
+    expect(content).toContain('**Stale: “Last few tees left” · sold out**');
     expect(content).toContain('Last few tees left');
     expect(content).toContain('Sun 1 Nov, 22:30');
+    // The email's first line is the news; its first action is a real link
+    expect(content.split('\n')[1]).toMatch(/^The link in this post is Stale: sold out\./);
+    expect(content).toContain(`[Hold this post](<${APP}/confirm?action=hold&post=p1>)`);
     expect(delivery('stale:p1:1', 'discord')).toMatchObject({ posted_at: NOW.toISOString() });
     const logged = listActivity(db, 1, 10).map((a) => a.message).join(' ');
-    expect(logged).toContain('Posted to Discord: Stale: sold out');
+    expect(logged).toContain('Posted to Discord: Stale: “Last few tees left”');
     expect(logged).not.toContain('secret-token');
     // Once only
     expect(await sendChat(deps())).toBe(0);
@@ -347,7 +479,7 @@ describe('team alerts (ADR-0012)', () => {
     enqueue(db, 1, 'stale', 'stale:p1:1', 'p1', { matchKey: KEY, reason: 'sold out' }, NOW);
     expect(await sendChat(deps())).toBe(2);
     expect(posted.map((p) => p.url).sort()).toEqual([HOOK, SLACK].sort());
-    expect(posted.find((p) => p.url === SLACK)!.body.text).toContain('*Stale: sold out · fake.bsky.social*');
+    expect(posted.find((p) => p.url === SLACK)!.body.text).toContain('*Stale: “Last few tees left” · sold out*');
   });
 
   it('one service failing never holds the other back: Slack posts, Discord retries on its own', async () => {

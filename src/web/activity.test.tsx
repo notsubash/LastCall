@@ -33,6 +33,14 @@ describe('dayBars', () => {
     expect(bars.at(-1)).toEqual({ day: '2026-11-07', verdict: 'fresh' });
   });
 
+  it('in your time zone, days split at your midnight and today is your today', () => {
+    // 12:00 UTC on 7 Nov is 17:45 in Kathmandu; 19:00 UTC on 6 Nov is already 7 Nov there.
+    const bars = dayBars([check('2026-11-06T18:00:00Z', 'stale', 'sold out'), check('2026-11-06T19:00:00Z', 'fresh')], NOW, 30, 'Asia/Kathmandu');
+    expect(bars.at(-1)).toEqual({ day: '2026-11-07', verdict: 'fresh' });
+    expect(bars.at(-2)).toEqual({ day: '2026-11-06', verdict: 'stale', reason: 'sold out' });
+    expect(bars[0]!.day).toBe('2026-10-09');
+  });
+
   it('leaves days with no check empty, and drops checks outside the window', () => {
     const bars = dayBars([check('2026-10-08T23:00:00Z', 'stale', 'sold out'), check('2026-10-09T00:00:00Z', 'fresh'), check('2026-11-05T10:00:00Z', 'fresh')], NOW, 30);
     expect(bars[0]).toEqual({ day: '2026-10-09', verdict: 'fresh' });
@@ -62,11 +70,11 @@ describe('queueState', () => {
 
   it.each([
     ['no links', [], 'quiet', 'No links in your upcoming posts to watch yet'],
-    ['all fresh', [link('fresh'), link('fresh')], 'fresh', 'All watched links are fresh'],
-    ['one stale', [link('fresh'), link('stale')], 'stale', '1 link is stale'],
-    ['stale wins over the rest', [link('stale'), link('stale'), link('cant_check'), link()], 'stale', '2 links are stale'],
-    ["can't check", [link('fresh'), link('cant_check')], 'quiet', "1 link can't be checked; the rest are fresh"],
-    ['not checked yet', [link('fresh'), link(), link('checking')], 'quiet', 'Checking 2 links; the rest are fresh'],
+    ['all fresh', [link('fresh'), link('fresh')], 'fresh', 'All watched links are Fresh'],
+    ['one stale', [link('fresh'), link('stale')], 'stale', '1 link is Stale'],
+    ['stale wins over the rest', [link('stale'), link('stale'), link('cant_check'), link()], 'stale', '2 links are Stale'],
+    ["can't check", [link('fresh'), link('cant_check')], 'quiet', "Lastcall can't check 1 link; the rest are Fresh"],
+    ['not checked yet', [link('fresh'), link(), link('checking')], 'quiet', 'Checking 2 links; the rest are Fresh'],
   ] as const)('%s', (_, links, tone, words) => {
     expect(queueState([...links])).toEqual({ tone, words });
   });
@@ -99,17 +107,26 @@ describe('ActivityPage', () => {
   const html = String(<ActivityPage links={links} rows={[{ at: '2026-11-07T09:01:00.000Z', kind: 'hold', message: "Held: sold out, it's in drafts", refs: null }]} now={NOW} />);
 
   it('states the queue in one line, lists stale links first, and titles each bar in words', () => {
-    expect(html).toContain('1 link is stale');
+    expect(html).toContain('1 link is Stale');
     expect(html.indexOf('s.test/kenya')).toBeLessThan(html.indexOf('s.test/fresh'));
     expect(html).toContain('data-tip="7 Nov: Stale" data-tip-sub="Sold out"');
     expect(html).toContain('data-tip="6 Nov: Fresh"');
     expect(html).toContain('data-tip="5 Nov: Not checked"');
-    expect(html).toContain('50% of checked days fresh');
-    expect(html).toContain('On 2 posts');
+    expect(html).toContain('50%<span class="sr"> of checked days</span> fresh');
+    // The reason is the bars' to tell: the row names only how many posts carry the link
+    expect(html).toContain('<span class="watch-meta">On 2 posts</span>');
   });
 
-  it('keeps the history: UTC times, an icon for the kind, the message', () => {
-    expect(html).toContain('Times are UTC');
+  it('puts each link on one compact row and links its URL, opening in a new tab', () => {
+    expect(html).toContain('<a class="watch-url" href="https://s.test/kenya" target="_blank" rel="noopener noreferrer" title="https://s.test/kenya">s.test/kenya<span class="sr"> (opens in a new tab)</span></a>');
+    expect(html).not.toContain('class="axis"');
+    const bare = String(<ActivityPage links={[{ matchKey: 'www.etsy.com/listing/1', posts: 1, checks: [] }]} rows={[]} now={NOW} />);
+    expect(bare).toContain('href="https://www.etsy.com/listing/1"');
+    expect(bare).toContain('No checks yet');
+  });
+
+  it('keeps the history: times in your zone (UTC unless you chose one), an icon for the kind, the message', () => {
+    expect(html).toContain('Times are in UTC');
     expect(html).toContain('09:01');
     expect(html).toContain('#pause-circle');
     expect(html).toContain('Held: sold out, it’s in drafts');
@@ -126,7 +143,7 @@ describe('ActivityPage', () => {
     expect(html).toContain('name="csrf" value="tok"');
     expect(html).toContain('>Ignored links<');
     expect(html).toContain('class="watch is-quiet"');
-    expect(html).toContain('title="https://quiet.test/a"');
+    expect(html).toContain('<a class="watch-url" href="https://quiet.test/a" target="_blank" rel="noopener noreferrer" title="https://quiet.test/a">quiet.test/a<span class="sr"> (opens in a new tab)</span></a>');
   });
 
   it('says when there is nothing yet', () => {
@@ -192,6 +209,21 @@ describe('historyDays', () => {
     expect(today!.hidden).toBe(0);
     expect(today!.items.map((i) => ('run' in i ? `run of ${i.run.length}` : i.entry.kind))).toEqual(['hold', 'run of 3', 'email_sent', 'sync_started']);
     expect(yesterday!.items.map((i) => ('run' in i ? 'run' : i.entry.kind))).toEqual(['check']);
+  });
+});
+
+describe('historyDays in your time zone', () => {
+  it('groups by your day and shows your time, and the page names the zone', () => {
+    const rows = [{ at: '2026-11-06T19:00:00.000Z', kind: 'hold', message: 'Held: sold out', refs: null }];
+    expect(historyDays(rows, false, 'Asia/Kathmandu')).toEqual([{ day: '2026-11-07', items: [{ entry: { time: '00:45', kind: 'hold', message: 'Held: sold out', repeats: 1 } }], hidden: 0 }]);
+    const html = String(<ActivityPage links={[]} rows={rows} now={NOW} zone="Asia/Kathmandu" />);
+    expect(html).toContain('Times are in Asia/Kathmandu');
+    expect(html).toContain('href="/settings#prefs"');
+  });
+
+  it('an unknown zone reads as UTC', () => {
+    const rows = [{ at: '2026-11-06T19:00:00.000Z', kind: 'hold', message: 'Held', refs: null }];
+    expect(historyDays(rows, false, 'Mars/Olympus')[0]!.day).toBe('2026-11-06');
   });
 });
 

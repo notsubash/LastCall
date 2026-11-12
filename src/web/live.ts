@@ -21,6 +21,8 @@ export const LIVE_SCRIPT = `(() => {
     const was = [...old.querySelectorAll('details')].map((d) => d.open);
     const now = el.querySelectorAll('details');
     if (now.length === was.length) now.forEach((d, i) => { d.open = was[i]; });
+    // Its entrances already played when the page opened: a redraw shouldn't replay them (css/timeline.ts)
+    el.classList.add('swap-quiet');
     old.replaceWith(el);
     if (focused) el.querySelector('summary, button, a')?.focus();
   };

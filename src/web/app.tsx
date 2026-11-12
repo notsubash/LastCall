@@ -20,8 +20,9 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
-import { digestTimeZone, listRules, listWebhooks, setDigestTimeZone, setRule, setWebhook, type TeamKind } from '../db/rules';
+import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
+import { enqueueWelcome } from '../notify/outbox';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
@@ -30,7 +31,7 @@ import { createShopApp } from '../demo/shop';
 import { copyCode, demoPath } from '../demo/toggles';
 import type { FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
-import { currentBudget, maybeAppOpenSync } from '../scheduler/tick';
+import { appOpenSyncWaitMs, currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
 import { ActivityPage, windowStart } from './activity';
 import { DOC_SLUGS, DocsPage } from './docs';
@@ -292,6 +293,7 @@ export function createApp(deps: AppDeps): Hono {
         {...(month && { month })}
         {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
         checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
+        timeZone={timeZone(db, user.id)}
       />,
     );
   });
@@ -303,13 +305,15 @@ export function createApp(deps: AppDeps): Hono {
     const now = deps.now();
     return c.html(
       <ActivityPage
-        links={linkHistory(deps.db, userId, windowStart(now))}
+        // A day early: in a zone ahead of UTC, the oldest bar's day starts before UTC's
+        links={linkHistory(deps.db, userId, new Date(windowStart(now).getTime() - 86_400_000))}
         ignored={listIgnoredLinks(deps.db, userId)}
         rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)}
         now={now}
         showAll={c.req.query('show') === 'all'}
         csrf={csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch)}
         notice={c.req.query('notice')}
+        zone={timeZone(deps.db, userId)}
       />,
     );
   });
@@ -392,6 +396,18 @@ export function createApp(deps: AppDeps): Hono {
   // Checks the user's own links now instead of at their next due time, at most once every 5 minutes per user. The
   // check itself makes no Buffer request (the fetcher's per-domain politeness still applies); the automatic actions
   // then run for this user's posts only, as after the demo toggle.
+  // Sync with Buffer: an app-open sync on request, sharing its 5-minute pause and the budget's say (FR-B3, ADR-0007),
+  // so it never adds to a user's daily requests beyond what reloading would. 1 request per organization and page.
+  app.post('/sync', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const view = await viewQuery(c);
+    const outcome = await bufferAction(c, () => maybeAppOpenSync({ db: deps.db, gateway, now: deps.now }, session.user.id, { trigger: 'manual' }));
+    if (outcome instanceof Response) return outcome;
+    const notice = { synced: 'synced', recent: 'sync_wait', paused: 'sync_paused' } as const;
+    return c.redirect(`/?${view}notice=${notice[outcome]}`, 303);
+  });
+
   app.post('/check', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
@@ -445,13 +461,15 @@ export function createApp(deps: AppDeps): Hono {
     const channels = deps.db
       .prepare('SELECT id, name, service, is_disconnected FROM channels WHERE user_id = ? ORDER BY name, id')
       .all(userId) as { id: string; name: string; service: string; is_disconnected: number }[];
+    const rows = listTimeline(deps.db, userId);
     return (
       <TryPage
         channels={channels.map((ch) => ({ id: ch.id, name: ch.name, service: ch.service, disconnected: ch.is_disconnected === 1 }))}
         samples={liveSampleIds(deps.db, userId).length}
+        sampleRows={rows.filter((r) => r.sample)}
         shopHost={deps.config.shopHost}
         copy={copyCode(deps.config.sessionSecret, userId)}
-        demoDown={demoShopDown(listTimeline(deps.db, userId), deps.config.shopHost)}
+        demoDown={demoShopDown(rows, deps.config.shopHost)}
         csrf={csrfToken(deps.config.sessionSecret, userId, sessionEpoch)}
         {...(error && { error })}
         {...(part && { part })}
@@ -491,7 +509,7 @@ export function createApp(deps: AppDeps): Hono {
     if (outcome instanceof Response) return outcome;
     if (outcome.kind === 'refused') return c.html(tryPage(id, sessionEpoch, SAMPLE_REFUSED[outcome.why], 'real'), 400);
     if (outcome.kind === 'failed') return c.html(tryPage(id, sessionEpoch, `Buffer didn't create the post: ${outcome.message}`, 'real'), 502);
-    return c.redirect('/?notice=sample_created', 303);
+    return c.redirect(`/?notice=sample_created#live-post-${outcome.postId}`, 303);
   });
 
   app.post('/samples/delete', async (c) => {
@@ -558,15 +576,15 @@ export function createApp(deps: AppDeps): Hono {
     }));
     const run = currentRun(db, user.id);
     const webhooks = Object.fromEntries(listWebhooks(db, user.id).map((w) => [w.kind, readableWebhook(w.sealed)]));
-    const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return (
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
-        defaultTimeZone={channel?.timezone ?? 'UTC'}
+        timeZone={timeZone(db, user.id)}
         {...(digest && { digestTimeZone: digest })}
+        emailOff={emailOff(db, user.id)}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
-        {...((saved === 'holds' || saved === 'emails') && { saved })}
+        {...((saved === 'holds' || saved === 'emails' || saved === 'prefs') && { saved })}
         {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && isTeamKind(to) && { alertsSaved: { said: alerts, kind: to } })}
         orgs={orgs}
         {...(run && { run })}
@@ -590,7 +608,8 @@ export function createApp(deps: AppDeps): Hono {
     if (!gateOpen()) return c.text('Automatic holds are off until the accuracy check passes', 409);
     const form = await c.req.parseBody();
     deps.db.transaction(() => {
-      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
+      // "Every reason" holds them all, whatever the single boxes say (they follow it in the browser too)
+      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form.holdAll === '1' || form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
     return c.redirect('/settings?saved=holds#holds', 303);
   });
@@ -614,7 +633,11 @@ export function createApp(deps: AppDeps): Hono {
     if (deps.now().getTime() - (testedAt.get(userId) ?? 0) < SWAP_EVERY_MS) return { why: 'Lastcall just sent a test. Try again in 30 seconds.', status: 429 };
     testedAt.set(userId, deps.now().getTime());
     try {
-      await postWebhook(deps.fetch, url, { title: 'Lastcall is connected', lines: ['Changes to your scheduled posts will show up here.'], url: `${deps.config.appBaseUrl}/` });
+      await postWebhook(deps.fetch, url, {
+        title: 'Lastcall is connected',
+        lines: ['Lastcall will post here when a scheduled post’s link goes Stale, and when a post is held or restored.'],
+        action: { label: 'Open your Timeline', url: `${deps.config.appBaseUrl}/` },
+      });
       return undefined;
     } catch (err) {
       console.error(`Team alert test failed: ${err instanceof Error ? err.message : 'unknown error'}`);
@@ -683,8 +706,21 @@ export function createApp(deps: AppDeps): Hono {
     const form = await c.req.parseBody();
     const zone = typeof form.timezone === 'string' ? form.timezone : '';
     if (form.digest === '1' && !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
-    setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
+    // Never trust the disabled box: email goes off only while a chat webhook is there to take its place.
+    if (!setEmailOff(deps.db, session.user.id, form.off === '1')) return c.text('Connect Discord or Slack first, so changes still reach you.', 400);
+    // Email off, the email choices are disabled and send nothing: the saved one stays for when email comes back on
+    if (form.off !== '1') setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
     return c.redirect('/settings?saved=emails#emails', 303);
+  });
+
+  // Preferences: the zone the app shows your times in. Like email, not behind the accuracy gate.
+  app.post('/settings/prefs', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const zone = (await c.req.parseBody()).timezone;
+    if (typeof zone !== 'string' || !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
+    setTimeZone(deps.db, session.user.id, zone);
+    return c.redirect('/settings?saved=prefs#prefs', 303);
   });
 
   // Email action links land here. GET only shows a form; the POST to the action's own route does the work.
@@ -874,6 +910,9 @@ export function createApp(deps: AppDeps): Hono {
       return c.text(SIGN_IN_FAILED, 502);
     }
 
+    // The welcome email: keyed per user, so only the first sign-in ever queues it.
+    enqueueWelcome(db, userId, now());
+
     // 8. Signed session cookie.
     const user = getUser(db, userId)!;
     await setSignedCookie(c, SESSION_COOKIE, `${user.id}.${user.sessionEpoch}`, config.sessionSecret, {
@@ -952,11 +991,12 @@ const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {
   no_slot: 'cant_restore',
 };
 
-type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean };
+type SyncTimes = { lastSyncAt?: Date; nextSyncAt?: Date; lastSyncFailed: boolean; syncWait: number; syncPaused: boolean };
 
 /**
  * The last successful sync, whether the latest sync failed, and the next scheduled one: the last attempt plus the
- * governor's current interval (none while syncs are paused).
+ * governor's current interval (none while syncs are paused). Also how long Sync with Buffer waits, and whether the
+ * budget has paused it.
  */
 function syncTimes(db: Database, userId: number, now: Date): SyncTimes {
   const row = db
@@ -968,10 +1008,10 @@ function syncTimes(db: Database, userId: number, now: Date): SyncTimes {
        FROM users u WHERE u.id = ?`,
     )
     .get(userId) as { last_sync_at: string | null; started: string | null; outcome: string | null };
-  const result: SyncTimes = { lastSyncFailed: row.outcome === 'sync_failed' };
+  const { scheduledEveryMs, appOpenAllowed } = syncIntervalFor(currentBudget(db, now));
+  const result: SyncTimes = { lastSyncFailed: row.outcome === 'sync_failed', syncWait: appOpenSyncWaitMs(db, userId, now), syncPaused: !appOpenAllowed };
   if (row.last_sync_at !== null) result.lastSyncAt = new Date(row.last_sync_at);
   const attempts = [row.last_sync_at, row.started].filter((at) => at !== null).map((at) => Date.parse(at));
-  const { scheduledEveryMs } = syncIntervalFor(currentBudget(db, now));
   if (attempts.length > 0 && scheduledEveryMs !== null) result.nextSyncAt = new Date(Math.max(...attempts) + scheduledEveryMs);
   return result;
 }

@@ -1,3 +1,4 @@
+import { reasonWords } from '../core/evidence';
 import { FEED_CHECKERS, matchKey, route } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
 import type { WatchedLink } from '../db/activity';
@@ -89,7 +90,7 @@ const these = (n: number) => (n === 1 ? 'this link' : `these ${n} links`);
 function explain(host: string, links: LinkEvidence[], reads: Read[]): string {
   const cant = reads.filter(blocked).length;
   if (reads.every((r) => r === 'walled')) return `${host.replace(/^www\./, '')} blocks automated checks, so Lastcall can't read ${these(links.length)}.`;
-  if (cant === links.length) return `Lastcall couldn't read ${these(links.length)}: ${links[0]?.verdict?.reason ?? 'no readable data'}.`;
+  if (cant === links.length) return `Lastcall couldn't read ${these(links.length)}: ${reasonWords(links[0]?.verdict?.reason ?? 'no readable data')}.`;
   if (cant > 0) return `Lastcall can't read ${cant} of ${these(links.length)} right now.`;
   const strongest = STRONGEST_FIRST.find((r) => reads.includes(r));
   if (strongest === 1) return "Lastcall reads stock or status from the platform's own feed.";
@@ -310,7 +311,7 @@ export function blindSpots(rows: TimelineRow[], now: Date): BlindSpots {
       const url = link.displayUrl;
       if (row.channelDisconnected) found.push({ why: 'disconnected', host: urlHost(url), url });
       else if (read === 'walled') found.push({ why: 'blocked', host, url });
-      else if (read === 'cant_check') found.push({ why: 'unreadable', host, url, ...(link.verdict?.reason && { detail: link.verdict.reason }) });
+      else if (read === 'cant_check') found.push({ why: 'unreadable', host, url, ...(link.verdict?.reason && { detail: reasonWords(link.verdict.reason) }) });
       else if (read === 3) found.push({ why: 'page only', host, url });
     }
     const worst = found.sort((a, b) => BLIND_ORDER.indexOf(a.why) - BLIND_ORDER.indexOf(b.why))[0];
@@ -811,7 +812,7 @@ export function InsightsPage(props: {
                   <span class="ins-of">/{total}</span>
                 </span>
                 <span class="ins-line">
-                  Lastcall can read {readable} of {total} {total === 1 ? 'link' : 'links'}.
+                  Lastcall reads stock or status for {readable} of {total} {total === 1 ? 'link' : 'links'}.
                 </span>
               </p>
               <div class="cover-bar" aria-hidden="true">

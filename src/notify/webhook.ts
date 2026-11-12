@@ -4,7 +4,8 @@
 // exactly, so the server never posts anywhere else; a redirect is refused rather than followed.
 
 export type WebhookKind = 'discord' | 'slack';
-export type ChatMessage = { title: string; lines: string[]; url: string };
+/** A title (the email's subject), the news and the post as lines, the post's link if it's about one, and one action. */
+export type ChatMessage = { title: string; lines: string[]; link?: string; action: { label: string; url: string } };
 
 const DISCORD = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api\/webhooks\/(\d+)\/[\w-]+$/;
 const SLACK = /^https:\/\/hooks\.slack\.com\/services\/[A-Z0-9]+\/([A-Z0-9]+)\/[A-Za-z0-9]+$/;
@@ -40,19 +41,28 @@ export function maskWebhook(url: string): string {
 
 /** Slack reads <…> as links and mentions and & as an entity start, so post text has all three escaped. */
 const slackEscape = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+/** Slack's own link form, <url|label>: a | in the address would end it early, so it is percent-encoded. */
+const slackLink = (url: string, label: string) => `<${slackEscape(url.replace(/\|/g, '%7C'))}|${slackEscape(label)}>`;
 
 /**
  * The JSON body for one message. Discord: no mention in it may ping anyone (`allowed_mentions`), and it stays under
- * Discord's 2000-character limit, and it carries Lastcall's avatar (avatarUrl). Slack: escaped text, the
- * app link as Slack's own link form; a Slack app's webhook can't set an icon, so Slack shows the app's own (Settings says how).
+ * Discord's 2000-character limit, and it carries Lastcall's avatar (avatarUrl); links are Discord's [label](<url>)
+ * or <url>, which link without unfurling a preview. Slack: escaped mrkdwn `text`, links in Slack's <url|label>; a
+ * Slack app's webhook can't set an icon, so Slack shows the app's own (Settings says how).
  */
 export function chatBody(kind: WebhookKind, m: ChatMessage): Record<string, unknown> {
-  if (kind === 'slack') return { text: [`*${slackEscape(m.title)}*`, ...m.lines.map(slackEscape), `<${m.url}|Open Lastcall>`].join('\n') };
+  if (kind === 'slack') {
+    const link = m.link ? [`Link: ${slackLink(m.link, m.link.replace(/^https?:\/\//, ''))}`] : [];
+    return { text: [`*${slackEscape(m.title)}*`, ...m.lines.map(slackEscape), ...link, slackLink(m.action.url, m.action.label)].join('\n') };
+  }
   const head = `**${m.title}**`;
-  const room = DISCORD_MAX - head.length - m.url.length - 2;
+  // A > or space would end <…> early; a link longer than 500 characters is cut (it's the post's own, shown for reference)
+  const link = m.link && m.link.replace(/[<> ]/g, encodeURIComponent).slice(0, 500);
+  const tail = [...(link ? [`Link: <${link}>`] : []), `[${m.action.label}](<${m.action.url}>)`].join('\n');
+  const room = DISCORD_MAX - head.length - tail.length - 2;
   let body = m.lines.join('\n');
   if (body.length > room) body = `${body.slice(0, room - 2)}…`;
-  return { username: 'Lastcall', avatar_url: avatarUrl(m.url), allowed_mentions: { parse: [] }, content: [head, body, m.url].filter(Boolean).join('\n') };
+  return { username: 'Lastcall', avatar_url: avatarUrl(m.action.url), allowed_mentions: { parse: [] }, content: [head, body, tail].filter(Boolean).join('\n') };
 }
 
 /** Posts one message. A failure throws the service and status only, never the address. */

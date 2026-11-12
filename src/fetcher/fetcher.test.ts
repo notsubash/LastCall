@@ -194,6 +194,35 @@ describe('createFetcher', () => {
     expect(calls).toHaveLength(2);
   });
 
+  it('says when the host may be asked again, on the 429 and on every request it holds back', async () => {
+    const { fetchPage } = setup(async () => new Response('slow down', { status: 429, headers: { 'retry-after': '120' } }));
+    const until = new Date(Date.parse('2026-10-30T12:00:00Z') + 120_000);
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ error: 'rate_limited', retryAt: until });
+    expect(await fetchPage('https://shop.example/b')).toMatchObject({ error: 'rate_limited', retryAt: until });
+  });
+
+  it('a 429 without Retry-After still backs the host off, for 15 minutes, and the next page is never asked', async () => {
+    const { fetchPage, calls, advance } = setup(async (url) => (url.endsWith('.js') ? new Response('', { status: 429 }) : new Response('ok')));
+    expect(await fetchPage('https://www.shop.example/products/tee.js')).toMatchObject({
+      ok: false,
+      error: 'rate_limited',
+      status: 429,
+      retryAt: new Date(Date.parse('2026-10-30T12:00:00Z') + 15 * MINUTE),
+    });
+    expect(await fetchPage('https://www.shop.example/products/tee')).toMatchObject({ error: 'rate_limited' });
+    expect(calls).toHaveLength(1);
+    advance(15 * MINUTE);
+    expect(await fetchPage('https://www.shop.example/products/tee')).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['a huge number of seconds', '9'.repeat(400)],
+    ['a date years away', 'Fri, 31 Dec 9999 23:59:59 GMT'],
+  ])('a Retry-After of %s waits a day at most, so one site can never stall its links or the scheduler', async (_, header) => {
+    const { fetchPage } = setup(async () => new Response('', { status: 429, headers: { 'retry-after': header } }));
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ error: 'rate_limited', retryAt: new Date(Date.parse('2026-10-30T12:00:00Z') + 24 * 60 * MINUTE) });
+  });
+
   it('honours Retry-After as an HTTP date', async () => {
     const until = new Date(Date.parse('2026-10-30T12:00:00Z') + 10 * MINUTE).toUTCString();
     const limited = setup(async (url) =>

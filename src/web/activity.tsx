@@ -1,7 +1,8 @@
+import { reasonWords } from '../core/evidence';
 import type { ActivityRow, IgnoredLink, LinkCheck, WatchedLink } from '../db/activity';
 import type { VerdictValue } from '../core/verdict/decide';
 import { Icon, type IconName } from './icons';
-import { curly, Layout, utcTime } from './pages';
+import { curly, Layout, zoned, zonedTime } from './pages';
 
 // The Activity page reads like a status page for the queue: one line for its state now, a row of daily bars for each
 // watched link, then the history of what Lastcall did, by day.
@@ -14,17 +15,21 @@ export type DayBar = { day: string; verdict?: VerdictValue; reason?: string };
 /** Worst first. Checking is a Stale verdict waiting on its confirming check, so it ranks just below Stale. */
 const RANK: Record<VerdictValue, number> = { stale: 3, checking: 2, cant_check: 1, fresh: 0 };
 
-/** The first instant of the oldest day in a `days`-long window that ends today (UTC). */
+/** The first instant of the oldest day in a `days`-long window that ends today (UTC). Read a day earlier for a zone ahead of UTC. */
 export function windowStart(now: Date, days = HISTORY_DAYS): Date {
   return new Date(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`) - (days - 1) * DAY_MS);
 }
 
-/** One bar per UTC day, oldest first, ending today: the worst verdict of the day and its latest reason, if any check. */
-export function dayBars(checks: LinkCheck[], now: Date, days = HISTORY_DAYS): DayBar[] {
-  const start = windowStart(now, days).getTime();
-  const bars: DayBar[] = Array.from({ length: days }, (_, i) => ({ day: new Date(start + i * DAY_MS).toISOString().slice(0, 10) }));
+/**
+ * One bar per day in the user's zone, oldest first, ending today there: the worst verdict of the day and its latest
+ * reason, if any check.
+ */
+export function dayBars(checks: LinkCheck[], now: Date, days = HISTORY_DAYS, zone = 'UTC'): DayBar[] {
+  const today = Date.parse(`${zoned(now, zone).day}T00:00:00Z`);
+  const bars: DayBar[] = Array.from({ length: days }, (_, i) => ({ day: new Date(today - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10) }));
+  const index = new Map(bars.map((bar, i) => [bar.day, i]));
   for (const check of checks) {
-    const bar = bars[Math.floor((check.decidedAt.getTime() - start) / DAY_MS)];
+    const bar = bars[index.get(zoned(check.decidedAt, zone).day) ?? -1];
     if (!bar || (bar.verdict && RANK[check.verdict] < RANK[bar.verdict])) continue;
     bar.verdict = check.verdict;
     if (check.verdict === 'fresh' || !check.reason) delete bar.reason;
@@ -50,10 +55,10 @@ export function queueState(links: WatchedLink[]): { tone: Tone; words: string } 
   const pending = count((v) => v === undefined || v === 'checking');
   const links_ = (n: number) => (n === 1 ? '1 link' : `${n} links`);
   if (links.length === 0) return { tone: 'quiet', words: 'No links in your upcoming posts to watch yet' };
-  if (stale > 0) return { tone: 'stale', words: `${links_(stale)} ${stale === 1 ? 'is' : 'are'} stale` };
-  if (cantCheck > 0) return { tone: 'quiet', words: `${links_(cantCheck)} can't be checked; the rest are fresh` };
-  if (pending > 0) return { tone: 'quiet', words: `Checking ${links_(pending)}; the rest are fresh` };
-  return { tone: 'fresh', words: 'All watched links are fresh' };
+  if (stale > 0) return { tone: 'stale', words: `${links_(stale)} ${stale === 1 ? 'is' : 'are'} Stale` };
+  if (cantCheck > 0) return { tone: 'quiet', words: `Lastcall can't check ${links_(cantCheck)}; the rest are Fresh` };
+  if (pending > 0) return { tone: 'quiet', words: `Checking ${links_(pending)}; the rest are Fresh` };
+  return { tone: 'fresh', words: 'All watched links are Fresh' };
 }
 
 const TONE_ICON: Record<Tone, IconName> = { fresh: 'check-circle', stale: 'warning-circle', quiet: 'question' };
@@ -86,16 +91,15 @@ export function kindIcon(kind: string): IconName {
 
 type LogEntry = { time: string; kind: string; message: string; repeats: number };
 
-/** Activity by UTC day, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
-export function activityDays(rows: ActivityRow[]): { day: string; entries: LogEntry[] }[] {
+/** Activity by day in the user's zone, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
+export function activityDays(rows: ActivityRow[], zone = 'UTC'): { day: string; entries: LogEntry[] }[] {
   const days = new Map<string, LogEntry[]>();
   for (const row of rows) {
-    const stamp = utcTime(new Date(row.at));
-    const day = stamp.slice(0, 10);
+    const { day, time } = zoned(new Date(row.at), zone);
     const entries = days.get(day) ?? [];
     const last = entries.at(-1);
     if (last?.message === row.message && last.kind === row.kind) last.repeats += 1;
-    else entries.push({ time: stamp.slice(11, 16), kind: row.kind, message: row.message, repeats: 1 });
+    else entries.push({ time, kind: row.kind, message: row.message, repeats: 1 });
     days.set(day, entries);
   }
   return [...days].map(([day, entries]) => ({ day, entries }));
@@ -156,8 +160,8 @@ export type HistoryItem = { entry: LogEntry } | { run: LogEntry[] };
  * The history by day. Important only (the default) leaves routine entries out and counts the rows it hid; everything
  * keeps them, folding each run of RUN_FOLD or more into one item.
  */
-export function historyDays(rows: ActivityRow[], showAll: boolean): { day: string; items: HistoryItem[]; hidden: number }[] {
-  return activityDays(rows).map(({ day, entries }) => {
+export function historyDays(rows: ActivityRow[], showAll: boolean, zone = 'UTC'): { day: string; items: HistoryItem[]; hidden: number }[] {
+  return activityDays(rows, zone).map(({ day, entries }) => {
     if (!showAll) {
       const routine = entries.filter((entry) => !importance(entry).important);
       return {
@@ -193,16 +197,33 @@ function LinkToggle({ matchKey, csrf, watch }: { matchKey: string; csrf?: string
     <form method="post" action={watch ? '/links/watch' : '/links/ignore'}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="matchKey" value={matchKey} />
-      <button type="submit" class="small ghost" data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
+      <button type="submit" class={watch ? 'small ghost' : 'small ghost ignore-btn'} data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
         <Icon name={watch ? 'arrow-counter-clockwise' : 'eye-slash'} />
-        {watch ? 'Watch again' : 'Ignore'}
+        <span class="toggle-word">{watch ? 'Watch again' : 'Ignore'}</span>
       </button>
     </form>
   );
 }
 
-function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; index: number; csrf?: string }) {
-  const bars = dayBars(link.checks, now);
+/** The link itself, opening in a new tab: host and path as its text, the full URL as its title. A bare host gets https. */
+function LinkName({ matchKey, meta }: { matchKey: string; meta: string }) {
+  return (
+    <span class="watch-name">
+      <a class="watch-url" href={/^https?:\/\//i.test(matchKey) ? matchKey : `https://${matchKey}`} target="_blank" rel="noopener noreferrer" title={matchKey}>
+        {matchKey.replace(/^https?:\/\/(www\.)?/, '')}
+        <span class="sr"> (opens in a new tab)</span>
+      </a>
+      <span class="watch-meta">{meta}</span>
+    </span>
+  );
+}
+
+const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+const onPosts = (n: number) => (n === 1 ? 'On 1 post' : `On ${n} posts`);
+
+/** One line per link: its status, the link, the bars, the share of fresh days, Ignore. Phones wrap it to two. */
+function LinkRow({ link, now, zone, index, csrf }: { link: WatchedLink; now: Date; zone: string; index: number; csrf?: string }) {
+  const bars = dayBars(link.checks, now, HISTORY_DAYS, zone);
   const share = freshShare(bars);
   const status = STATUS[link.current?.verdict ?? 'none'];
   const tally = (['fresh', 'stale', 'cant_check', 'checking'] as const)
@@ -213,38 +234,31 @@ function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; ind
   if (unchecked > 0) tally.push(`${unchecked} not checked`);
   return (
     <li class="watch" style={`--row: ${index}`}>
-      <div class="watch-head">
-        <div class="watch-name">
-          <span class="watch-url">{link.matchKey.replace(/^https?:\/\/(www\.)?/, '')}</span>
-          <span class="watch-meta">
-            {link.posts === 1 ? 'On 1 post' : `On ${link.posts} posts`}
-            {link.current && link.current.verdict !== 'fresh' && link.current.reason && ` · ${link.current.reason}`}
-          </span>
-        </div>
-        <span class="watch-actions">
-          <span class={`chip ${status.chip}`}>
-            <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
-            {curly(status.words)}
-          </span>
-          <LinkToggle matchKey={link.matchKey} csrf={csrf} watch={false} />
-        </span>
-      </div>
+      <span class={`chip ${status.chip}`}>
+        <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
+        {curly(status.words)}
+      </span>
+      <LinkName matchKey={link.matchKey} meta={onPosts(link.posts)} />
       <div class="bars" role="img" aria-label={`Last ${HISTORY_DAYS} days: ${tally.join(', ')}`}>
         {bars.map((bar, i) => (
           <span
             class={`bar ${bar.verdict ? `v-${bar.verdict}` : 'v-none'}`}
             style={`--i: ${i}`}
             data-tip={`${dayLabel(bar.day)}: ${bar.verdict ? BAR_WORDS[bar.verdict] : 'Not checked'}`}
-            {...(bar.reason && { 'data-tip-sub': curly(bar.reason.charAt(0).toUpperCase() + bar.reason.slice(1)) })}
+            {...(bar.reason && { 'data-tip-sub': curly(cap(reasonWords(bar.reason))) })}
           />
         ))}
       </div>
-      <div class="axis">
-        <span class="axis-wide">{HISTORY_DAYS} days ago</span>
-        <span class="axis-narrow">14 days ago</span>
-        <span class="axis-share">{share === undefined ? 'No checks in this window' : `${share}% of checked days fresh`}</span>
-        <span>Today</span>
-      </div>
+      <span class="watch-share">
+        {share === undefined ? (
+          'No checks yet'
+        ) : (
+          <>
+            {share}%<span class="sr"> of checked days</span> fresh
+          </>
+        )}
+      </span>
+      <LinkToggle matchKey={link.matchKey} csrf={csrf} watch={false} />
     </li>
   );
 }
@@ -312,6 +326,7 @@ export function ActivityPage({
   showAll = false,
   csrf,
   notice,
+  zone = 'UTC',
 }: {
   links: WatchedLink[];
   ignored?: IgnoredLink[];
@@ -320,6 +335,8 @@ export function ActivityPage({
   showAll?: boolean;
   csrf?: string;
   notice?: string;
+  /** The zone the user's times show in (Settings → Preferences). */
+  zone?: string;
 }) {
   const state = queueState(links);
   const sorted = [...links].sort(
@@ -338,7 +355,7 @@ export function ActivityPage({
         <p class="notice">
           <Icon name="eye-slash" />
           <span>
-            <b>Link ignored.</b> It no longer counts toward those posts.
+            <b>Link ignored.</b> It no longer counts toward its posts’ badges.
           </span>
         </p>
       )}
@@ -346,7 +363,7 @@ export function ActivityPage({
         <p class="notice">
           <Icon name="check-circle" />
           <span>
-            <b>Watching this link again.</b> It counts toward those posts.
+            <b>Watching this link again.</b> It counts toward its posts’ badges.
           </span>
         </p>
       )}
@@ -366,7 +383,7 @@ export function ActivityPage({
                 {lastCheck && (
                   <>
                     {' · last check '}
-                    <time datetime={lastCheck.toISOString()}>{utcTime(lastCheck)}</time>
+                    <time datetime={lastCheck.toISOString()}>{zonedTime(lastCheck, zone)}</time>
                   </>
                 )}
               </>
@@ -397,10 +414,10 @@ export function ActivityPage({
           </EmptyBoard>
         ) : (
           <>
-            <p class="quiet">One bar per UTC day, in its worst colour. Hover a bar for details.</p>
+            <p class="quiet">One bar per day for the last 30 days (14 on a phone), today on the right. Each bar shows the day’s worst verdict. Hover for details.</p>
             <ul class="watch-list card">
               {sorted.map((link, index) => (
-                <LinkRow link={link} now={now} index={index} csrf={csrf} />
+                <LinkRow link={link} now={now} zone={zone} index={index} csrf={csrf} />
               ))}
             </ul>
           </>
@@ -416,13 +433,8 @@ export function ActivityPage({
           <ul class="watch-list card">
             {ignored.map((link) => (
               <li class="watch is-quiet">
-                <div class="watch-head">
-                  <div class="watch-name">
-                    <span class="watch-url" title={link.matchKey}>{link.matchKey.replace(/^https?:\/\/(www\.)?/, '')}</span>
-                    <span class="watch-meta">{link.posts === 1 ? 'On 1 post' : `On ${link.posts} posts`}</span>
-                  </div>
-                  <LinkToggle matchKey={link.matchKey} csrf={csrf} watch />
-                </div>
+                <LinkName matchKey={link.matchKey} meta={onPosts(link.posts)} />
+                <LinkToggle matchKey={link.matchKey} csrf={csrf} watch />
               </li>
             ))}
           </ul>
@@ -449,8 +461,10 @@ export function ActivityPage({
           )
         ) : (
           <>
-            <p class="quiet">Times are UTC.</p>
-            {historyDays(rows, showAll).map(({ day, items, hidden }) => (
+            <p class="quiet">
+              Times are in {zone}. <a href="/settings#prefs">Change it in Preferences</a>.
+            </p>
+            {historyDays(rows, showAll, zone).map(({ day, items, hidden }) => (
               <section class="log-day" id={`day-${day}`}>
                 <h3>
                   <time datetime={day}>{dayLabel(day, true)}</time>

@@ -14,6 +14,9 @@ export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sof
   --quiet: #a3a3a3; --quiet-bg: #161616;
   --danger: #ff6369; --danger-bg: rgb(255 99 105 / 0.12);
   --shadow: 0 0 0 1px rgb(255 255 255 / 0.04); --float: 0 0 0 1px rgb(255 255 255 / 0.08), 0 24px 48px -12px rgb(0 0 0 / 0.8);
+  --edges: radial-gradient(160% 130% at 50% 40%, transparent 50%, rgb(0 0 0 / 0.6) 100%);
+  --leaks: radial-gradient(64rem 44rem at 90% -6%, rgb(255 46 147 / 0.1), transparent 72%), radial-gradient(56rem 42rem at 4% 104%, rgb(150 70 255 / 0.09), transparent 72%),
+    radial-gradient(40rem 30rem at 64% 108%, rgb(255 95 174 / 0.04), transparent 72%);
   --sans: "Sofia Sans", system-ui, sans-serif; --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --r: 12px; --r-sm: 8px; --r-xs: 6px; --max: 72rem; --pad: 2rem; --head: 4rem;
   --out: cubic-bezier(0.22, 1, 0.36, 1); --spring: cubic-bezier(0.34, 1.4, 0.5, 1); --travel: cubic-bezier(0.65, 0, 0.35, 1); }
@@ -27,11 +30,16 @@ export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sof
   --quiet: #6b6b6b; --quiet-bg: #f4f4f4;
   --danger: #dc2626; --danger-bg: #fdecec;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.05), 0 8px 24px -8px rgb(0 0 0 / 0.12);
-  --float: 0 2px 4px rgb(0 0 0 / 0.04), 0 24px 48px -16px rgb(0 0 0 / 0.22); }
+  --float: 0 2px 4px rgb(0 0 0 / 0.04), 0 24px 48px -16px rgb(0 0 0 / 0.22);
+  --edges: radial-gradient(160% 130% at 50% 40%, transparent 60%, rgb(0 0 0 / 0.03) 100%);
+  --leaks: radial-gradient(64rem 44rem at 90% -6%, rgb(255 46 147 / 0.06), transparent 72%), radial-gradient(56rem 42rem at 4% 104%, rgb(150 70 255 / 0.05), transparent 72%); }
 *, *::before, *::after { box-sizing: border-box; }
 html { background: var(--bg); }
-body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 400 1rem/1.55 var(--sans); color: var(--fg); background: var(--bg);
+body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 400 1rem/1.55 var(--sans); color: var(--fg); background: transparent;
   overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "ss01"; }
+/* The light behind every page: pink and purple leaking in from the corners, dark at the very edges. Fixed, so it stays
+   put while you scroll; the cards sit on it, opaque. */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--edges), var(--leaks); }
 ::selection { background: var(--accent); color: var(--on-accent); }
 a { color: var(--fg); text-decoration-line: underline; text-decoration-color: var(--line-2); text-decoration-thickness: 1px; text-underline-offset: 0.22em; transition: text-decoration-color 150ms ease, color 150ms ease; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-xs); }
@@ -82,7 +90,7 @@ html { scrollbar-gutter: stable; }
 .shell { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 body:not(.app) .shell { min-height: 0; }
 body.app { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
-.rail { position: sticky; top: 0; z-index: 10; display: flex; flex-direction: column; gap: 1.75rem; height: 100vh; padding: 1.25rem 0.75rem 1rem; border-right: 1px solid var(--line); background: var(--raised); view-transition-name: rail; }
+.rail { position: sticky; top: 0; z-index: 10; display: flex; flex-direction: column; gap: 1.75rem; height: 100vh; padding: 1.25rem 0.75rem 1rem; border-right: 1px solid var(--line); background: color-mix(in srgb, var(--raised) 72%, transparent); view-transition-name: rail; }
 .rail .brand { padding-inline: 0.625rem; }
 .rail nav { display: flex; flex-direction: column; gap: 2px; }
 .rail nav a { position: relative; display: flex; align-items: center; gap: 0.75rem; min-height: 40px; padding: 0 0.75rem; border-radius: var(--r-sm); font-size: 0.9375rem; font-weight: 500;
@@ -132,6 +140,8 @@ button:active:not(:disabled), .button:active { transform: scale(0.97); }
 .primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); --tint: var(--on-accent); box-shadow: 0 1px 0 rgb(255 255 255 / 0.2) inset, 0 6px 16px -8px var(--accent); }
 .solid { background: var(--fg); border-color: var(--fg); color: var(--bg); --tint: var(--bg); }
 .ghost { background: none; border-color: transparent; }
+/* Ignore link: a quiet button that lights pink when you reach for it. */
+.ignore-btn .i { transition: color 150ms ease; }
 .danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
 .big { min-height: 48px; padding-inline: 1.375rem; font-size: 1rem; border-radius: 10px; }
 .small { min-height: 32px; padding: 0 0.625rem; font-size: 0.8125rem; border-radius: var(--r-xs); }
@@ -210,6 +220,23 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 1rem 
 th { padding: 0.75rem 1.25rem; text-align: left; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); background: var(--raised); border-bottom: 1px solid var(--line); }
 td { padding: 0.875rem 1.25rem; vertical-align: top; border-top: 1px solid var(--line); }
 tr:first-child td { border-top: 0; }
+/* The page breaks long words anywhere, which squeezes a table's columns to a few letters: in a table a word breaks only
+   when it can't fit, and a name in code never does. */
+table { overflow-wrap: normal; }
+td { overflow-wrap: break-word; }
+th, td code { white-space: nowrap; }
+/* Phones: each row is a block. Its first cell names it, the next says what it is, and any further cell carries its
+   column's name (data-label, copied from the head by UI_SCRIPT). The proof table has its own layout. */
+@media (max-width: 40rem) {
+  table:not(.proof-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table:not(.proof-table), table:not(.proof-table) tbody, table:not(.proof-table) tr, table:not(.proof-table) td { display: block; }
+  table:not(.proof-table) tr { padding: 0.875rem 1rem; }
+  table:not(.proof-table) tr + tr { border-top: 1px solid var(--line); }
+  table:not(.proof-table) td { padding: 0; border: 0; white-space: normal; }
+  table:not(.proof-table) td:first-child { font-weight: 650; color: var(--fg); }
+  table:not(.proof-table) td + td { margin-top: 0.25rem; color: var(--fg-2); }
+  table:not(.proof-table) td:nth-child(n + 3)[data-label]::before { content: attr(data-label); display: block; margin-top: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
+}
 .num { text-align: right; }
 progress { display: block; width: 100%; height: 0.375rem; margin: 0.75rem 0 0; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--subtle); }
 progress::-webkit-progress-bar { background: var(--subtle); }
@@ -306,6 +333,7 @@ progress::-moz-progress-bar { background: var(--accent); }
   .primary:hover:not(:disabled) { background: var(--accent-2); border-color: var(--accent-2); }
   .solid:hover:not(:disabled) { background: var(--fg-2); border-color: var(--fg-2); }
   .ghost:hover:not(:disabled) { background: var(--subtle); border-color: transparent; }
+  .ignore-btn:hover:not(:disabled) { background: var(--accent-bg); color: var(--accent); --tint: var(--accent); --tint-o: 0.35; }
   .danger:hover:not(:disabled) { background: var(--danger-bg); border-color: var(--danger); }
   .arrow:hover .i { transform: translateX(3px); }
 }

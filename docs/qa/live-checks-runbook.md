@@ -60,7 +60,7 @@ Work top to bottom. Each step says what to do, what passing looks like, and its 
 
 | # | Flow | Do | Pass | Cost | Result |
 |---|---|---|---|---|---|
-| C1 | FR-F7 on real Buffer | Hold a sample. In Buffer, **schedule the held draft yourself** (or remove its `held:` tag). In Lastcall, **Restore post** | "Left as you changed it."; Buffer keeps your time. (Only editing the words doesn't count as a change: a restore keeps your new words.) | ~2 | |
+| C1 | FR-F7 on real Buffer | Hold a sample. In Buffer, **schedule the held draft yourself** (or remove its `held:` tag). In Lastcall, **Restore post** | "Released. You changed this post in Buffer, so Lastcall let go of its hold and touched nothing."; Buffer keeps your time. (Only editing the words doesn't count as a change: a restore keeps your new words.) | ~2 | |
 | C2 | Quick Swap on Bluesky | Hold a sample, then **Swap in another link** with the night-shift tee | Swapped, or refused because Bluesky made a link card. Note which | ~2 | |
 | C3 | Team alerts, real | Connect your Discord (and Slack) webhook on production, then hold and restore a sample | The Lastcall avatar shows on every message | ~4 | |
 | C4 | Other browsers | Calendar cards, Hush confirm and tooltips in Firefox and on iPhone Safari | Cards open and close; no dead buttons | 0 | |
