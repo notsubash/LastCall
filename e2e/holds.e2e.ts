@@ -60,7 +60,7 @@ test('a held post the user scheduled by hand in Buffer is released, never moved 
   await page.request.post('/__e2e/edit', { data: { id: sample.id, status: 'scheduled', dueAt: theirTime } });
   await page.goto('/');
   await row(page, sample.id).getByRole('button', { name: /Restore/ }).click();
-  await expect(page.getByText('Left as you changed it.')).toBeVisible();
+  await expect(page.getByText('You changed this post in Buffer, so Lastcall let go of its hold')).toBeVisible();
   expect(await post(page, sample.id)).toMatchObject({ status: 'scheduled', dueAt: theirTime });
 });
 
