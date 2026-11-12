@@ -158,6 +158,11 @@ describe('evidenceSentence', () => {
   ])('%s', (_, l, sentence) => {
     expect(evidenceSentence(l)).toBe(sentence);
   });
+
+  it('says the time in your time zone', () => {
+    const l = link({ verdict: verdict('stale', 1, 'sold out'), evidence: [ev('shopify-feed', 1, 'sold out')] });
+    expect(evidenceSentence(l, 'Asia/Kathmandu')).toBe('The shop’s product feed said “sold out” at 17:43 GMT+5:45 on 30 Oct, so this link is Stale: sold out.');
+  });
 });
 
 describe('checkWaitMs', () => {
@@ -639,6 +644,55 @@ describe('evidence drawer (P2-10)', () => {
     expect(html).toContain('Conflicts');
     expect(html).toContain('<li>jsonld: in stock</li>');
     expect(html).toContain('Notice: event postponed');
+  });
+
+  it('shows each source as a card on its tier, named in words, and marks the one that decided the verdict', async () => {
+    const html = await render();
+    expect(html).toContain('How Lastcall read it');
+    expect(html).toContain('2 sources');
+    const cards = html.match(/<li class="ev-src[^"]*"[\s\S]*?<\/li>/g) ?? [];
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toContain('class="ev-src is-used"');
+    expect(cards[0]).toContain('The shop’s product feed');
+    expect(cards[0]).toContain('Decided the verdict');
+    expect(cards[0]).toContain('says-unavailable');
+    expect(cards[1]).toContain('The page’s structured data');
+    expect(cards[1]).not.toContain('Decided the verdict');
+    expect(cards[1]).toContain('says-available');
+    // The tier is a strength, not a step: no numbered markers, the tier named on each card, the rest "Also read"
+    expect(html).not.toContain('ev-node');
+    expect(cards[0]).toMatch(/class="ev-meta ev-tier" data-tier="1"/);
+    expect(html).toContain('Also read');
+  });
+
+  it('starts from the source that decided, whatever its tier, and says a tier-4 hint never decides', async () => {
+    const at = new Date('2026-10-30T11:58:00Z');
+    const ev = (id: number, tier: 1 | 2 | 3 | 4, source: string, detail: string) => ({ id, tier, source, says: 'available' as const, detail, rawExcerpt: 'x', fetchedAt: at });
+    const html = String(
+      <TimelinePage
+        email="a@example.com"
+        groups={groupByDay([
+          row({
+            postId: 'p-t',
+            links: [
+              {
+                displayUrl: 'https://shop.test/a',
+                ignored: false,
+                verdict: { verdict: 'fresh', reason: 'in stock', tierUsed: 2, conflicts: [], decidedAt: at },
+                evidence: [ev(1, 2, 'jsonld', 'in stock'), ev(2, 3, 'http', 'page loads'), ev(3, 4, 'page-hints', 'meta availability InStock')],
+              },
+            ],
+          }),
+        ])}
+        summary={{ counts, lastSyncFailed: false }}
+        csrf="c"
+      />,
+    );
+    const cards = html.match(/<li class="ev-src[^"]*"[\s\S]*?<\/li>/g) ?? [];
+    expect(cards.map((c) => /data-tier="(\d)"/.exec(c)?.[1])).toEqual(['2', '3', '4']);
+    expect(cards[0]).toContain('is-used');
+    expect(cards[2]).toContain('Hint only, never decides');
+    expect(cards[0]).not.toContain('Hint only');
   });
 
   it('labels every evidence field and shows no drawer for a post without links', async () => {

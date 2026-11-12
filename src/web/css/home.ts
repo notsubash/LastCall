@@ -221,6 +221,8 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .try-next { display: grid; gap: 0.5rem; margin: 0; padding: 0; max-width: 46rem; list-style: none; }
 .try-next li { display: flex; align-items: flex-start; gap: 0.75rem; padding: 1rem 1.25rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 .try-next li > span:last-child { max-width: 40rem; }
+.try-window { display: flex; align-items: flex-start; gap: 0.5rem; max-width: 46rem; margin: -0.25rem 0 1.5rem; color: var(--fg-2); font-size: 0.9375rem; }
+.try-window .i { margin-top: 0.15em; color: var(--fg-3); }
 .samples { display: grid; gap: 0.75rem; margin: 0 0 2.5rem; padding: 1.25rem 1.5rem; }
 .samples h2 { margin: 0; font-size: 1.125rem; }
 .samples > p { margin: 0; max-width: 46rem; color: var(--fg-2); }

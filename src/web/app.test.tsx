@@ -743,6 +743,9 @@ describe('timeline, hold and restore', () => {
       expect(realHtml).toContain('action="/samples"');
       expect(realHtml).not.toContain('id="practice"');
       expect(realHtml).toContain('href="/try/practice"');
+      // Samples sit 6 months out, so the real trial says why your own posts show up only within 30 days
+      expect(realHtml).toContain('Your real posts are read only once they’re due in the next 30 days');
+      expect(practiceHtml).not.toContain('due in the next 30 days');
 
       expect(await (await home('/try?part=practice')).text()).toContain('id="practice"');
       expect(await (await home('/try?part=real')).text()).toContain('action="/samples"');
@@ -1251,6 +1254,32 @@ describe('timeline, hold and restore', () => {
       expect(html).toMatch(/<input[^>]*name="hold:sold out"[^>]*checked/);
       expect(html).toMatch(/role="status"[^>]*>(?:(?!<\/form>)[\s\S])*Saved/);
       expect(html).not.toMatch(/<input[^>]*name="hold:job closed"[^>]*checked/);
+    });
+
+    it('hold for every reason: one switch stores a hold rule for all seven, and shows ticked', async () => {
+      gateOpen = true;
+      let html = await (await home('/settings')).text();
+      expect(html).toMatch(/<input[^>]*name="holdAll"[^>]*data-all="hold-reasons"/);
+      expect(html).not.toMatch(/<input[^>]*name="holdAll"[^>]*checked/);
+
+      await submit('/settings', { csrf: csrf(), holdAll: '1' });
+
+      expect(db.prepare("SELECT COUNT(*) AS n FROM rules WHERE action = 'hold'").get()).toEqual({ n: 7 });
+      html = await (await home('/settings')).text();
+      expect(html).toMatch(/<input[^>]*name="holdAll"[^>]*checked/);
+    });
+
+    it('preferences: your time zone saves, and Activity shows its times in it; an unknown zone is refused', async () => {
+      expect((await submit('/settings/prefs', { csrf: csrf(), timezone: 'Mars/Olympus' })).status).toBe(400);
+      const res = await submit('/settings/prefs', { csrf: csrf(), timezone: 'Asia/Kathmandu' });
+
+      expect(res.status).toBe(303);
+      expect(res.headers.get('location')).toBe('/settings?saved=prefs#prefs');
+      expect(db.prepare('SELECT time_zone FROM users WHERE id = ?').get(userId)).toEqual({ time_zone: 'Asia/Kathmandu' });
+      const html = await (await home('/settings?saved=prefs')).text();
+      expect(html).toMatch(/<form[^>]*action="\/settings\/prefs"[\s\S]*?<option[^>]*value="Asia\/Kathmandu"[^>]*selected/);
+      await home();
+      expect(await (await home('/activity?show=all')).text()).toContain('Times are in Asia/Kathmandu');
     });
 
     it('FR-G3 the digest choice saves, shows, and works while the accuracy gate is closed', async () => {

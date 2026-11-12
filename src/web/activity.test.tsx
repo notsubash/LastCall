@@ -33,6 +33,14 @@ describe('dayBars', () => {
     expect(bars.at(-1)).toEqual({ day: '2026-11-07', verdict: 'fresh' });
   });
 
+  it('in your time zone, days split at your midnight and today is your today', () => {
+    // 12:00 UTC on 7 Nov is 17:45 in Kathmandu; 19:00 UTC on 6 Nov is already 7 Nov there.
+    const bars = dayBars([check('2026-11-06T18:00:00Z', 'stale', 'sold out'), check('2026-11-06T19:00:00Z', 'fresh')], NOW, 30, 'Asia/Kathmandu');
+    expect(bars.at(-1)).toEqual({ day: '2026-11-07', verdict: 'fresh' });
+    expect(bars.at(-2)).toEqual({ day: '2026-11-06', verdict: 'stale', reason: 'sold out' });
+    expect(bars[0]!.day).toBe('2026-10-09');
+  });
+
   it('leaves days with no check empty, and drops checks outside the window', () => {
     const bars = dayBars([check('2026-10-08T23:00:00Z', 'stale', 'sold out'), check('2026-10-09T00:00:00Z', 'fresh'), check('2026-11-05T10:00:00Z', 'fresh')], NOW, 30);
     expect(bars[0]).toEqual({ day: '2026-10-09', verdict: 'fresh' });
@@ -117,8 +125,8 @@ describe('ActivityPage', () => {
     expect(bare).toContain('No checks yet');
   });
 
-  it('keeps the history: UTC times, an icon for the kind, the message', () => {
-    expect(html).toContain('Times are UTC');
+  it('keeps the history: times in your zone (UTC unless you chose one), an icon for the kind, the message', () => {
+    expect(html).toContain('Times are in UTC');
     expect(html).toContain('09:01');
     expect(html).toContain('#pause-circle');
     expect(html).toContain('Held: sold out, it’s in drafts');
@@ -201,6 +209,21 @@ describe('historyDays', () => {
     expect(today!.hidden).toBe(0);
     expect(today!.items.map((i) => ('run' in i ? `run of ${i.run.length}` : i.entry.kind))).toEqual(['hold', 'run of 3', 'email_sent', 'sync_started']);
     expect(yesterday!.items.map((i) => ('run' in i ? 'run' : i.entry.kind))).toEqual(['check']);
+  });
+});
+
+describe('historyDays in your time zone', () => {
+  it('groups by your day and shows your time, and the page names the zone', () => {
+    const rows = [{ at: '2026-11-06T19:00:00.000Z', kind: 'hold', message: 'Held: sold out', refs: null }];
+    expect(historyDays(rows, false, 'Asia/Kathmandu')).toEqual([{ day: '2026-11-07', items: [{ entry: { time: '00:45', kind: 'hold', message: 'Held: sold out', repeats: 1 } }], hidden: 0 }]);
+    const html = String(<ActivityPage links={[]} rows={rows} now={NOW} zone="Asia/Kathmandu" />);
+    expect(html).toContain('Times are in Asia/Kathmandu');
+    expect(html).toContain('href="/settings#prefs"');
+  });
+
+  it('an unknown zone reads as UTC', () => {
+    const rows = [{ at: '2026-11-06T19:00:00.000Z', kind: 'hold', message: 'Held', refs: null }];
+    expect(historyDays(rows, false, 'Mars/Olympus')[0]!.day).toBe('2026-11-06');
   });
 });
 

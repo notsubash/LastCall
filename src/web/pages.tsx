@@ -167,6 +167,20 @@ export const UI_SCRIPT = `(() => {
     const target = e.target.dataset?.disables && document.getElementById(e.target.dataset.disables);
     if (target) target.disabled = e.target.checked;
   });
+  // A switch for a whole group (data-all) ticks or clears every box in it (data-in); the boxes keep it in step, part-ticked when only some are on
+  const allOf = (group) => document.querySelector('[data-all="' + group + '"]');
+  const syncAll = (group) => {
+    const all = allOf(group), boxes = [...document.querySelectorAll('[data-in="' + group + '"]')];
+    if (!all || !boxes.length) return;
+    all.checked = boxes.every((box) => box.checked);
+    all.indeterminate = !all.checked && boxes.some((box) => box.checked);
+  };
+  document.addEventListener('change', (e) => {
+    const { all, in: group } = e.target.dataset || {};
+    if (all) document.querySelectorAll('[data-in="' + all + '"]').forEach((box) => { box.checked = e.target.checked; });
+    if (group) syncAll(group);
+  });
+  document.querySelectorAll('[data-all]').forEach((all) => syncAll(all.dataset.all));
   // A switch that reloads the page (List / Calendar, a filter) keeps your place: the switch lands where it was on
   // screen, instead of the page jumping back to the top.
   document.addEventListener('click', (e) => {
@@ -397,6 +411,9 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             </li>
             <li>
               <a href="/cookies">Cookies</a>
+            </li>
+            <li>
+              <a href="/ai-transparency">AI transparency</a>
             </li>
           </ul>
         </div>
@@ -866,9 +883,38 @@ export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
   );
 }
 
+/** When the policies (Terms, Privacy, Cookies, AI transparency) last changed. */
+export const UPDATED = '12 November 2026';
+
 /** `2026-10-30 12:00 UTC`. */
 export function utcTime(at: Date): string {
   return `${at.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+}
+
+/** One formatter per zone: Activity formats every check of the last 30 days. */
+const ZONED = new Map<string, Intl.DateTimeFormat>();
+
+/** An instant's day, time and zone name in `zone` (an unknown zone is UTC): `{ day: '2026-10-30', time: '17:45', name: 'GMT+5:45' }`. */
+export function zoned(at: Date, zone: string): { day: string; time: string; name: string } {
+  let format = ZONED.get(zone);
+  if (!format) {
+    const options: Intl.DateTimeFormatOptions = { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'short' };
+    try {
+      format = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: zone });
+    } catch {
+      format = new Intl.DateTimeFormat('en-GB', { ...options, timeZone: 'UTC' });
+    }
+    ZONED.set(zone, format);
+  }
+  const parts = format.formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  return { day: `${part('year')}-${part('month')}-${part('day')}`, time: `${part('hour')}:${part('minute')}`, name: part('timeZoneName') };
+}
+
+/** `2026-10-30 17:45 GMT+5:45`: utcTime in the user's zone. */
+export function zonedTime(at: Date, zone: string): string {
+  const { day, time, name } = zoned(at, zone);
+  return `${day} ${time} ${name}`;
 }
 
 export function PrivacyPage({ shell }: { shell?: Shell }) {
@@ -893,6 +939,10 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
         <li>The results of checking those links and addresses.</li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
         <li>
+          Your settings: which reasons hold a post automatically, how you get emails (as things happen, once a day, or
+          Discord or Slack only) and the time zone Lastcall shows your times in.
+        </li>
+        <li>
           If you set one, your Discord or Slack webhook, encrypted. Each change is posted there with the post’s first 80
           characters, its channel and time, and what Lastcall read.
         </li>
@@ -903,7 +953,7 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
       <ul>
         <li>Buffer, to read your queue and hold or restore posts, with the access you grant.</li>
         <li>Hetzner, whose server runs Lastcall and stores the data above.</li>
-        <li>Resend, which delivers Lastcall’s emails to you.</li>
+        <li>Resend, which delivers Lastcall’s emails to you: a welcome email when you first sign in, then the changes to your posts.</li>
         <li>Discord or Slack, only if you connect team alerts: each change is posted to the channel you chose.</li>
       </ul>
       <p>
@@ -917,6 +967,7 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
         first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
       </p>
+      <p class="policy-updated">Last updated {UPDATED}.</p>
       </div>
     </Layout>
   );

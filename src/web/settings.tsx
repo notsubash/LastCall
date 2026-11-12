@@ -33,13 +33,14 @@ export const HUSH_HOURS = [24, 72] as const;
 type HushHours = (typeof HUSH_HOURS)[number];
 
 /** Which form was just saved, for the "Saved" beside its button. */
-export type Saved = 'holds' | 'emails';
+export type Saved = 'holds' | 'emails' | 'prefs';
 
 const SECTIONS: [string, string, IconName][] = [
   ['holds', 'Holds', 'pause-circle'],
   ['emails', 'Emails', 'envelope-simple'],
   ['chat', 'Team alerts', 'broadcast'],
   ['freeze', 'Hush', 'hush'],
+  ['prefs', 'Preferences', 'globe'],
   ['account', 'Account', 'shield-check'],
 ];
 
@@ -89,9 +90,13 @@ function Head({ id, title, icon, children }: { id: string; title: string; icon: 
   );
 }
 
-/** FR-F5: one "Hold automatically" switch per reason, all off by default; disabled while the accuracy gate is closed. */
+/**
+ * FR-F5: one "Hold automatically" switch per reason, all off by default; disabled while the accuracy gate is closed.
+ * "Every reason" above them ticks or clears them all (UI_SCRIPT keeps it in step, part-ticked when only some are on).
+ */
 function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: boolean; csrf: string; saved: boolean }) {
   const holds = new Set(rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
+  const all = REASONS.every(([reason]) => holds.has(reason));
   return (
     <section id="holds" class="card set-card" aria-labelledby="holds-title">
       <Head id="holds" title="When a link turns Stale" icon="pause-circle">
@@ -111,6 +116,30 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
           <p class="set-cap" aria-hidden="true">
             Hold automatically when
           </p>
+          <div class="set-row set-all">
+            <span class="tile">
+              <Icon name="pause-circle" />
+            </span>
+            <div class="set-text">
+              <label class="set-name" for="hold-all">
+                Every reason
+              </label>
+              <small class="aside" id="hold-all-why">
+                Hold any post whose link turns Stale, whatever the reason.
+              </small>
+            </div>
+            <input
+              id="hold-all"
+              type="checkbox"
+              name="holdAll"
+              value="1"
+              checked={all}
+              disabled={!gateOpen}
+              aria-describedby="hold-all-why"
+              aria-controls={REASONS.map(([reason]) => `box-${explainId(reason)}`).join(' ')}
+              data-all="hold-reasons"
+            />
+          </div>
           {REASONS.map(([reason, label, explains, icon]) => (
             <div class="set-row">
               <span class="tile">
@@ -132,6 +161,7 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
                 checked={holds.has(reason)}
                 disabled={!gateOpen}
                 aria-describedby={explainId(reason)}
+                data-in="hold-reasons"
               />
             </div>
           ))}
@@ -141,6 +171,52 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
           button={
             <button type="submit" class="primary" disabled={!gateOpen}>
               Save hold rules
+            </button>
+          }
+        />
+      </form>
+    </section>
+  );
+}
+
+/** Every IANA zone this runtime knows, `zone` selected (and listed even if the runtime doesn't know it). */
+function ZoneSelect({ zone, id }: { zone: string; id?: string }) {
+  return (
+    <select name="timezone" {...(id && { id })}>
+      {[...new Set([zone, ...Intl.supportedValuesOf('timeZone')])].map((name) => (
+        <option value={name} selected={name === zone}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+/** The zone Activity, the evidence drawer and the sync times show your times in. Posts keep their channel's zone, as in Buffer. */
+function Preferences({ timeZone, csrf, saved }: { timeZone: string; csrf: string; saved: boolean }) {
+  return (
+    <section id="prefs" class="card set-card" aria-labelledby="prefs-title">
+      <Head id="prefs" title="Preferences" icon="globe">
+        <p>How Lastcall shows things to you.</p>
+      </Head>
+      <form method="post" action="/settings/prefs">
+        <input type="hidden" name="csrf" value={csrf} />
+        <div class="set-row set-pref">
+          <div class="set-text">
+            <label class="set-name" for="pref-zone">
+              Time zone
+            </label>
+            <small class="aside" id="pref-zone-why">
+              For Activity, evidence and sync times. Posts show at their channel’s time, as in Buffer.
+            </small>
+          </div>
+          <ZoneSelect zone={timeZone} id="pref-zone" />
+        </div>
+        <Foot
+          saved={saved}
+          button={
+            <button type="submit" class="primary">
+              Save preferences
             </button>
           }
         />
@@ -227,13 +303,7 @@ function Emails({
             </label>
             <label class="zone">
               <span>Time zone</span>
-              <select name="timezone">
-                {[...new Set([zone, ...Intl.supportedValuesOf('timeZone')])].map((name) => (
-                  <option value={name} selected={name === zone}>
-                    {name}
-                  </option>
-                ))}
-              </select>
+              <ZoneSelect zone={zone} />
             </label>
           </div>
         </fieldset>
@@ -588,7 +658,8 @@ export function SettingsPage(props: {
   csrf: string;
   saved?: Saved;
   digestTimeZone?: string;
-  defaultTimeZone: string;
+  /** The zone the user's times show in (Preferences); the digest's zone starts here too. */
+  timeZone: string;
   /** The user switched alert and digest emails off (honoured only while a chat webhook is connected). */
   emailOff?: boolean;
   orgs: FreezeOrg[];
@@ -623,7 +694,7 @@ export function SettingsPage(props: {
           <Holds rules={props.rules} gateOpen={props.gateOpen} csrf={props.csrf} saved={props.saved === 'holds'} />
           <Emails
             {...(props.digestTimeZone !== undefined && { digestTimeZone: props.digestTimeZone })}
-            defaultTimeZone={props.defaultTimeZone}
+            defaultTimeZone={props.timeZone}
             emailOff={props.emailOff ?? false}
             chatConnected={Object.keys(props.webhooks ?? {}).length > 0}
             csrf={props.csrf}
@@ -636,6 +707,7 @@ export function SettingsPage(props: {
             csrf={props.csrf}
           />
           <Freeze orgs={props.orgs} csrf={props.csrf} {...(props.run && { run: props.run })} />
+          <Preferences timeZone={props.timeZone} csrf={props.csrf} saved={props.saved === 'prefs'} />
           <Account {...(props.email !== undefined && { email: props.email })} />
         </div>
       </div>

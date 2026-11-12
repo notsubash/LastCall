@@ -26,6 +26,24 @@ export function setDigestTimeZone(db: Database, userId: number, timeZone: string
   db.prepare('UPDATE users SET digest_timezone = ? WHERE id = ?').run(timeZone, userId);
 }
 
+/**
+ * The zone the app shows the user's times in: the one they chose in Preferences, else their first channel's zone in
+ * Buffer, else UTC.
+ */
+export function timeZone(db: Database, userId: number): string {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(u.time_zone, (SELECT c.timezone FROM channels c WHERE c.user_id = u.id AND c.timezone IS NOT NULL ORDER BY c.name, c.id LIMIT 1), 'UTC') AS zone
+       FROM users u WHERE u.id = ?`,
+    )
+    .get(userId) as { zone: string } | undefined;
+  return row?.zone ?? 'UTC';
+}
+
+export function setTimeZone(db: Database, userId: number, zone: string): void {
+  db.prepare('UPDATE users SET time_zone = ? WHERE id = ?').run(zone, userId);
+}
+
 /** Whether the user turned Lastcall's alert and digest emails off (they get them in Discord or Slack instead). */
 export function emailOff(db: Database, userId: number): boolean {
   return (db.prepare('SELECT email_off FROM users WHERE id = ?').get(userId) as { email_off: number } | undefined)?.email_off === 1;

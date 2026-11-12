@@ -5,7 +5,7 @@ import { postVerdict } from '../core/verdict/decide';
 import type { LinkEvidence } from '../db/checks';
 import type { TimelineRow } from '../db/queue';
 import { Icon, type IconName } from './icons';
-import { BUSY, curly, DocLink, Layout, Notice, type Tone, utcTime } from './pages';
+import { BUSY, curly, DocLink, Layout, Notice, type Tone, zoned, zonedTime } from './pages';
 import { readsLabel, ReadsChip } from './coverage';
 import { Brand } from './brands';
 import { serviceName } from './service';
@@ -323,24 +323,74 @@ const SOURCE_NAME: Record<string, string> = {
   http: 'the page',
   shortener: 'the short link',
 };
-const UTC_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
-/** "11:58 UTC on 30 Oct". */
-const at = (when: Date) => `${when.toISOString().slice(11, 16)} UTC on ${UTC_DAY.format(when)}`;
+/** "11:58 UTC on 30 Oct", in the user's zone. */
+const at = (when: Date, zone: string) => {
+  const { day, time, name } = zoned(when, zone);
+  return `${time} ${name} on ${formatter('UTC', { day: 'numeric', month: 'short' }).format(new Date(`${day}T12:00:00Z`))}`;
+};
 const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
 /**
  * What Lastcall read for a link, in one sentence, from stored fields only: the evidence its verdict rests on (the one
  * at the tier it used), what that said and when, and the verdict.
  */
-export function evidenceSentence(link: LinkEvidence): string {
+export function evidenceSentence(link: LinkEvidence, zone = 'UTC'): string {
   const v = link.verdict;
   if (!v) return 'Not checked yet.';
-  if (v.needsConfirmation) return `The page looked gone at ${at(v.needsConfirmation)}. Lastcall checks again before calling it Stale.`;
-  if (v.verdict === 'cant_check') return `Lastcall couldn’t read this link at ${at(v.decidedAt)}: ${reasonWords(v.reason)}.`;
+  if (v.needsConfirmation) return `The page looked gone at ${at(v.needsConfirmation, zone)}. Lastcall checks again before calling it Stale.`;
+  if (v.verdict === 'cant_check') return `Lastcall couldn’t read this link at ${at(v.decidedAt, zone)}: ${reasonWords(v.reason)}.`;
   const e = link.evidence.find((x) => x.tier === v.tierUsed) ?? link.evidence[0];
-  if (!e) return `${verdictText(link)} at ${at(v.decidedAt)}.`;
-  if (v.verdict === 'fresh' && v.tierUsed === 3) return `The page loaded at ${at(e.fetchedAt)}. It says nothing about stock or status.`;
-  return `${cap(SOURCE_NAME[e.source] ?? e.source)} said “${e.detail}” at ${at(e.fetchedAt)}, so this link is ${verdictText(link)}.`;
+  if (!e) return `${verdictText(link)} at ${at(v.decidedAt, zone)}.`;
+  if (v.verdict === 'fresh' && v.tierUsed === 3) return `The page loaded at ${at(e.fetchedAt, zone)}. It says nothing about stock or status.`;
+  return `${cap(SOURCE_NAME[e.source] ?? e.source)} said “${e.detail}” at ${at(e.fetchedAt, zone)}, so this link is ${verdictText(link)}.`;
+}
+
+/**
+ * One source Lastcall read for a link (FR-H2: tier, source, says, detail, excerpt, fetched, each labelled). The detail
+ * leads; what the source says is a chip; the tier is a strength (more bars, more trusted), never a step number.
+ */
+function SourceCard({ e, used, zone }: { e: LinkEvidence['evidence'][number]; used: boolean; zone: string }) {
+  return (
+    <li class={`ev-src${used ? ' is-used' : ''}`}>
+      <div class="ev-src-head">
+        <p class="ev-src-name">{cap(SOURCE_NAME[e.source] ?? e.source)}</p>
+        {used ? (
+          <span class="ev-used">
+            <Icon name="seal-check" />
+            Decided the verdict
+          </span>
+        ) : (
+          e.tier === 4 && <span class="ev-hint">Hint only, never decides</span>
+        )}
+      </div>
+      <dl class="evidence">
+        <div class="ev-detail">
+          <dt>Detail</dt>
+          <dd>{e.detail}</dd>
+        </div>
+        <div class={`ev-says-chip says-${e.says}`}>
+          <dt>Says</dt>
+          <dd>{e.says}</dd>
+        </div>
+        <div class="ev-raw">
+          <dt>Excerpt</dt>
+          <dd class="raw">{e.rawExcerpt}</dd>
+        </div>
+        <div class="ev-meta ev-tier" data-tier={e.tier}>
+          <dt>Tier</dt>
+          <dd>{e.tier}</dd>
+        </div>
+        <div class="ev-meta">
+          <dt>Source</dt>
+          <dd>{e.source}</dd>
+        </div>
+        <div class="ev-meta">
+          <dt>Fetched</dt>
+          <dd>{zonedTime(e.fetchedAt, zone)}</dd>
+        </div>
+      </dl>
+    </li>
+  );
 }
 
 const VERDICT_ICON: Record<string, IconName> = { fresh: 'check-circle', stale: 'warning-circle', cant_check: 'question', checking: 'hourglass-medium' };
@@ -349,9 +399,12 @@ const VERDICT_ICON: Record<string, IconName> = { fresh: 'check-circle', stale: '
  * One link of a post (FR-H2): the sentence first, then the details behind it (where it redirects, what reads it,
  * every piece of evidence the verdict cites, conflicts, a notice), and "Ignore link" (FR-F4) while it still counts.
  */
-function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence; csrf: string }) {
+function LinkFacts({ postId, link, csrf, zone }: { postId: string; link: LinkEvidence; csrf: string; zone: string }) {
   const redirect = link.resolvedUrl && link.resolvedUrl !== link.displayUrl ? link.resolvedUrl : undefined;
   const value = link.verdict?.verdict;
+  // The source the verdict rests on leads; everything else Lastcall read follows, strongest tier first.
+  const decider = link.verdict?.tierUsed ? link.evidence.find((e) => e.tier === link.verdict!.tierUsed) : undefined;
+  const others = link.evidence.filter((e) => e !== decider);
   return (
     <section class={`link-evidence v-${link.ignored ? 'ignored' : (value ?? 'none')}`}>
       <div class="ev-head">
@@ -363,49 +416,58 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
       </div>
       <p class="ev-says">
         <Icon name={link.ignored ? 'eye-slash' : (VERDICT_ICON[value ?? ''] ?? 'clock')} />
-        <span>{link.ignored ? 'It no longer counts toward this post’s badge.' : curly(evidenceSentence(link))}</span>
+        <span>{link.ignored ? 'It no longer counts toward this post’s badge.' : curly(evidenceSentence(link, zone))}</span>
       </p>
       {link.ignored && <p class="ev-ignored">Ignored</p>}
       {link.verdict?.notice && <p class="ev-note">Notice: {link.verdict.notice}</p>}
       <details class="ev-more">
-        <summary>Details</summary>
+        <summary>
+          How Lastcall read it
+          {link.evidence.length > 0 && <span class="ev-count">{link.evidence.length === 1 ? '1 source' : `${link.evidence.length} sources`}</span>}
+        </summary>
         <dl class="ev-facts">
           {redirect && (
-            <>
+            <div class="ev-fact-wide">
               <dt>Redirects to</dt>
               <dd class="ev-wrap">
                 <a href={redirect} target="_blank" rel="noopener noreferrer">
                   {redirect}
                 </a>
               </dd>
-            </>
+            </div>
           )}
-          <dt>Read by</dt>
-          <dd>
-            <ReadsChip reads={readsLabel(link)} />
-          </dd>
-          <dt>Checked</dt>
-          <dd>{link.verdict ? `Last checked ${utcTime(link.verdict.decidedAt)}` : 'Not checked yet'}</dd>
+          <div>
+            <dt>Read by</dt>
+            <dd>
+              <ReadsChip reads={readsLabel(link)} />
+            </dd>
+          </div>
+          <div>
+            <dt>Checked</dt>
+            <dd>{link.verdict ? `Last checked ${zonedTime(link.verdict.decidedAt, zone)}` : 'Not checked yet'}</dd>
+          </div>
         </dl>
-        {link.evidence.map((e) => (
-          <dl class="evidence">
-            <dt>Tier</dt>
-            <dd>{e.tier}</dd>
-            <dt>Source</dt>
-            <dd>{e.source}</dd>
-            <dt>Says</dt>
-            <dd>{e.says}</dd>
-            <dt>Detail</dt>
-            <dd>{e.detail}</dd>
-            <dt>Excerpt</dt>
-            <dd class="raw">{e.rawExcerpt}</dd>
-            <dt>Fetched</dt>
-            <dd>{utcTime(e.fetchedAt)}</dd>
-          </dl>
-        ))}
+        {decider && (
+          <ul class="ev-trail">
+            <SourceCard e={decider} used zone={zone} />
+          </ul>
+        )}
+        {others.length > 0 && (
+          <>
+            <p class="ev-also">{decider ? 'Also read' : 'What Lastcall read'}</p>
+            <ul class="ev-trail">
+              {others.map((e) => (
+                <SourceCard e={e} used={false} zone={zone} />
+              ))}
+            </ul>
+          </>
+        )}
         {link.verdict && link.verdict.conflicts.length > 0 && (
           <div class="ev-conflicts">
-            <p class="ev-sub">Conflicts</p>
+            <p class="ev-sub">
+              <Icon name="warning-circle" />
+              Conflicts
+            </p>
             <ul>
               {link.verdict.conflicts.map((conflict) => (
                 <li>{conflict}</li>
@@ -427,7 +489,7 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
         <form method="post" action={`/posts/${encodeURIComponent(postId)}/ignore`}>
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="matchKey" value={link.displayUrl} />
-          <button type="submit" class="small ghost">
+          <button type="submit" class="small ghost ignore-btn">
             <Icon name="eye-slash" />
             Ignore link
           </button>
@@ -486,7 +548,7 @@ function SwapLink({ holdId, link, csrf }: { holdId: number; link: string; csrf: 
 }
 
 /** Why the post has its badge: each link, then where the post is in Buffer. Open when the page was asked for it. */
-function EvidenceDrawer({ row, csrf, open }: { row: TimelineRow; csrf: string; open: boolean }) {
+function EvidenceDrawer({ row, csrf, open, zone }: { row: TimelineRow; csrf: string; open: boolean; zone: string }) {
   const cut = [...row.excerpt].length >= EXCERPT_CHARS;
   return (
     <details {...(open && { open: true })}>
@@ -494,7 +556,7 @@ function EvidenceDrawer({ row, csrf, open }: { row: TimelineRow; csrf: string; o
       <div class="drawer">
         {row.links!.map((link) => (
           <>
-            <LinkFacts postId={row.postId} link={link} csrf={csrf} />
+            <LinkFacts postId={row.postId} link={link} csrf={csrf} zone={zone} />
             {row.hold?.state === 'held' && link.verdict?.verdict === 'stale' && !link.ignored && staleCount(row) === 1 && <SwapLink holdId={row.hold.id} link={link.displayUrl} csrf={csrf} />}
           </>
         ))}
@@ -624,7 +686,7 @@ const Channel = ({ row }: { row: TimelineRow }) => (
   </span>
 );
 
-function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now: Date; open: boolean }) {
+function PostRow({ row, csrf, now, open, zone }: { row: TimelineRow; csrf: string; now: Date; open: boolean; zone: string }) {
   const badge = badgeFor(row);
   const error = row.hold?.lastError;
   const staleUrls = (row.links ?? []).filter((l) => !l.ignored && l.verdict?.verdict === 'stale').flatMap((l) => [l.displayUrl, ...(l.resolvedUrl ? [l.resolvedUrl] : [])]);
@@ -658,7 +720,7 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
           {row.sample && <span class="tag">Sample</span>}
           {offPage.length > 0 && <span>Links: {offPage.join(', ')}</span>}
         </p>
-        {row.links && row.links.length > 0 && <EvidenceDrawer row={row} csrf={csrf} open={open} />}
+        {row.links && row.links.length > 0 && <EvidenceDrawer row={row} csrf={csrf} open={open} zone={zone} />}
       </div>
       <div class="note">
         <p class="verdict">
@@ -1035,11 +1097,11 @@ const syncEnd = (now: Date, zone: string) => {
   return { day, words: formatter(zone, { day: 'numeric', month: 'short' }).format(end) };
 };
 
-/** Sync and check times in words, with the exact UTC time a hover away, and how far ahead Lastcall reads. */
-function Times({ summary, now, zone }: { summary: Summary; now: Date; zone: string }) {
+/** Sync and check times in words, with the exact time in the user's zone a hover away, and how far ahead Lastcall reads. */
+function Times({ summary, now, zone, userZone }: { summary: Summary; now: Date; zone: string; userZone: string }) {
   const { lastSyncAt, nextCheckAt } = summary;
   const at = (label: string, when: Date, words: string) => (
-    <time datetime={when.toISOString()} data-tip={label} data-tip-sub={utcTime(when)} tabindex={0}>
+    <time datetime={when.toISOString()} data-tip={label} data-tip-sub={zonedTime(when, userZone)} tabindex={0}>
       {words}
     </time>
   );
@@ -1176,6 +1238,8 @@ export function TimelinePage(props: {
   openEvidence?: string;
   /** How long until Check links now may run again. */
   checkWait?: number;
+  /** The zone the user's times show in (Settings → Preferences); posts keep their channel's zone, as in Buffer. */
+  timeZone?: string;
 }) {
   const { email, groups, summary, csrf } = props;
   const now = props.now ?? new Date();
@@ -1187,6 +1251,7 @@ export function TimelinePage(props: {
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
   const rows = groups.flatMap((g) => g.rows);
   const zone = rows[0]?.timezone ?? 'UTC';
+  const userZone = props.timeZone ?? 'UTC';
   const loading = summary.syncing === true && rows.length === 0;
   const scan = scanSummary(rows);
   const frozenRows = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen');
@@ -1317,7 +1382,7 @@ export function TimelinePage(props: {
               </ul>
             )}
             <div class="glance-foot">
-              <Times summary={summary} now={now} zone={zone} />
+              <Times summary={summary} now={now} zone={zone} userZone={userZone} />
               <div class="glance-actions">
                 <SyncNow summary={summary} csrf={csrf} now={now} calendar={calendar} month={props.month} />
                 {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} month={props.month} />}
@@ -1361,7 +1426,7 @@ export function TimelinePage(props: {
                     </h2>
                     <ul class="posts">
                       {group.rows.map((row) => (
-                        <PostRow row={row} csrf={csrf} now={now} open={props.openEvidence === row.postId} />
+                        <PostRow row={row} csrf={csrf} now={now} open={props.openEvidence === row.postId} zone={userZone} />
                       ))}
                     </ul>
                   </section>

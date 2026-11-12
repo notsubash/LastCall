@@ -20,7 +20,7 @@ import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
 import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
-import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setWebhook, type TeamKind } from '../db/rules';
+import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { enqueueWelcome } from '../notify/outbox';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
@@ -293,6 +293,7 @@ export function createApp(deps: AppDeps): Hono {
         {...(month && { month })}
         {...(c.req.query('evidence') && { openEvidence: c.req.query('evidence') })}
         checkWait={checkWaitMs(checkedNowAt.get(user.id), now())}
+        timeZone={timeZone(db, user.id)}
       />,
     );
   });
@@ -304,13 +305,15 @@ export function createApp(deps: AppDeps): Hono {
     const now = deps.now();
     return c.html(
       <ActivityPage
-        links={linkHistory(deps.db, userId, windowStart(now))}
+        // A day early: in a zone ahead of UTC, the oldest bar's day starts before UTC's
+        links={linkHistory(deps.db, userId, new Date(windowStart(now).getTime() - 86_400_000))}
         ignored={listIgnoredLinks(deps.db, userId)}
         rows={listActivity(deps.db, userId, ACTIVITY_PAGE_ROWS)}
         now={now}
         showAll={c.req.query('show') === 'all'}
         csrf={csrfToken(deps.config.sessionSecret, session.user.id, session.user.sessionEpoch)}
         notice={c.req.query('notice')}
+        zone={timeZone(deps.db, userId)}
       />,
     );
   });
@@ -573,16 +576,15 @@ export function createApp(deps: AppDeps): Hono {
     }));
     const run = currentRun(db, user.id);
     const webhooks = Object.fromEntries(listWebhooks(db, user.id).map((w) => [w.kind, readableWebhook(w.sealed)]));
-    const channel = deps.db.prepare('SELECT timezone FROM channels WHERE user_id = ? AND timezone IS NOT NULL ORDER BY name, id LIMIT 1').get(user.id) as { timezone: string } | undefined;
     return (
       <SettingsPage
         rules={listRules(deps.db, user.id)}
         gateOpen={gateOpen()}
-        defaultTimeZone={channel?.timezone ?? 'UTC'}
+        timeZone={timeZone(db, user.id)}
         {...(digest && { digestTimeZone: digest })}
         emailOff={emailOff(db, user.id)}
         csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)}
-        {...((saved === 'holds' || saved === 'emails') && { saved })}
+        {...((saved === 'holds' || saved === 'emails' || saved === 'prefs') && { saved })}
         {...((alerts === 'connected' || alerts === 'tested' || alerts === 'removed') && isTeamKind(to) && { alertsSaved: { said: alerts, kind: to } })}
         orgs={orgs}
         {...(run && { run })}
@@ -606,7 +608,8 @@ export function createApp(deps: AppDeps): Hono {
     if (!gateOpen()) return c.text('Automatic holds are off until the accuracy check passes', 409);
     const form = await c.req.parseBody();
     deps.db.transaction(() => {
-      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form[ruleField(reason)] === '1' ? 'hold' : 'notify');
+      // "Every reason" holds them all, whatever the single boxes say (they follow it in the browser too)
+      for (const [reason] of REASONS) setRule(deps.db, session.user.id, reason, form.holdAll === '1' || form[ruleField(reason)] === '1' ? 'hold' : 'notify');
     })();
     return c.redirect('/settings?saved=holds#holds', 303);
   });
@@ -708,6 +711,16 @@ export function createApp(deps: AppDeps): Hono {
     // Email off, the email choices are disabled and send nothing: the saved one stays for when email comes back on
     if (form.off !== '1') setDigestTimeZone(deps.db, session.user.id, form.digest === '1' ? zone : null);
     return c.redirect('/settings?saved=emails#emails', 303);
+  });
+
+  // Preferences: the zone the app shows your times in. Like email, not behind the accuracy gate.
+  app.post('/settings/prefs', async (c) => {
+    const session = await formSession(c);
+    if (session instanceof Response) return session;
+    const zone = (await c.req.parseBody()).timezone;
+    if (typeof zone !== 'string' || !isKnownTimeZone(zone)) return c.text('Unknown time zone', 400);
+    setTimeZone(deps.db, session.user.id, zone);
+    return c.redirect('/settings?saved=prefs#prefs', 303);
   });
 
   // Email action links land here. GET only shows a form; the POST to the action's own route does the work.

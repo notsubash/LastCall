@@ -8,13 +8,17 @@ import { ICON_NAMES } from '../src/web/icons';
 const dir = new URL('../node_modules/@phosphor-icons/core/assets/duotone/', import.meta.url);
 /** Lastcall's own glyphs, drawn on Phosphor's 256 grid with its 16-unit round stroke and duotone layer. */
 const CUSTOM: Record<string, string> = {
-  // Hush: a face with its mouth zipped shut, as 🤐: the zipper across the lips, its pull tab at the end.
+  // Hush: "shh", a finger across closed lips (docs/brand/silence.png), as lips cut by the finger, the mouth's line
+  // narrowing to each corner and the fingernail; the duotone layer fills the lips around the finger.
   hush:
     '<symbol id="hush" viewBox="0 0 256 256" fill="none" stroke="currentColor" stroke-width="16" stroke-linecap="round" stroke-linejoin="round">' +
-    '<circle cx="128" cy="128" r="96" stroke="none" style="fill: var(--tint, currentColor); opacity: var(--tint-o, 0.2)"/><circle cx="128" cy="128" r="96"/>' +
-    '<circle cx="94" cy="100" r="10" fill="currentColor" stroke="none"/><circle cx="162" cy="100" r="10" fill="currentColor" stroke="none"/>' +
-    '<path d="M72 160H164"/><path d="M88 148v24M108 148v24M128 148v24M148 148v24" stroke-width="10"/>' +
-    '<rect x="164" y="146" width="30" height="40" rx="10"/></symbol>',
+    '<path d="M24 104C44 64 76 32 100 32L128 42L156 32C180 32 212 64 232 104C216 140 188 166 156 172V104A28 28 0 0 0 128 76H100V172C68 166 40 140 24 104Z" stroke="none" style="fill: var(--tint, currentColor); opacity: var(--tint-o, 0.2)"/>' +
+    '<path d="M100 172C68 166 40 140 24 104C44 64 76 32 100 32L128 42L156 32C180 32 212 64 232 104C216 140 188 166 156 172"/>' +
+    '<path d="M100 90L24 104L100 126"/>' +
+    '<path d="M156 90L232 104L156 126"/>' +
+    '<path d="M100 232V76H128A28 28 0 0 1 156 104V232"/>' +
+    '<path d="M122 76V104A20 20 0 0 1 102 124"/>' +
+    '</symbol>',
 };
 const symbols = ICON_NAMES.map((name) => {
   if (CUSTOM[name]) return CUSTOM[name];

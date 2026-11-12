@@ -106,7 +106,7 @@ const DOCS: Doc[] = [
             </tr>
             <tr>
               <td>Emails</td>
-              <td>When something happens, or once a day at 08:00 your time if you choose the daily email in Settings.</td>
+              <td>When something happens, or once a day at 08:00 your time if you choose the daily email in Settings. With Discord or Slack connected, you can send changes there only.</td>
             </tr>
           </tbody>
         </table>
@@ -114,12 +114,18 @@ const DOCS: Doc[] = [
         <h2>Try it without risk</h2>
         <p>
           <b>Try it</b> starts with a practice run that never touches Buffer. Then it can create a real sample post, scheduled six months ahead, linked to Lastcall’s demo shop. Mark the
-          demo item sold out and watch the post go Stale, then Held. <b>Delete sample posts</b> removes them from Buffer when you’re done.
+          demo item sold out and watch the post go Stale, then Held. <b>Delete sample posts</b> removes them from Buffer when you’re done. Sample posts are watched even that far
+          ahead; your real posts are read once they’re due in the next 30 days.
+        </p>
+        <h2>Your time zone</h2>
+        <p>
+          Activity, the evidence behind each post and the sync times show in your time zone: the one you pick in <b>Settings</b>, under <b>Preferences</b>, or your first channel’s
+          zone in Buffer. Posts show at their channel’s time, as in Buffer.
         </p>
         <h2>Choose what happens automatically</h2>
         <p>
           By default Lastcall only tells you: a Stale post is flagged and emailed, and nothing changes in Buffer. In <b>Settings</b>, turn on <b>Hold automatically</b> for any reason
-          you trust, such as sold out. See <a href="/docs/holds">Holds and restores</a>.
+          you trust, such as sold out, or <b>Every reason</b> to hold them all. See <a href="/docs/holds">Holds and restores</a>.
         </p>
       </>
     ),
@@ -213,7 +219,7 @@ const DOCS: Doc[] = [
         <h2>Hold by hand or by rule</h2>
         <p>
           <b>Hold post</b> on a Stale post holds it now. In <b>Settings</b>, <b>Hold automatically</b> does the same for every post with that reason. Each reason has its own switch,
-          and all are off until you turn them on. Automatic holds are offered only while Lastcall’s accuracy check shows no false Stale verdicts.
+          and all are off until you turn them on; <b>Every reason</b> turns them all on or off at once. Automatic holds are offered only while Lastcall’s accuracy check shows no false Stale verdicts.
         </p>
         <h2 id="restore">When a post comes back</h2>
         <p>Lastcall restores a held post when every link on it is Fresh on two checks at least 5 minutes apart, from a source as strong as the one that caused the hold:</p>
@@ -260,7 +266,7 @@ const DOCS: Doc[] = [
         </ul>
         <p>
           Each message names the post’s channel and time, its first 80 characters, and the evidence in one line, with a link back to Lastcall. Alerts go out at once, even if your
-          emails come as a daily digest.
+          emails come as a daily digest. Once a channel is connected, Settings → Emails can send changes there only; Lastcall still emails you if it loses access to Buffer.
         </p>
         <h2 class="docs-service">
           <ChatLogo kind="discord" />

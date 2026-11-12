@@ -198,7 +198,7 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .day { container: queue / inline-size; margin-top: 1.5rem; }
 .day + .day { margin-top: 1.75rem; }
 .day-head { position: sticky; top: var(--day-top); z-index: 4; display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin: 0; padding: 0.75rem 0 0.5rem;
-  background: var(--bg); border-bottom: 1px solid var(--line-2); font-size: 1.125rem; font-weight: 650; }
+  background: color-mix(in srgb, var(--bg) 64%, transparent); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); border-bottom: 1px solid var(--line-2); font-size: 1.125rem; font-weight: 650; }
 .day-date { font-weight: 400; color: var(--fg-2); }
 .day-count { flex: none; font-size: 0.875rem; font-weight: 500; color: var(--fg-3); font-variant-numeric: tabular-nums; }
 ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
@@ -268,20 +268,70 @@ ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
 .ev-ignored { display: inline-flex; margin-top: 0.5rem !important; padding: 0 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 650; line-height: 1.5rem; color: var(--fg-2); box-shadow: inset 0 0 0 1px var(--line-2); }
 .ev-note { margin-top: 0.5rem !important; padding: 0.375rem 0.625rem; color: var(--fg); background: var(--subtle); border-radius: var(--r-xs); font-size: 0.875rem; }
 .ev-more { margin-top: 0.25rem; }
-.ev-facts { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0; margin: 0.25rem 0 0; font-size: 0.875rem; }
-.ev-facts dt, .ev-facts dd { padding: 0.375rem 0; border-bottom: 1px solid var(--line); }
-.ev-facts dt { color: var(--fg-3); }
-.ev-facts dd { margin: 0; color: var(--fg); }
+.ev-count { padding: 0 0.375rem; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line-2); font-size: 0.75rem; font-weight: 600; line-height: 1.25rem; color: var(--fg-3); font-variant-numeric: tabular-nums; }
+/* The link's facts: one strip of labelled cells split by hairlines; a redirect takes its own row. */
+.ev-facts { display: flex; flex-wrap: wrap; margin: 0.5rem 0 0; font-size: 0.875rem; border: 1px solid var(--line-2); border-radius: var(--r-xs); background: var(--surface); overflow: hidden; }
+.ev-facts > div { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; gap: 0.125rem; min-width: 0; padding: 0.5rem 0.75rem; box-shadow: -1px 0 0 var(--line-2), 0 -1px 0 var(--line-2); }
+.ev-facts .ev-fact-wide { flex-basis: 100%; }
+.ev-facts dt { font-size: 0.75rem; font-weight: 600; color: var(--fg-3); }
+.ev-facts dd { margin: 0; color: var(--fg); font-variant-numeric: tabular-nums; }
 .ev-wrap { overflow-wrap: anywhere; }
-.ev-sub { margin-top: 0.75rem !important; font-size: 0.8125rem; font-weight: 600; color: var(--fg); }
+/* The sources. The one the verdict rests on leads, the only one in the verdict's colour (a solid edge, a faint wash);
+   the rest follow under "Also read", quieter, strongest tier first. Colour means the verdict and nothing else: no pink
+   here, since pink is Lastcall acting. */
+.ev-trail { display: grid; gap: 0.5rem; margin: 0.75rem 0 0; padding: 0; list-style: none; }
+.ev-also { margin: 1rem 0 0 !important; font-size: 0.75rem; font-weight: 600; color: var(--fg-3); }
+.ev-also + .ev-trail { margin-top: 0.375rem; }
+.ev-src { --edge-c: var(--line-2); min-width: 0; padding: 0.75rem 0.875rem 0.75rem 1rem; background: var(--surface); border: 1px solid var(--line-2); border-left: 2px solid var(--edge-c); border-radius: var(--r-xs); animation: rise 280ms var(--out) both; }
+.ev-also + .ev-trail .ev-src:nth-child(2) { animation-delay: 50ms; } .ev-also + .ev-trail .ev-src:nth-child(3) { animation-delay: 100ms; }
+.v-fresh .is-used { --edge-c: var(--fresh); background: color-mix(in srgb, var(--fresh) 4%, var(--surface)); }
+.v-stale .is-used { --edge-c: var(--stale); background: color-mix(in srgb, var(--stale) 5%, var(--surface)); }
+.ev-src-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.25rem 0.75rem; }
+.ev-src-name { margin: 0; font-size: 0.8125rem; font-weight: 600; color: var(--fg-2); }
+.ev-used, .ev-hint { display: inline-flex; align-items: center; gap: 0.25rem; font-size: 0.75rem; font-weight: 650; }
+.ev-used { color: var(--fg); }
+.ev-used .i { width: 1rem; height: 1rem; }
+.v-stale .ev-used { color: var(--stale); --tint: var(--stale); }
+.v-fresh .ev-used { color: var(--fresh); --tint: var(--fresh); }
+.ev-hint { font-weight: 500; color: var(--fg-3); }
+/* Inside a card: the detail as its headline with what the source says beside it, the excerpt as code, then tier,
+   source and time on one quiet line. Every field keeps its label for screen readers. */
+.evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; margin: 0.25rem 0 0; font-size: 0.875rem; }
+.evidence dd { margin: 0; font-variant-numeric: tabular-nums; }
+.ev-detail, .ev-says-chip { display: contents; }
+.ev-detail dt, .ev-says-chip dt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ev-detail dd { flex: 1 1 12rem; min-width: 0; font-size: 1.0625rem; font-weight: 650; letter-spacing: -0.01em; color: var(--fg); }
+.ev-src:not(.is-used) .ev-detail dd { font-size: 0.9375rem; font-weight: 600; color: var(--fg-2); }
+/* What the source says: filled on the deciding card, outlined on the rest, so only one chip carries weight. */
+.ev-says-chip dd { --c: var(--quiet); flex: none; display: inline-flex; align-items: center; gap: 0.375rem; padding: 0 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 650; line-height: 1.375rem; color: var(--c); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 45%, transparent); }
+.ev-says-chip dd::before { content: ""; width: 0.375rem; height: 0.375rem; border-radius: 1px; background: currentColor; }
+.says-available dd { --c: var(--fresh); }
+.says-unavailable dd, .says-gone dd, .says-moved dd { --c: var(--stale); }
+.is-used .says-available dd { background: var(--fresh-bg); box-shadow: none; }
+.is-used .says-unavailable dd, .is-used .says-gone dd, .is-used .says-moved dd { background: var(--stale-bg); box-shadow: none; }
+.is-used .says-none dd { background: var(--quiet-bg); box-shadow: none; }
+.ev-raw { flex-basis: 100%; min-width: 0; border: 1px solid var(--line-2); border-radius: 4px; background: var(--raised); overflow: hidden; }
+.ev-raw dt { padding: 0.25rem 0.625rem; border-bottom: 1px solid var(--line); font-size: 0.6875rem; font-weight: 600; color: var(--fg-3); }
+.ev-raw dd.raw { padding: 0.5rem 0.625rem; font: 0.8125rem/1.55 var(--mono); color: var(--fg); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ev-src:not(.is-used) .ev-raw dd.raw { color: var(--fg-2); }
+.ev-meta { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.8125rem; }
+.ev-meta dt { color: var(--fg-3); }
+.ev-meta dd { color: var(--fg-2); }
+/* The tier as strength: four rising bars, tier 1 lighting all four, tier 4 one. */
+.ev-tier { --on: var(--fg-2); --off: var(--line-2); --b2: var(--on); --b3: var(--on); --b4: var(--on); }
+.ev-tier[data-tier="2"] { --b4: var(--off); }
+.ev-tier[data-tier="3"] { --b3: var(--off); --b4: var(--off); }
+.ev-tier[data-tier="4"] { --b2: var(--off); --b3: var(--off); --b4: var(--off); }
+.ev-tier dt::before { content: ""; display: inline-block; width: 14px; height: 10px; margin-right: 0.375rem; vertical-align: -1px;
+  background: linear-gradient(var(--on), var(--on)) 0 100% / 2px 4px no-repeat, linear-gradient(var(--b2), var(--b2)) 4px 100% / 2px 6px no-repeat,
+    linear-gradient(var(--b3), var(--b3)) 8px 100% / 2px 8px no-repeat, linear-gradient(var(--b4), var(--b4)) 12px 100% / 2px 10px no-repeat; }
+.v-fresh .is-used .ev-tier { --on: var(--fresh); }
+.v-stale .is-used .ev-tier { --on: var(--stale); }
+.ev-sub { display: flex; align-items: center; gap: 0.375rem; margin: 0 !important; font-size: 0.8125rem; font-weight: 600; color: var(--stale); --tint: var(--stale); }
+.ev-conflicts { margin-top: 0.75rem; padding: 0.625rem 0.75rem; border: 1px solid color-mix(in srgb, var(--stale) 40%, transparent); border-radius: var(--r-xs); background: var(--stale-bg); }
 .ev-conflicts ul { margin: 0.25rem 0 0; color: var(--fg); font-size: 0.875rem; }
 .link-evidence form { margin-top: 0.5rem; }
 .link-evidence form button { margin-left: -0.625rem; }
-.evidence { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0; margin: 0.75rem 0 0; font-size: 0.875rem; border-top: 1px solid var(--line-2); }
-.evidence dt, .evidence dd { padding: 0.375rem 0; border-bottom: 1px solid var(--line); }
-.evidence dt { color: var(--fg-3); }
-.evidence dd { margin: 0; color: var(--fg); font-variant-numeric: tabular-nums; }
-.evidence dd.raw { font: 0.8125rem/1.5 var(--mono); color: var(--fg); background: var(--subtle); margin: 0.25rem 0; padding: 0.375rem 0.5rem; border: 1px solid var(--line); border-radius: var(--r-xs); white-space: pre-wrap; overflow-wrap: anywhere; }
 .ev-buffer { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0; font-size: 0.875rem; color: var(--fg-2); }
 .ev-cut { margin: 0; font-size: 0.8125rem; color: var(--fg-3); }
 

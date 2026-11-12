@@ -2,7 +2,7 @@ import { reasonWords } from '../core/evidence';
 import type { ActivityRow, IgnoredLink, LinkCheck, WatchedLink } from '../db/activity';
 import type { VerdictValue } from '../core/verdict/decide';
 import { Icon, type IconName } from './icons';
-import { curly, Layout, utcTime } from './pages';
+import { curly, Layout, zoned, zonedTime } from './pages';
 
 // The Activity page reads like a status page for the queue: one line for its state now, a row of daily bars for each
 // watched link, then the history of what Lastcall did, by day.
@@ -15,17 +15,21 @@ export type DayBar = { day: string; verdict?: VerdictValue; reason?: string };
 /** Worst first. Checking is a Stale verdict waiting on its confirming check, so it ranks just below Stale. */
 const RANK: Record<VerdictValue, number> = { stale: 3, checking: 2, cant_check: 1, fresh: 0 };
 
-/** The first instant of the oldest day in a `days`-long window that ends today (UTC). */
+/** The first instant of the oldest day in a `days`-long window that ends today (UTC). Read a day earlier for a zone ahead of UTC. */
 export function windowStart(now: Date, days = HISTORY_DAYS): Date {
   return new Date(Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00.000Z`) - (days - 1) * DAY_MS);
 }
 
-/** One bar per UTC day, oldest first, ending today: the worst verdict of the day and its latest reason, if any check. */
-export function dayBars(checks: LinkCheck[], now: Date, days = HISTORY_DAYS): DayBar[] {
-  const start = windowStart(now, days).getTime();
-  const bars: DayBar[] = Array.from({ length: days }, (_, i) => ({ day: new Date(start + i * DAY_MS).toISOString().slice(0, 10) }));
+/**
+ * One bar per day in the user's zone, oldest first, ending today there: the worst verdict of the day and its latest
+ * reason, if any check.
+ */
+export function dayBars(checks: LinkCheck[], now: Date, days = HISTORY_DAYS, zone = 'UTC'): DayBar[] {
+  const today = Date.parse(`${zoned(now, zone).day}T00:00:00Z`);
+  const bars: DayBar[] = Array.from({ length: days }, (_, i) => ({ day: new Date(today - (days - 1 - i) * DAY_MS).toISOString().slice(0, 10) }));
+  const index = new Map(bars.map((bar, i) => [bar.day, i]));
   for (const check of checks) {
-    const bar = bars[Math.floor((check.decidedAt.getTime() - start) / DAY_MS)];
+    const bar = bars[index.get(zoned(check.decidedAt, zone).day) ?? -1];
     if (!bar || (bar.verdict && RANK[check.verdict] < RANK[bar.verdict])) continue;
     bar.verdict = check.verdict;
     if (check.verdict === 'fresh' || !check.reason) delete bar.reason;
@@ -87,16 +91,15 @@ export function kindIcon(kind: string): IconName {
 
 type LogEntry = { time: string; kind: string; message: string; repeats: number };
 
-/** Activity by UTC day, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
-export function activityDays(rows: ActivityRow[]): { day: string; entries: LogEntry[] }[] {
+/** Activity by day in the user's zone, newest first. Runs of the same message read as one line with a count: nothing is dropped. */
+export function activityDays(rows: ActivityRow[], zone = 'UTC'): { day: string; entries: LogEntry[] }[] {
   const days = new Map<string, LogEntry[]>();
   for (const row of rows) {
-    const stamp = utcTime(new Date(row.at));
-    const day = stamp.slice(0, 10);
+    const { day, time } = zoned(new Date(row.at), zone);
     const entries = days.get(day) ?? [];
     const last = entries.at(-1);
     if (last?.message === row.message && last.kind === row.kind) last.repeats += 1;
-    else entries.push({ time: stamp.slice(11, 16), kind: row.kind, message: row.message, repeats: 1 });
+    else entries.push({ time, kind: row.kind, message: row.message, repeats: 1 });
     days.set(day, entries);
   }
   return [...days].map(([day, entries]) => ({ day, entries }));
@@ -157,8 +160,8 @@ export type HistoryItem = { entry: LogEntry } | { run: LogEntry[] };
  * The history by day. Important only (the default) leaves routine entries out and counts the rows it hid; everything
  * keeps them, folding each run of RUN_FOLD or more into one item.
  */
-export function historyDays(rows: ActivityRow[], showAll: boolean): { day: string; items: HistoryItem[]; hidden: number }[] {
-  return activityDays(rows).map(({ day, entries }) => {
+export function historyDays(rows: ActivityRow[], showAll: boolean, zone = 'UTC'): { day: string; items: HistoryItem[]; hidden: number }[] {
+  return activityDays(rows, zone).map(({ day, entries }) => {
     if (!showAll) {
       const routine = entries.filter((entry) => !importance(entry).important);
       return {
@@ -194,7 +197,7 @@ function LinkToggle({ matchKey, csrf, watch }: { matchKey: string; csrf?: string
     <form method="post" action={watch ? '/links/watch' : '/links/ignore'}>
       <input type="hidden" name="csrf" value={csrf} />
       <input type="hidden" name="matchKey" value={matchKey} />
-      <button type="submit" class="small ghost" data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
+      <button type="submit" class={watch ? 'small ghost' : 'small ghost ignore-btn'} data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
         <Icon name={watch ? 'arrow-counter-clockwise' : 'eye-slash'} />
         <span class="toggle-word">{watch ? 'Watch again' : 'Ignore'}</span>
       </button>
@@ -219,8 +222,8 @@ const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 const onPosts = (n: number) => (n === 1 ? 'On 1 post' : `On ${n} posts`);
 
 /** One line per link: its status, the link, the bars, the share of fresh days, Ignore. Phones wrap it to two. */
-function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; index: number; csrf?: string }) {
-  const bars = dayBars(link.checks, now);
+function LinkRow({ link, now, zone, index, csrf }: { link: WatchedLink; now: Date; zone: string; index: number; csrf?: string }) {
+  const bars = dayBars(link.checks, now, HISTORY_DAYS, zone);
   const share = freshShare(bars);
   const status = STATUS[link.current?.verdict ?? 'none'];
   const tally = (['fresh', 'stale', 'cant_check', 'checking'] as const)
@@ -323,6 +326,7 @@ export function ActivityPage({
   showAll = false,
   csrf,
   notice,
+  zone = 'UTC',
 }: {
   links: WatchedLink[];
   ignored?: IgnoredLink[];
@@ -331,6 +335,8 @@ export function ActivityPage({
   showAll?: boolean;
   csrf?: string;
   notice?: string;
+  /** The zone the user's times show in (Settings → Preferences). */
+  zone?: string;
 }) {
   const state = queueState(links);
   const sorted = [...links].sort(
@@ -377,7 +383,7 @@ export function ActivityPage({
                 {lastCheck && (
                   <>
                     {' · last check '}
-                    <time datetime={lastCheck.toISOString()}>{utcTime(lastCheck)}</time>
+                    <time datetime={lastCheck.toISOString()}>{zonedTime(lastCheck, zone)}</time>
                   </>
                 )}
               </>
@@ -408,10 +414,10 @@ export function ActivityPage({
           </EmptyBoard>
         ) : (
           <>
-            <p class="quiet">One bar per UTC day for the last 30 days (14 on a phone), today on the right. Each bar shows the day’s worst verdict. Hover for details.</p>
+            <p class="quiet">One bar per day for the last 30 days (14 on a phone), today on the right. Each bar shows the day’s worst verdict. Hover for details.</p>
             <ul class="watch-list card">
               {sorted.map((link, index) => (
-                <LinkRow link={link} now={now} index={index} csrf={csrf} />
+                <LinkRow link={link} now={now} zone={zone} index={index} csrf={csrf} />
               ))}
             </ul>
           </>
@@ -455,8 +461,10 @@ export function ActivityPage({
           )
         ) : (
           <>
-            <p class="quiet">Times are UTC.</p>
-            {historyDays(rows, showAll).map(({ day, items, hidden }) => (
+            <p class="quiet">
+              Times are in {zone}. <a href="/settings#prefs">Change it in Preferences</a>.
+            </p>
+            {historyDays(rows, showAll, zone).map(({ day, items, hidden }) => (
               <section class="log-day" id={`day-${day}`}>
                 <h3>
                   <time datetime={day}>{dayLabel(day, true)}</time>

@@ -260,6 +260,13 @@ export function TryPage(props: {
               Scheduled 6 months ahead. Safe to delete.
             </p>
           </div>
+          <p class="try-window">
+            <Icon name="calendar-dots" />
+            <span>
+              Lastcall watches sample posts even 6 months out. Your real posts are read only once they’re due in the next 30 days, so one scheduled later shows up on your
+              Timeline when it gets that close.
+            </span>
+          </p>
           {props.sampleRows && props.sampleRows.length > 0 && <SampleList rows={props.sampleRows} />}
           {full ? (
             <p class="empty">You have {MAX_SAMPLES} sample posts. Delete them to make another.</p>
