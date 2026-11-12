@@ -30,6 +30,8 @@ const MAX_REDIRECTS = 5;
 const CACHE_MS = 5 * 60_000;
 /** A 429 that doesn't say how long to wait: one check cycle (CHECK_EVERY_MINUTES). */
 const DEFAULT_BACKOFF_MS = 15 * 60_000;
+/** The longest any site's Retry-After is honoured: a link is checked at least daily, and a huge value can't overflow a Date. */
+const MAX_BACKOFF_MS = 24 * 60 * 60_000;
 const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
 /** Outcomes that a retry within minutes would only repeat. Timeouts and network errors are retried. */
 const CACHED_ERRORS = ['oversized', 'blocked', 'too_many_redirects', 'private_address'];
@@ -182,13 +184,14 @@ const hostOf = (url: string) => new URL(url).host.replace(/^www\./, '');
 
 /**
  * When the host may be asked again: a 429 or 503 carrying `Retry-After` (seconds or an HTTP date), or any 429, which
- * says "too many requests" whether or not it says for how long. A 503 without it is the site's own trouble.
+ * says "too many requests" whether or not it says for how long. A 503 without it is the site's own trouble. Never
+ * more than a day ahead.
  */
 function retryAfter(res: Response, now: Date): number | undefined {
   if (res.status !== 429 && res.status !== 503) return undefined;
   const header = res.headers.get('retry-after');
   const ms = header === null ? NaN : /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - now.getTime();
-  if (!Number.isNaN(ms)) return now.getTime() + Math.max(ms, 0);
+  if (!Number.isNaN(ms)) return now.getTime() + Math.min(Math.max(ms, 0), MAX_BACKOFF_MS);
   return res.status === 429 ? now.getTime() + DEFAULT_BACKOFF_MS : undefined;
 }
 

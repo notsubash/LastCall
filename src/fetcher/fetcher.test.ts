@@ -215,6 +215,14 @@ describe('createFetcher', () => {
     expect(await fetchPage('https://www.shop.example/products/tee')).toMatchObject({ ok: true });
   });
 
+  it.each([
+    ['a huge number of seconds', '9'.repeat(400)],
+    ['a date years away', 'Fri, 31 Dec 9999 23:59:59 GMT'],
+  ])('a Retry-After of %s waits a day at most, so one site can never stall its links or the scheduler', async (_, header) => {
+    const { fetchPage } = setup(async () => new Response('', { status: 429, headers: { 'retry-after': header } }));
+    expect(await fetchPage('https://shop.example/a')).toMatchObject({ error: 'rate_limited', retryAt: new Date(Date.parse('2026-10-30T12:00:00Z') + 24 * 60 * MINUTE) });
+  });
+
   it('honours Retry-After as an HTTP date', async () => {
     const until = new Date(Date.parse('2026-10-30T12:00:00Z') + 10 * MINUTE).toUTCString();
     const limited = setup(async (url) =>
