@@ -158,6 +158,16 @@ describe('scheduler', () => {
       expect(userRequests(userId)).toBe(afterForce);
     });
 
+    it('says whether it synced, skipped a recent sync, or was paused by the budget', async () => {
+      const userId = await signIn();
+      expect(await maybeAppOpenSync(deps, userId)).toBe('recent');
+      at(HOUR);
+      expect(await maybeAppOpenSync(deps, userId, { trigger: 'manual' })).toBe('synced');
+      at(12 * HOUR);
+      loadM15(0.95);
+      expect(await maybeAppOpenSync(deps, userId)).toBe('paused');
+    });
+
     it('above 90% of m15 there is no scheduled sync and an app open makes no request', async () => {
       const userId = await signIn();
       at(12 * HOUR);

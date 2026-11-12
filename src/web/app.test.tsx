@@ -387,6 +387,16 @@ describe('OAuth sign-in and pages', () => {
     expect(session).toMatch(/;\s*Max-Age=2592000/);
   });
 
+  it('the first sign-in queues one welcome email; signing in again queues no second', async () => {
+    const welcomes = () => db.prepare("SELECT user_id, sent_at FROM notifications WHERE event = 'welcome'").all();
+    for (let i = 0; i < 2; i++) {
+      const { jar, state, verifier } = await login();
+      expect((await callback(jar, { code: issue(challengeFor(verifier)), state })).status).toBe(302);
+    }
+    const [user] = db.prepare('SELECT id FROM users').all() as { id: number }[];
+    expect(welcomes()).toEqual([{ user_id: user!.id, sent_at: null }]);
+  });
+
   it('replaying the callback after success → 400, no second token exchange', async () => {
     const { jar, state, verifier } = await login();
     const code = issue(challengeFor(verifier));
@@ -559,7 +569,7 @@ describe('OAuth sign-in and pages', () => {
 
       expect(res.status).toBe(200);
       const html = await res.text();
-      expect(html).toContain('Your Buffer session expired.');
+      expect(html).toContain('Lastcall lost its access to Buffer');
       expect(html).toMatch(/<a [^>]*href="\/auth\/login"[^>]*>\s*Sign in again\s*<\/a>/);
       expect(count(db, 'buffer_requests')).toBe(before);
       expect(bufferCalls).toBe(callsBefore);
@@ -754,7 +764,7 @@ describe('timeline, hold and restore', () => {
         expect(html).toMatch(new RegExp(`href="https://shop\\.example\\.com${path}~[a-z0-9]{6}"`));
       }
       expect(html).toMatch(/name="autoHold" value="1" checked/);
-      expect(html).toContain('Untick to only be told. Demo shop only: your other rules stay as they are.');
+      expect(html).toContain('Untick to be told only. This covers demo shop links; your other rules don’t change.');
     });
 
     it('creates a sample (1 request) and lands on the timeline with a notice; the post is labelled Sample', async () => {
@@ -764,12 +774,27 @@ describe('timeline, hold and restore', () => {
       const res = await create();
 
       expect(res.status).toBe(303);
-      expect(res.headers.get('location')).toBe('/?notice=sample_created');
+      // It lands on the new post, where its Open demo shop link is
+      const sampleId = (db.prepare('SELECT post_id FROM sample_posts').get() as { post_id: string }).post_id;
+      expect(res.headers.get('location')).toBe(`/?notice=sample_created#live-post-${sampleId}`);
       expect(ledger() - before).toBe(1);
       const html = await (await home('/?notice=sample_created')).text();
-      expect(html).toContain('<b>Sample post created.</b> It’s scheduled 6 months ahead.');
+      expect(html).toContain('<b>Sample post created.</b> Press Open demo shop on the post');
       expect(html).toContain('Lastcall test post. Safe to delete.');
       expect(html).toContain('>Sample<');
+    });
+
+    it('the real trial lists each sample with its status, its demo shop item and the way to it on the timeline', async () => {
+      await home();
+      await create();
+      const sampleId = (db.prepare('SELECT post_id FROM sample_posts').get() as { post_id: string }).post_id;
+
+      const html = await (await home('/try/real')).text();
+
+      expect(html).toContain('Your sample posts');
+      expect(html).toMatch(/<a class="button small primary" href="https:\/\/shop\.example\.com\/products\/lastcall-tee~[a-z0-9]{6}" target="_blank" rel="noopener">[\s\S]*?Open Lastcall Tee in the demo shop/);
+      expect(html).toContain(`href="/#live-post-${sampleId}"`);
+      expect(html).toContain('At the bottom of the item’s page');
     });
 
     it('a refused sample shows the try page with the reason', async () => {
@@ -845,7 +870,7 @@ describe('timeline, hold and restore', () => {
 
       expect(res.status).toBe(503);
       const html = await res.text();
-      expect(html).toContain('Buffer is busy. Try again in about 2 minutes.');
+      expect(html).toContain('Buffer asked Lastcall to slow down. Try again in about 2 minutes.');
       expect(html).not.toContain('Nothing changed');
       expect(html).toContain('href="/"');
     });
@@ -879,7 +904,7 @@ describe('timeline, hold and restore', () => {
     expect(await (await home()).text()).toContain('href="/insights"');
     const html = await (await home('/insights')).text();
     expect(html).toContain(new URL(SHOP_URL).hostname);
-    expect(html).toContain('Lastcall can read 1 of 1 link.');
+    expect(html).toContain('Lastcall reads stock or status for 1 of 1 link.');
     const old = await home('/coverage');
     expect(old.status).toBe(301);
     expect(old.headers.get('location')).toBe('/insights');
@@ -904,7 +929,7 @@ describe('timeline, hold and restore', () => {
     expect(all).toMatch(/<nav[^>]*class="ins-filters"[^>]*data-keep-place/);
     expect(all).toMatch(/href="\/insights" aria-current="true"[^>]*>[\s\S]*?All channels/);
     expect(all).toContain('href="/insights?channel=chan_two"');
-    expect(all).toContain('Lastcall can read 1 of 1 link.');
+    expect(all).toContain('Lastcall reads stock or status for 1 of 1 link.');
 
     const two = await (await home('/insights?channel=chan_two&days=7')).text();
     expect(two).toMatch(/href="\/insights\?channel=chan_two&amp;days=7" aria-current="true"/);
@@ -912,7 +937,7 @@ describe('timeline, hold and restore', () => {
     expect(two).toContain('No links in your queue yet.');
     expect(two).toContain('href="/insights"');
 
-    expect(await (await home('/insights?channel=nope&days=12')).text()).toContain('Lastcall can read 1 of 1 link.');
+    expect(await (await home('/insights?channel=nope&days=12')).text()).toContain('Lastcall reads stock or status for 1 of 1 link.');
   });
 
   describe('check links now', () => {
@@ -964,6 +989,42 @@ describe('timeline, hold and restore', () => {
       await home();
       expect((await submit('/check', {})).status).toBe(403);
       expect(fetched).toEqual([]);
+    });
+  });
+
+  describe('sync with Buffer now', () => {
+    it('reads the queue from Buffer, once per organization, and the page after costs nothing', async () => {
+      await home();
+      clock = new Date(clock.getTime() + 6 * 60_000);
+      buffer.state.posts.push(post('post_new', 'Just scheduled', { dueAt: '2026-11-04T15:00:00.000Z' }));
+      const before = ledger();
+
+      const res = await submit('/sync', { csrf: csrf() });
+
+      expect(res.headers.get('location')).toBe('/?notice=synced');
+      expect(ledger()).toBe(before + 1);
+      const html = await (await home('/?notice=synced')).text();
+      expect(html).toContain('Synced with Buffer.');
+      expect(html).toContain('Just scheduled');
+      expect(ledger()).toBe(before + 1);
+      expect(db.prepare("SELECT refs FROM activity_log WHERE kind = 'sync_started' ORDER BY id DESC LIMIT 1").get()).toEqual({ refs: '{"trigger":"manual"}' });
+    });
+
+    it('shares the 5-minute pause with opening the page, and says so', async () => {
+      await home();
+      const before = ledger();
+      const res = await submit('/sync', { csrf: csrf(), view: 'calendar' });
+      expect(res.headers.get('location')).toBe('/?view=calendar&notice=sync_wait');
+      expect(ledger()).toBe(before);
+      expect(await (await home()).text()).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Sync again in 5 min/);
+    });
+
+    it('needs the CSRF token', async () => {
+      await home();
+      const before = ledger();
+      clock = new Date(clock.getTime() + 6 * 60_000);
+      expect((await submit('/sync', {})).status).toBe(403);
+      expect(ledger()).toBe(before);
     });
   });
 
@@ -1147,7 +1208,7 @@ describe('timeline, hold and restore', () => {
   describe('settings (FR-F5, P3-13)', () => {
     it('P3-13 settings toggles are disabled while the gate is closed, and a POST saves nothing', async () => {
       const html = await (await home('/settings')).text();
-      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      const boxes = html.match(/<input[^>]*type="checkbox" name="hold:[^>]*>/g) ?? [];
       expect(boxes).toHaveLength(7);
       for (const box of boxes) expect(box).toContain('disabled');
       expect(html).toMatch(/<button type="submit" class="primary" disabled="">Save hold rules<\/button>/);
@@ -1161,7 +1222,7 @@ describe('timeline, hold and restore', () => {
 
     it('P5-04 each box explains itself in one sentence, tied to the box for screen readers', async () => {
       const html = await (await home('/settings')).text();
-      const boxes = html.match(/<input[^>]*type="checkbox"[^>]*>/g) ?? [];
+      const boxes = html.match(/<input[^>]*type="checkbox" name="hold:[^>]*>/g) ?? [];
       const ids = boxes.map((box) => /aria-describedby="([^"]+)"/.exec(box)?.[1]);
       expect(new Set(ids).size).toBe(7);
       for (const id of ids) {
@@ -1294,6 +1355,36 @@ describe('timeline, hold and restore', () => {
         expect(res.status).toBe(400);
         expect(await res.text()).toContain('Discord didn’t take the test message');
         expect(stored()).toBeUndefined();
+      });
+
+      it('email can be turned off only with a chat webhook connected, and comes back on when the last one is disconnected', async () => {
+        const off = () => (db.prepare('SELECT email_off FROM users WHERE id = ?').get(userId) as { email_off: number }).email_off;
+        let html = await (await home('/settings')).text();
+        expect(html).toMatch(/<input[^>]*name="off"[^>]*disabled/);
+        expect(html).toContain('Connect Discord or Slack first');
+        expect(html).toContain('still emails you if it loses access to Buffer');
+        expect(html).not.toMatch(/<fieldset[^>]*class="email-when"[^>]*disabled/);
+
+        const refused = await submit('/settings/email', { csrf: csrf(), digest: '0', off: '1' });
+        expect(refused.status).toBe(400);
+        expect(off()).toBe(0);
+
+        await connect('discord', HOOK);
+        await submit('/settings/email', { csrf: csrf(), digest: '1', timezone: 'Asia/Kathmandu' });
+        // A disabled fieldset sends nothing: email off keeps the digest choice for when email comes back on
+        const saved = await submit('/settings/email', { csrf: csrf(), off: '1' });
+        expect(saved.headers.get('location')).toBe('/settings?saved=emails#emails');
+        expect(off()).toBe(1);
+        expect(db.prepare('SELECT digest_timezone FROM users WHERE id = ?').get(userId)).toEqual({ digest_timezone: 'Asia/Kathmandu' });
+        html = await (await home('/settings')).text();
+        expect(html).toMatch(/<input[^>]*name="off"[^>]*checked/);
+        expect(html).not.toMatch(/<input[^>]*name="off"[^>]*disabled/);
+        // Email off, the email choices show as off too
+        expect(html).toMatch(/<fieldset[^>]*class="email-when"[^>]*disabled/);
+        expect(html).toContain('Emails are off. Changes go to Discord or Slack instead.');
+
+        await submit('/settings/webhook/remove', { csrf: csrf(), kind: 'discord' });
+        expect(off()).toBe(0);
       });
 
       it('sends at most one test every 30 seconds, and Disconnect forgets it; CSRF is required', async () => {

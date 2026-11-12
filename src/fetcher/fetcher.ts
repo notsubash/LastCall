@@ -3,7 +3,8 @@ import { BlockList, isIPv6 } from 'node:net';
 import { isChallenge } from '../core/parse/challenge';
 
 // The polite fetcher (FR-D2, FR-D3, non-negotiable 9): Lastcall User-Agent, one request per host per 5 s (every
-// redirect hop included), 10 s timeout, 2 MB cap, at most 5 redirects, Retry-After honoured, a 5-minute cache (except for the demo shop).
+// redirect hop included), 10 s timeout, 2 MB cap, at most 5 redirects, 429 and Retry-After honoured (a 429 without it backs the
+// host off for 15 minutes), a 5-minute cache (except for the demo shop).
 // No cookies or auth, and a bot wall is `blocked`, never retried. Links come from users' posts, so every hop must
 // resolve to a public address: private, loopback, link-local and metadata addresses are refused (SSRF).
 // shortcut: the cache and backoff live in this process's memory, fine with one app container; move them to SQLite
@@ -18,6 +19,8 @@ export type FetchResult =
       error: 'timeout' | 'network' | 'oversized' | 'blocked' | 'too_many_redirects' | 'rate_limited' | 'private_address';
       redirects: string[];
       status?: number;
+      /** rate_limited only: when the site may be asked again. */
+      retryAt?: Date;
     };
 
 const HOST_SPACING_MS = 5000;
@@ -25,6 +28,8 @@ const TIMEOUT_MS = 10_000;
 const MAX_BODY_BYTES = 2_097_152;
 const MAX_REDIRECTS = 5;
 const CACHE_MS = 5 * 60_000;
+/** A 429 that doesn't say how long to wait: one check cycle (CHECK_EVERY_MINUTES). */
+const DEFAULT_BACKOFF_MS = 15 * 60_000;
 const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
 /** Outcomes that a retry within minutes would only repeat. Timeouts and network errors are retried. */
 const CACHED_ERRORS = ['oversized', 'blocked', 'too_many_redirects', 'private_address'];
@@ -96,8 +101,7 @@ export function createFetcher(deps: {
 
   /** One request, after this host's 5 s slot; `undefined` when the host is backed off. */
   async function politeGet(url: string): Promise<Response | undefined> {
-    // `shop.com` and `www.shop.com` are one site for spacing and backoff.
-    const host = new URL(url).host.replace(/^www\./, '');
+    const host = hostOf(url);
     const nowMs = deps.now().getTime();
     if ((backedOffUntil.get(host) ?? 0) > nowMs) return undefined;
     // The slot is taken before waiting, so concurrent calls to one host queue up 5 s apart.
@@ -121,7 +125,7 @@ export function createFetcher(deps: {
       for (;;) {
         if (!(await isPublic(current))) return { ok: false, error: 'private_address', redirects };
         const res = await politeGet(current);
-        if (!res) return { ok: false, error: 'rate_limited', redirects };
+        if (!res) return { ok: false, error: 'rate_limited', redirects, retryAt: new Date(backedOffUntil.get(hostOf(current))!) };
         const location = res.headers.get('location');
         if (REDIRECT_STATUSES.includes(res.status) && location) {
           await res.body?.cancel();
@@ -133,9 +137,10 @@ export function createFetcher(deps: {
           }
           continue;
         }
-        if (retryAfter(res, deps.now()) !== undefined) {
+        const until = retryAfter(res, deps.now());
+        if (until !== undefined) {
           await res.body?.cancel();
-          return { ok: false, error: 'rate_limited', status: res.status, redirects };
+          return { ok: false, error: 'rate_limited', status: res.status, redirects, retryAt: new Date(until) };
         }
         const contentType = res.headers.get('content-type') ?? '';
         // An HTML answer is read even on a peek: only its body can show a 200 challenge page.
@@ -162,7 +167,7 @@ export function createFetcher(deps: {
     for (const [host, until] of backedOffUntil) if (until <= nowMs) backedOffUntil.delete(host);
     for (const [host, next] of nextAllowed) if (next <= nowMs) nextAllowed.delete(host);
 
-    if (deps.uncachedHost !== undefined && new URL(url).host.replace(/^www\./, '') === deps.uncachedHost) return get(url, options);
+    if (deps.uncachedHost !== undefined && hostOf(url) === deps.uncachedHost) return get(url, options);
     const key = options.follow ? `${url} (resolve)` : options.peek ? `${url} (peek)` : url;
     const hit = cache.get(key);
     if (hit) return hit.result;
@@ -172,13 +177,19 @@ export function createFetcher(deps: {
   };
 }
 
-/** For a 429 or 503 carrying `Retry-After` (seconds or an HTTP date): when the host may be asked again. */
+/** `shop.com` and `www.shop.com` are one site for spacing and backoff. */
+const hostOf = (url: string) => new URL(url).host.replace(/^www\./, '');
+
+/**
+ * When the host may be asked again: a 429 or 503 carrying `Retry-After` (seconds or an HTTP date), or any 429, which
+ * says "too many requests" whether or not it says for how long. A 503 without it is the site's own trouble.
+ */
 function retryAfter(res: Response, now: Date): number | undefined {
   if (res.status !== 429 && res.status !== 503) return undefined;
   const header = res.headers.get('retry-after');
-  if (header === null) return undefined;
-  const seconds = /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - now.getTime();
-  return Number.isNaN(seconds) ? undefined : now.getTime() + Math.max(seconds, 0);
+  const ms = header === null ? NaN : /^\d+$/.test(header.trim()) ? Number(header) * 1000 : Date.parse(header) - now.getTime();
+  if (!Number.isNaN(ms)) return now.getTime() + Math.max(ms, 0);
+  return res.status === 429 ? now.getTime() + DEFAULT_BACKOFF_MS : undefined;
 }
 
 /** The body as text, or null once it passes the cap (the rest is never read). */

@@ -1,3 +1,4 @@
+import { reasonWords } from '../core/evidence';
 import { heldTagName } from '../core/edits/edits';
 import { FEED_CHECKERS, route } from '../core/url/links';
 import { postVerdict } from '../core/verdict/decide';
@@ -8,6 +9,7 @@ import { BUSY, curly, DocLink, Layout, Notice, type Tone, utcTime } from './page
 import { readsLabel, ReadsChip } from './coverage';
 import { Brand } from './brands';
 import { serviceName } from './service';
+import { SYNC_WINDOW_MS } from '../sync/sync';
 
 export type Badge = 'Not checked yet' | 'No link' | 'Fresh' | 'Stale' | "Can't check" | 'Checking' | 'Held';
 export type DayGroup = { day: string; label: string; rows: TimelineRow[] };
@@ -21,6 +23,10 @@ export type Summary = {
   rateLimitedMinutes?: number;
   /** A sync of this user is running right now. */
   syncing?: boolean;
+  /** How long until Sync with Buffer may run again (the app-open pause). */
+  syncWait?: number;
+  /** The budget has paused app-open syncs, and so Sync with Buffer. */
+  syncPaused?: boolean;
 };
 
 export const BADGES: Badge[] = ['Stale', 'Held', "Can't check", 'Checking', 'Not checked yet', 'Fresh', 'No link'];
@@ -40,19 +46,19 @@ const VERDICT_BADGE: Record<ReturnType<typeof postVerdict>, Badge> = {
  * next. `info` is for "nothing went wrong, and here's why nothing happened"; `problem` only when something failed.
  */
 const NOTICES = {
-  held: ['done', 'Held.', 'It’s in your Buffer drafts and won’t publish. Lastcall puts it back when the link is true again.'],
+  held: ['done', 'Held.', 'It’s in your Buffer drafts and won’t publish. Lastcall puts it back when the link is Fresh again.'],
   restored: ['done', 'Restored.', 'It’s back in your Buffer queue at its original time.'],
-  released: ['info', 'Left as you changed it.', 'This post changed in Buffer, so Lastcall let it go and touched nothing.'],
+  released: ['info', 'Released.', 'You changed this post in Buffer, so Lastcall let go of its hold and touched nothing.'],
   restored_slot: ['done', 'Restored to the next free slot.', 'Its original time had passed or was too close, so it took the next slot in its channel’s schedule.'],
   cant_restore: ['problem', 'Couldn’t restore this post.', 'It’s safe in your Buffer drafts. The reason is on the post below.'],
-  ignored: ['done', 'Link ignored.', 'The post’s badge no longer counts it.'],
-  watching: ['done', 'Watching this link again.', 'It counts toward the post’s badge.'],
+  ignored: ['done', 'Link ignored.', 'It no longer counts toward the post’s badge.'],
+  watching: ['done', 'Watching this link again.', 'It counts toward the post’s badge again.'],
   changed: ['info', 'This post changed in Buffer.', 'Lastcall didn’t act on it. Reload to see the latest, then try again.'],
   not_stale: ['info', 'Nothing to hold.', 'Only Stale posts can be held, and this one isn’t Stale now.'],
   already_held: ['info', 'Already held.', 'This post is already in your Buffer drafts.'],
   not_held: ['info', 'Not held any more.', 'Reload to see where this post is now.'],
   failed: ['problem', 'Buffer didn’t confirm the change.', 'Nothing is lost: Lastcall checks the post again within a minute and this page updates.'],
-  sample_created: ['done', 'Sample post created.', 'It’s scheduled 6 months ahead. Change its item in the demo shop, then watch this page.'],
+  sample_created: ['done', 'Sample post created.', 'Press Open demo shop on the post, then break the item with the Lastcall demo control at the bottom of its page. Keep this tab open to watch the post turn Stale, then Held.'],
   samples_deleted: ['done', 'Sample posts deleted.', 'They’re gone from your Buffer queue.'],
   checked: ['done', 'Checked your links.', ''],
   swapped: ['done', 'Link swapped.', 'The post is back at its original time, with the new link.'],
@@ -66,6 +72,9 @@ const NOTICES = {
   swap_in_card: ['info', 'Edit this link in Buffer.', 'It’s also in the post’s link card, which Lastcall never changes.'],
   swap_not_in_text: ['info', 'Edit this link in Buffer.', 'It isn’t in the post’s words (it may be in a link card), so Lastcall can’t swap it.'],
   check_wait: ['info', 'Checked a moment ago.', 'Links were checked less than 5 minutes ago. The button shows when you can check again.'],
+  synced: ['done', 'Synced with Buffer.', 'This is your queue for the next 30 days, as Buffer has it now.'],
+  sync_wait: ['info', 'Synced a moment ago.', 'Lastcall syncs at most once every 5 minutes, so every user gets a fair share of the Buffer allowance. The button shows when you can sync again.'],
+  sync_paused: ['info', 'Syncing is paused for now.', 'Lastcall’s shared Buffer allowance is nearly used up. Holds and restores still work, and syncing resumes on its own.'],
 } as const satisfies Record<string, readonly [Tone, string, string]>;
 export type NoticeCode = keyof typeof NOTICES;
 
@@ -154,7 +163,7 @@ export function stakes(row: TimelineRow, badge: Badge, now: Date): string | unde
     const at = wait && formatter(row.timezone, HH_MM).format(new Date(wait.at));
     if (wait?.kind === 'paused') return `Automatic restores on sample posts are paused until ${at} (3 a day). Restore it by hand any time.`;
     if (wait?.kind === 'confirming') return `Fresh again. One more check at ${at}, then Lastcall puts it back.`;
-    return "It won't publish. Lastcall puts it back when the link is fresh.";
+    return "It won't publish. Lastcall puts it back when the link is Fresh again.";
   }
   return badge === "Can't check" ? "Lastcall won't act on this post." : undefined;
 }
@@ -327,7 +336,7 @@ export function evidenceSentence(link: LinkEvidence): string {
   const v = link.verdict;
   if (!v) return 'Not checked yet.';
   if (v.needsConfirmation) return `The page looked gone at ${at(v.needsConfirmation)}. Lastcall checks again before calling it Stale.`;
-  if (v.verdict === 'cant_check') return `Lastcall couldn’t read this link at ${at(v.decidedAt)}: ${v.reason}.`;
+  if (v.verdict === 'cant_check') return `Lastcall couldn’t read this link at ${at(v.decidedAt)}: ${reasonWords(v.reason)}.`;
   const e = link.evidence.find((x) => x.tier === v.tierUsed) ?? link.evidence[0];
   if (!e) return `${verdictText(link)} at ${at(v.decidedAt)}.`;
   if (v.verdict === 'fresh' && v.tierUsed === 3) return `The page loaded at ${at(e.fetchedAt)}. It says nothing about stock or status.`;
@@ -346,10 +355,10 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
   return (
     <section class={`link-evidence v-${link.ignored ? 'ignored' : (value ?? 'none')}`}>
       <div class="ev-head">
-        <p class="ev-url">{link.displayUrl}</p>
-        <a class="button small ghost" href={redirect ?? link.displayUrl} target="_blank" rel="noopener noreferrer">
+        <a class="ev-url" href={link.displayUrl} target="_blank" rel="noopener noreferrer">
+          {link.displayUrl}
           <Icon name="arrow-square-out" />
-          Open link
+          <span class="sr"> (opens in a new tab)</span>
         </a>
       </div>
       <p class="ev-says">
@@ -364,7 +373,11 @@ function LinkFacts({ postId, link, csrf }: { postId: string; link: LinkEvidence;
           {redirect && (
             <>
               <dt>Redirects to</dt>
-              <dd class="ev-wrap">{redirect}</dd>
+              <dd class="ev-wrap">
+                <a href={redirect} target="_blank" rel="noopener noreferrer">
+                  {redirect}
+                </a>
+              </dd>
             </>
           )}
           <dt>Read by</dt>
@@ -508,11 +521,11 @@ export const BADGE_CHIP: Record<Badge, [string, IconName]> = {
 
 /** What each status means, as its chip's tooltip: a line, and what happens next. Shown on hover; the docs say it too. */
 export const BADGE_TIP: Record<Badge, [string, string]> = {
-  Fresh: ['Every link is still true', 'Read from the platform or the page’s own data'],
+  Fresh: ['Every link is still true', 'Read at the source, or for a plain page, the page still loads'],
   Stale: ['A link stopped being true', 'Hold it, or let a rule hold it for you'],
-  Held: ['In your Buffer drafts', 'Lastcall puts it back when the link is true again'],
-  "Can't check": ['The site didn’t let Lastcall read it', 'Lastcall never acts on these'],
-  Checking: ['Confirming what Lastcall saw', 'A second check follows within minutes'],
+  Held: ['In your Buffer drafts', 'Lastcall puts it back when the link is Fresh again'],
+  "Can't check": ['Lastcall couldn’t read the link', 'So it never acts on this post'],
+  Checking: ['The page showed one sign of going Stale', 'Checked again 10 minutes later before it can turn Stale'],
   'Not checked yet': ['Waiting for its first check', 'Usually within a few minutes of a sync'],
   'No link': ['Nothing to check', 'This post has no links'],
 };
@@ -671,11 +684,12 @@ function PostRow({ row, csrf, now, open }: { row: TimelineRow; csrf: string; now
             </button>
           </form>
         ))}
-        {shopLink && badge !== 'Held' && (
+        {/* Held, the shop is where the judge undoes the break and watches the restore */}
+        {shopLink && (
           <p class="problem">
             <a href={shopLink} target="_blank" rel="noopener">
               <Icon name="storefront" />
-              Open demo shop
+              {badge === 'Held' ? 'Undo it in the demo shop' : 'Open demo shop'}
             </a>
           </p>
         )}
@@ -876,7 +890,9 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
   const linkCount = inMonth.reduce((n, d) => n + d.links.length, 0);
   const postCount = new Set(inMonth.flatMap((d) => d.links.map((l) => l.postId))).size;
   // Sync reads 30 days ahead: further out, the only posts Lastcall knows are its own samples
-  const beyondSync = Date.parse(`${cal.month}-01T00:00:00Z`) > now.getTime() + 30 * DAY_MS;
+  const beyondSync = Date.parse(`${cal.month}-01T00:00:00Z`) > now.getTime() + SYNC_WINDOW_MS;
+  // The month the window ends in: its later days look empty, so say where reading stops
+  const edge = !beyondSync && Date.parse(`${cal.next}-01T00:00:00Z`) > now.getTime() + SYNC_WINDOW_MS && syncEnd(now, rows[0]?.timezone ?? 'UTC').words;
   const jump = cal.nextPost && formatter(cal.nextPost.timezone, { weekday: 'short', day: 'numeric', month: 'short' }).format(new Date(cal.nextPost.dueAt));
   return (
     <section id="live-calendar" class="cal-wrap" aria-labelledby="cal-title">
@@ -914,7 +930,8 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
           <b>{postCount}</b> {postCount === 1 ? 'post' : 'posts'} with links · <b>{linkCount}</b> {linkCount === 1 ? 'link' : 'links'} this month
         </p>
       </header>
-      {beyondSync && <p class="cal-note">Lastcall reads your queue 30 days ahead. This far out, only its sample posts show.</p>}
+      {beyondSync && <p class="cal-note">Lastcall reads 30 days ahead, so only sample posts show this far out. Posts you schedule here appear once they’re within 30 days.</p>}
+      {edge && <p class="cal-note">Lastcall reads your queue up to {edge}. Later posts appear as they come within 30 days.</p>}
       {postCount === 0 && <p class="cal-empty">No posts with links this month.</p>}
       <ol class="cal" data-swap-cells>
         {days.map((d, i) => {
@@ -1009,41 +1026,75 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
   );
 }
 
-/** Opening or reloading the Timeline syncs once the last sync is this old (ADR-0007's app-open sync). */
-const RELOAD_SYNC_MS = 5 * 60_000;
+/** The last day sync reads, as "9 Dec" in the queue's zone: a post due later isn't in Lastcall yet. */
+const syncEnd = (now: Date, zone: string) => {
+  const end = new Date(now.getTime() + SYNC_WINDOW_MS);
+  // The day alone ("2026-12-09"), never the instant: the live page compares HTML every 3 seconds, and a time that moves
+  // with the clock would redraw the board on every tick
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(end);
+  return { day, words: formatter(zone, { day: 'numeric', month: 'short' }).format(end) };
+};
 
-/**
- * When the queue is read from Buffer again. A reload does it, once 5 minutes have passed since the last sync, so a post
- * changed in Buffer shows on the next reload; the 3-hourly background sync (the tooltip) is only for when nobody looks.
- */
-function ReloadSyncs({ lastSyncAt, nextSyncAt, now }: { lastSyncAt: Date; nextSyncAt?: Date | undefined; now: Date }) {
-  const from = new Date(lastSyncAt.getTime() + RELOAD_SYNC_MS);
-  const background = nextSyncAt ? `Without a reload: ${dueIn(now, nextSyncAt.toISOString())}` : 'Without a reload: on the next background sync';
-  return (
-    <span>
-      Reload syncs{' '}
-      <time datetime={from.toISOString()} data-tip="Changed a post in Buffer? Reload to see it" data-tip-sub={background} tabindex={0}>
-        {from <= now ? 'now' : dueIn(now, from.toISOString())}
-      </time>
-    </span>
-  );
-}
-
-/** Sync and check times in words, with the exact UTC time a hover away. */
-function Times({ summary, now }: { summary: Summary; now: Date }) {
-  const { lastSyncAt, nextSyncAt, nextCheckAt } = summary;
+/** Sync and check times in words, with the exact UTC time a hover away, and how far ahead Lastcall reads. */
+function Times({ summary, now, zone }: { summary: Summary; now: Date; zone: string }) {
+  const { lastSyncAt, nextCheckAt } = summary;
   const at = (label: string, when: Date, words: string) => (
     <time datetime={when.toISOString()} data-tip={label} data-tip-sub={utcTime(when)} tabindex={0}>
       {words}
     </time>
   );
+  const { day, words } = syncEnd(now, zone);
   return (
     <p class="times">
       <Icon name="clock" />
       <span>{lastSyncAt ? <>Synced {at('Last sync', lastSyncAt, ago(now, lastSyncAt))}</> : 'Not synced yet'}</span>
-      {lastSyncAt && <ReloadSyncs lastSyncAt={lastSyncAt} nextSyncAt={nextSyncAt} now={now} />}
+      <span>
+        Reads Buffer up to{' '}
+        <time datetime={day} data-tip="Lastcall reads the next 30 days of your queue" data-tip-sub="A post scheduled later shows up here once it’s within 30 days" tabindex={0}>
+          {words}
+        </time>
+      </span>
       {nextCheckAt && <span>Next check {at('Next check', nextCheckAt, dueIn(now, nextCheckAt.toISOString()))}</span>}
+      <span>
+        <DocLink to="getting-started#how-often">How often?</DocLink>
+      </span>
     </p>
+  );
+}
+
+/**
+ * Sync with Buffer: the app-open sync on request, so a post just scheduled in Buffer shows now. It shares that sync's
+ * 5-minute pause (reloading syncs too) and the budget's say, and says it spends the shared Buffer allowance.
+ */
+function SyncNow({ summary, csrf, now, calendar, month }: { summary: Summary; csrf: string; now: Date; calendar: boolean; month?: string | undefined }) {
+  if (summary.syncPaused) {
+    return (
+      <button type="button" class="small check-now" disabled data-tip="Syncing is paused for now" data-tip-sub="Lastcall’s shared Buffer allowance is nearly used up. It resumes on its own">
+        <Icon name="pause-circle" />
+        Sync paused
+      </button>
+    );
+  }
+  const wait = summary.syncWait ?? 0;
+  if (wait > 0) {
+    return (
+      <button type="button" class="small check-now" disabled data-tip="Lastcall syncs at most every 5 minutes" data-tip-sub="Reloading this page syncs too, once the 5 minutes are up">
+        <Icon name="clock" />
+        Sync again in {Math.ceil(wait / 60_000)} min
+      </button>
+    );
+  }
+  const next = summary.nextSyncAt ? dueIn(now, summary.nextSyncAt.toISOString()) : 'on its own, later';
+  return (
+    <form method="post" action="/sync" class="check-now" {...BUSY}>
+      <input type="hidden" name="csrf" value={csrf} />
+      {calendar && <input type="hidden" name="view" value="calendar" />}
+      {calendar && month && <input type="hidden" name="month" value={month} />}
+      <button type="submit" class="small ghost" data-tip="Read your queue from Buffer now" data-tip-sub={`Costs 1 request per organization from the Buffer allowance all Lastcall users share. Next automatic sync: ${next}`}>
+        <Icon name="arrows-clockwise" />
+        Sync with Buffer
+      </button>
+    </form>
   );
 }
 
@@ -1062,8 +1113,8 @@ function CheckNow({ csrf, waitMs, calendar, month }: { csrf: string; waitMs: num
       <input type="hidden" name="csrf" value={csrf} />
       {calendar && <input type="hidden" name="view" value="calendar" />}
       {calendar && month && <input type="hidden" name="month" value={month} />}
-      <button type="submit" class="small">
-        <Icon name="arrows-clockwise" />
+      <button type="submit" class="small" data-tip="Check every link in your queue now" data-tip-sub="Uses no Buffer requests. Otherwise links are checked every 15 minutes">
+        <Icon name="magnifying-glass" />
         Check links now
       </button>
     </form>
@@ -1135,6 +1186,7 @@ export function TimelinePage(props: {
   const title = said && (props.notice === 'checked' && count !== undefined ? `Checked ${count} ${count === 1 ? 'link' : 'links'}.` : said[1]);
   // P4-02: while a sample is watched or a link waits for its first check, reload from the cache (`live=1` never syncs).
   const rows = groups.flatMap((g) => g.rows);
+  const zone = rows[0]?.timezone ?? 'UTC';
   const loading = summary.syncing === true && rows.length === 0;
   const scan = scanSummary(rows);
   const frozenRows = rows.filter((r) => r.hold?.state === 'held' && r.hold.reason === 'frozen');
@@ -1226,8 +1278,8 @@ export function TimelinePage(props: {
           <div class="tl-empty card">
             <EmptyBoard />
             <div class="empty-copy">
-              <p class="empty-lead">Posts you schedule for the next 30 days appear here.</p>
-              <p class="quiet">See the whole story on a sample post first.</p>
+              <p class="empty-lead">Posts you schedule up to {syncEnd(now, zone).words} appear here. Lastcall reads 30 days ahead.</p>
+              <p class="quiet">Try the whole story on a sample post first.</p>
               <a class="button primary big arrow" href="/try/real">
                 Create a sample post
               </a>
@@ -1240,18 +1292,36 @@ export function TimelinePage(props: {
               <ul class="tally" aria-label="Posts by status">
                 {BADGES.filter((b) => summary.counts[b] > 0).map((b) => {
                   const [chip, icon] = BADGE_CHIP[b];
-                  return (
-                    <li class={`chip ${chip}`} {...tip(b)}>
+                  // Each status jumps to its first post; from the calendar, to that post in the list
+                  const first = rows.find((r) => badgeFor(r) === b);
+                  const body = (
+                    <>
                       <Icon name={icon} />
                       {summary.counts[b]} {curly(b)}
+                    </>
+                  );
+                  return (
+                    <li>
+                      {first ? (
+                        <a class={`chip ${chip}`} href={calendar ? evidenceHref(first.postId) : `#live-post-${first.postId}`} {...tip(b)}>
+                          {body}
+                        </a>
+                      ) : (
+                        <span class={`chip ${chip}`} {...tip(b)}>
+                          {body}
+                        </span>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             )}
             <div class="glance-foot">
-              <Times summary={summary} now={now} />
-              {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} month={props.month} />}
+              <Times summary={summary} now={now} zone={zone} />
+              <div class="glance-actions">
+                <SyncNow summary={summary} csrf={csrf} now={now} calendar={calendar} month={props.month} />
+                {scan.withLinks > 0 && <CheckNow csrf={csrf} waitMs={props.checkWait ?? 0} calendar={calendar} month={props.month} />}
+              </div>
             </div>
           </div>
         )}

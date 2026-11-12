@@ -79,11 +79,24 @@ describe('gatherEvidence', () => {
     expect(evidence.map((e) => e.source)).toEqual(['shopify-feed', 'http']);
   });
 
-  it('a blocked page → one tier-3 none, blocked', async () => {
+  it('a blocked page → one tier-3 none, blocked, with the status that showed it', async () => {
     const url = 'https://walled.test/x';
     const { deps } = setup({ [url]: { ok: false, error: 'blocked', status: 403, redirects: [] } });
     expect(await gatherEvidence(deps, url)).toEqual([
-      { tier: 3, source: 'http', says: 'none', detail: 'blocked', rawExcerpt: '', fetchedAt: NOW },
+      { tier: 3, source: 'http', says: 'none', detail: 'blocked', rawExcerpt: 'HTTP 403', fetchedAt: NOW },
+    ]);
+  });
+
+  it('a shop that asked Lastcall to wait: nothing to act on, and when it may be asked again', async () => {
+    const url = 'https://shop.test/products/tee';
+    const retryAt = new Date(NOW.getTime() + 600_000);
+    const { deps } = setup({
+      'https://shop.test/products/tee.js': { ok: false, error: 'rate_limited', status: 429, redirects: [], retryAt },
+      [url]: { ok: false, error: 'rate_limited', redirects: [], retryAt },
+    });
+    expect(await gatherEvidence(deps, url)).toEqual([
+      { tier: 1, source: 'shopify-feed', says: 'none', detail: 'rate_limited', rawExcerpt: 'HTTP 429', fetchedAt: NOW, retryAt },
+      { tier: 3, source: 'http', says: 'none', detail: 'rate_limited', rawExcerpt: '', fetchedAt: NOW, retryAt },
     ]);
   });
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
+import { renderDigest, renderEmail, type EmailData, type EmailEvent, type PostLine } from './emails';
 
 const APP = 'https://lastcall.example';
 const post: PostLine = {
@@ -42,15 +42,15 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
     const email = renderEmail('media', { ...data, why: 'it answers HTTP 403' }, APP);
     expect(email.subject).toContain('Media problem');
     expect(email.text).toContain('it answers HTTP 403');
-    expect(email.text).toContain('Lastcall changed nothing in Buffer.');
+    expect(email.text).toContain('Lastcall hasn’t changed anything in Buffer.');
   });
 
   it.each<[EmailEvent, string, string[], string[]]>([
-    ['stale', 'Stale: sold out · fake.bsky.social', [HOLD, IGNORE], [RESTORE]],
-    ['held', 'Held: sold out · fake.bsky.social', [RESTORE], [HOLD, IGNORE]],
-    ['restored', 'Restored · fake.bsky.social', [], [HOLD, RESTORE, IGNORE]],
-    ['cant_restore', 'Can’t restore · fake.bsky.social', [RESTORE], [HOLD, IGNORE]],
-    ['heads_up', 'Can’t check a post due soon · fake.bsky.social', [], [HOLD, RESTORE, IGNORE]],
+    ['stale', 'Stale: “Last few tees left” · sold out', [HOLD, IGNORE], [RESTORE]],
+    ['held', 'Held: “Last few tees left” · sold out', [RESTORE], [HOLD, IGNORE]],
+    ['restored', 'Restored: “Last few tees left”', [`${APP}/`], [HOLD, RESTORE, IGNORE]],
+    ['cant_restore', 'Can’t restore: “Last few tees left”', [RESTORE], [HOLD, IGNORE]],
+    ['heads_up', 'Can’t check: “Last few tees left” · due within 2 hours', [`${APP}/`], [HOLD, RESTORE, IGNORE]],
   ])('%s: subject, every FR-G2 field and its action links, in HTML and text', (event, subject, links, absent) => {
     const email = renderEmail(event, data, APP);
 
@@ -69,16 +69,54 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
   it('reconnect: lists the held posts and the sign-in link (TS-8)', () => {
     const email = renderEmail('reconnect', { heldPosts: [post] }, APP);
 
-    expect(email.subject).toBe('Reconnect Lastcall to Buffer');
+    expect(email.subject).toBe('Sign in again: Lastcall lost access to Buffer');
+    expect(email.html).toContain(htmlHref(`${APP}/auth/login`));
     for (const body of [email.html, email.text]) {
       expect(body).toContain(`${APP}/auth/login`);
       expect(body).toContain(post.excerpt);
-      expect(body).toContain('stay in your Buffer drafts until you restore them');
+      expect(body).toContain('They stay there until you restore them');
     }
   });
 
+  it('welcome: what Lastcall now does, the sample post, chat alerts, and that it never publishes or edits', () => {
+    const email = renderEmail('welcome', {}, APP);
+
+    expect(email.subject).toBe('Lastcall is now checking your Buffer queue');
+    for (const body of [email.html, email.text]) {
+      for (const line of ['next 30 days', 'checks every link', 'Stale', 'Fresh', 'never publishes', 'never edits your words', 'Slack', 'Discord']) {
+        expect(body).toContain(line);
+      }
+    }
+    // One main action, the sample post, then chat alerts
+    for (const url of [`${APP}/try/real`, `${APP}/settings#chat`]) expect(email.html).toContain(htmlHref(url));
+    expect(email.html.indexOf(htmlHref(`${APP}/try/real`))).toBeLessThan(email.html.indexOf(htmlHref(`${APP}/settings#chat`)));
+  });
+
+  it('every email links its settings and opens with the news as a hidden preheader', () => {
+    const email = renderEmail('held', { post }, APP);
+    expect(email.html).toContain(htmlHref(`${APP}/settings#emails`));
+    expect(email.html).toMatch(/<div style="display:none[^"]*">This post is in your Buffer drafts now, so it won’t publish/);
+  });
+
+  it('a long post is named by its first words, cut at a word; a Can’t check with no reason shows no blank Why', () => {
+    const long = { ...post, excerpt: 'Last few Harbour tees in medium. Grab one before the weekend!', reason: '' };
+    const email = renderEmail('heads_up', { post: long }, APP);
+    expect(email.subject).toBe('Can’t check: “Last few Harbour tees in medium. Grab…” · due within 2 hours');
+    expect(email.text).not.toMatch(/^Why:/m);
+  });
+
+  it('FR-G3 the digest subject counts what happened, in the glossary words', () => {
+    const items = [
+      { event: 'held' as const, data: { post } },
+      { event: 'held' as const, data: { post } },
+      { event: 'restored' as const, data: { post } },
+      { event: 'heads_up' as const, data: { post } },
+    ];
+    expect(renderDigest(items, APP).subject).toBe('Lastcall digest: 2 Held, 1 Restored, 1 Can’t check');
+  });
+
   it('held without a tag says where to find the post; restored at a slot says why', () => {
-    expect(renderEmail('held', { post, tagless: true }, APP).text).toContain("Buffer didn’t let Lastcall add the held: tag");
+    expect(renderEmail('held', { post, tagless: true }, APP).text).toContain('Buffer didn’t accept the held: tag');
     const restored = renderEmail('restored', { post, restoredAtLocal: 'Mon 2 Nov, 09:00', slot: true }, APP).text;
     expect(restored).toContain('Mon 2 Nov, 09:00');
     expect(restored).toContain('next free slot');
@@ -99,21 +137,21 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
 
   it('the stale text body reads as expected', () => {
     expect(renderEmail('stale', { post }, APP).text).toMatchInlineSnapshot(`
-      "Stale: sold out · fake.bsky.social
+      "Stale: “Last few tees left” · sold out
 
-      Its link is no longer true. Lastcall changed nothing in Buffer.
+      The link in this post is Stale: sold out. The post is still scheduled, and Lastcall hasn’t changed anything in Buffer.
 
       Post: fake.bsky.social on Bluesky, scheduled Sun 1 Nov, 22:30 (America/New_York)
       Text: Last few tees left
       Link: https://shop.example.com/products/tee
-      Why: sold out
       Evidence: Shopify feed: available: false · checked 14:05
 
       Hold this post: https://lastcall.example/confirm?action=hold&post=post_1
 
       Ignore this link: https://lastcall.example/confirm?action=ignore&post=post_1&link=https%3A%2F%2Fshop.example.com%2Fproducts%2Ftee
 
-      Lastcall · Built on the Buffer API"
+      Lastcall · Built on the Buffer API
+      Email settings: https://lastcall.example/settings#emails"
     `);
   });
 });

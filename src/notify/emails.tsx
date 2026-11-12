@@ -1,11 +1,12 @@
 import { raw } from 'hono/html';
 import type { Child } from 'hono/jsx';
 import { serviceName } from '../web/service';
+import type { ChatMessage } from './webhook';
 
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
 
-export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media';
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media' | 'welcome';
 
 /** One post as an email shows it. Times are already in the channel's zone. */
 export type PostLine = {
@@ -33,81 +34,120 @@ export type EmailData = {
 };
 
 type Action = { label: string; url: string };
-type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[]; postOnly?: boolean };
+/** `reasonInLead`: the first line already gives the verdict reason (FR-G2), so the post needs no "Why" line. */
+type Content = { subject: string; lead: string[]; actions: Action[]; list?: PostLine[]; postOnly?: boolean; reasonInLead?: boolean };
 
 const confirm = (appBaseUrl: string, query: Record<string, string>) => `${appBaseUrl}/confirm?${new URLSearchParams(query).toString()}`;
 
+/** The post as a subject names it: its first words, quoted, or its channel when it has no text. */
+function postName(post: PostLine | undefined): string {
+  if (!post) return 'a post';
+  const words = post.excerpt.replace(/\s+/g, ' ').trim();
+  if (!words) return `your ${post.channelName} post`;
+  if (words.length <= 40) return `“${words}”`;
+  const cut = words.slice(0, 40);
+  const space = cut.lastIndexOf(' ');
+  return `“${(space > 20 ? cut.slice(0, space) : cut.slice(0, 39)).replace(/[\s,.;:!?]+$/, '')}…”`;
+}
+
+/** Each email's words. Subject: what happened to which post. First line: the news. First action: the one thing to do. */
 function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Content {
   const post = data.post;
-  const channel = post?.channelName ?? 'your queue';
-  const hold = post?.holdId === undefined ? [] : [{ label: 'Restore this post', url: confirm(appBaseUrl, { action: 'restore', hold: String(post.holdId) }) }];
+  const name = postName(post);
+  const because = post?.reason ? ` · ${post.reason}` : '';
+  const timeline: Action = { label: 'Open your Timeline', url: `${appBaseUrl}/` };
+  const restore = post?.holdId === undefined ? [] : [{ label: 'Restore now', url: confirm(appBaseUrl, { action: 'restore', hold: String(post.holdId) }) }];
   switch (event) {
     case 'stale': {
-      const actions: Action[] = post ? [{ label: 'Hold this post', url: confirm(appBaseUrl, { action: 'hold', post: post.postId }) }] : [];
+      const actions: Action[] = post ? [{ label: 'Hold this post', url: confirm(appBaseUrl, { action: 'hold', post: post.postId }) }] : [timeline];
       if (post?.matchKey) actions.push({ label: 'Ignore this link', url: confirm(appBaseUrl, { action: 'ignore', post: post.postId, link: post.matchKey }) });
-      const lead = ['Its link is no longer true. Lastcall changed nothing in Buffer.'];
-      if (data.couldNotHold) lead.push(`Automatic hold refused by Buffer: ${data.couldNotHold}`);
-      return { subject: `Stale: ${post?.reason ?? 'link'} · ${channel}`, lead, actions };
+      const lead = [`The link in this post is Stale${post?.reason ? `: ${post.reason}` : ''}. The post is still scheduled, and Lastcall hasn’t changed anything in Buffer.`];
+      if (data.couldNotHold) lead.push(`Lastcall tried to hold it, but Buffer refused: ${data.couldNotHold}`);
+      return { subject: `Stale: ${name}${because}`, lead, actions, reasonInLead: true };
     }
     case 'held': {
-      const lead = ['Moved to your Buffer drafts. It won’t publish while its link is stale.'];
-      if (data.tagless) lead.push('Buffer didn’t let Lastcall add the held: tag. Look for it in Drafts.');
-      lead.push('Back at its time when the link is fresh.');
-      return { subject: `Held: ${post?.reason ?? 'link'} · ${channel}`, lead, actions: hold };
+      const lead = [
+        `This post is in your Buffer drafts now, so it won’t publish while its link is Stale${post?.reason ? ` (${post.reason})` : ''}. It goes back at its time once the link is Fresh again.`,
+      ];
+      if (data.tagless) lead.push('Buffer didn’t accept the held: tag, so look for it in Drafts without one.');
+      return { subject: `Held: ${name}${because}`, lead, actions: restore.length ? restore : [timeline], reasonInLead: true };
     }
     case 'restored': {
       const at = data.restoredAtLocal ?? post?.dueAtLocal ?? '';
-      const lead = [`Back in your Buffer queue for ${at}.`];
-      if (data.slot) lead.push('Its original time had passed: it took the next free slot in the posting schedule.');
-      return { subject: `Restored · ${channel}`, lead, actions: [] };
+      const lead = [`This post is back in your Buffer queue for ${at}.`];
+      if (data.slot) lead.push('Its original time had passed, so it took the next free slot in the posting schedule.');
+      return { subject: `Restored: ${name}`, lead, actions: [timeline] };
     }
     case 'cant_restore':
       return {
-        subject: `Can’t restore · ${channel}`,
+        subject: `Can’t restore: ${name}`,
         lead: [
-          `Can’t put it back: ${data.why ?? 'Buffer refused the change'}.`,
-          'It stays in your Buffer drafts. Set a time in Buffer, or try again here.',
+          `Lastcall couldn’t put this post back in your queue: ${data.why ?? 'Buffer refused the change'}. It’s still in your Buffer drafts.`,
+          'Set a time for it in Buffer, or try again from Lastcall.',
         ],
-        actions: hold,
+        actions: restore.length ? [{ label: 'Try again', url: restore[0]!.url }] : [timeline],
       };
     case 'heads_up':
       return {
-        subject: `Can’t check a post due soon · ${channel}`,
-        lead: ['Couldn’t check its link twice in a row, and it’s due within 2 hours. Lastcall won’t act on it.'],
-        actions: [],
+        subject: `Can’t check: ${name} · due within 2 hours`,
+        lead: ['Lastcall couldn’t check this post’s link twice in a row, and the post publishes within 2 hours. Lastcall never holds a post it can’t check, so open the link yourself before then.'],
+        actions: [timeline],
       };
     case 'media':
       return {
-        subject: `Media problem · ${channel}`,
-        lead: [`An image or video may not publish: ${data.why ?? 'it could not be read'}. Lastcall changed nothing in Buffer.`],
-        actions: [],
+        subject: `Media problem: ${name}`,
+        lead: [`An image or video in this post may not publish: ${data.why ?? 'it could not be read'}. Lastcall hasn’t changed anything in Buffer.`],
+        actions: [timeline],
         postOnly: true,
       };
     case 'reconnect':
       return {
-        subject: 'Reconnect Lastcall to Buffer',
+        subject: 'Sign in again: Lastcall lost access to Buffer',
         lead: [
-          'Lastcall lost its connection to Buffer. Checks and holds have stopped.',
-          `Sign in again to resume: ${appBaseUrl}/auth/login`,
-          ...(data.heldPosts?.length ? ['These posts stay in your Buffer drafts until you restore them, here or in Buffer:'] : []),
+          'Lastcall can’t reach your Buffer account any more, so it has stopped checking links and holding or restoring posts. Sign in again to start it.',
+          ...(data.heldPosts?.length ? ['These posts are in your Buffer drafts. They stay there until you restore them, here or in Buffer:'] : []),
         ],
         actions: [{ label: 'Sign in again', url: `${appBaseUrl}/auth/login` }],
         list: data.heldPosts ?? [],
       };
+    case 'welcome':
+      return {
+        subject: 'Lastcall is now checking your Buffer queue',
+        lead: [
+          'Lastcall now reads the next 30 days of your Buffer queue and checks every link in it until each post publishes.',
+          'If a link goes Stale (sold out, job closed, event cancelled, page or video gone), you’ll hear about it. Hold the post with one click, or let a rule in Settings hold it for you. When the link is Fresh again, the post goes back at its time. Lastcall never publishes and never edits your words.',
+          'See it happen in about two minutes with a sample post. Prefer Slack or Discord to email? Connect them in Settings.',
+        ],
+        actions: [
+          { label: 'Try a sample post', url: `${appBaseUrl}/try/real` },
+          { label: 'Set up Slack or Discord alerts', url: `${appBaseUrl}/settings#chat` },
+        ],
+      };
   }
 }
 
-/** `postOnly` is for a change that isn't about the post's link: the link's reason and evidence would contradict it. */
-const postFields = (p: PostLine, postOnly = false): [string, string][] => [
+/** ADR-0012: the chat alert for one change, in the email's words: the subject, the news, the post, its link and the first action. */
+export function chatMessage(event: EmailEvent, data: EmailData, appBaseUrl: string): ChatMessage {
+  const c = content(event, data, appBaseUrl);
+  const post = event === 'reconnect' ? undefined : data.post;
+  const lines = [c.lead[0]!, ...(post ? [`“${post.excerpt}”`, `${post.channelName} · ${post.dueAtLocal}`, ...(c.postOnly ? [] : [post.evidenceLine])] : [])];
+  return { title: c.subject.replace(/[\r\n]+/g, ' '), lines, ...(post?.link && !c.postOnly && { link: post.link }), action: c.actions[0]! };
+}
+
+/**
+ * `postOnly` is for a change that isn't about the post's link: the link's reason and evidence would contradict it.
+ * A link field with nothing in it (no reason on a Can't check) is left out rather than shown blank.
+ */
+const postFields = (p: PostLine, postOnly = false, reasonInLead = false): [string, string][] => [
   ['Post', `${p.channelName} on ${serviceName(p.network)}, scheduled ${p.dueAtLocal}`],
   ['Text', p.excerpt],
   ...(postOnly
     ? []
     : ([
         ['Link', p.link],
-        ['Why', p.reason],
+        ...(reasonInLead ? [] : [['Why', p.reason]]),
         ['Evidence', p.evidenceLine],
-      ] as [string, string][])),
+      ] as [string, string][]).filter(([, value]) => value !== '')),
 ];
 
 // The app's look, in what mail clients keep: tables, inline styles, a web font with a system fallback. A black band
@@ -125,7 +165,8 @@ const FOOTER = 'Lastcall · Built on the Buffer API';
 const CHIP: Record<EmailEvent, { word: string; fg: string; bg: string; rule: string }> = {
   stale: { word: 'Stale', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   cant_restore: { word: 'Can’t restore', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
-  reconnect: { word: 'Reconnect', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  reconnect: { word: 'Sign in again', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  welcome: { word: 'Watching your queue', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   media: { word: 'Media problem', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   heads_up: { word: 'Can’t check', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   held: { word: 'Held', fg: '#c80062', bg: '#ffe8f3', rule: '#ff2e93' },
@@ -133,9 +174,9 @@ const CHIP: Record<EmailEvent, { word: string; fg: string; bg: string; rule: str
 };
 
 /** The post as the app's ticket: when, big; where; the words; then the link, why and evidence as labelled lines. */
-function Ticket({ post, postOnly, event }: { post: PostLine; postOnly?: boolean | undefined; event: EmailEvent }) {
+function Ticket({ post, postOnly, reasonInLead, event }: { post: PostLine; postOnly?: boolean | undefined; reasonInLead?: boolean | undefined; event: EmailEvent }) {
   const chip = CHIP[event];
-  const [, ...rest] = postFields(post, postOnly);
+  const [, ...rest] = postFields(post, postOnly, reasonInLead);
   const details = rest.filter(([label]) => label !== 'Text');
   return (
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style={`margin:20px 0;border-collapse:separate;border:1px solid ${RULE};border-left:4px solid ${chip.rule};border-radius:12px`}>
@@ -192,7 +233,7 @@ function Body({ c, post, event }: { c: Content; post?: PostLine | undefined; eve
       {c.lead.map((line, i) => (
         <p style={`margin:${i === 0 ? '12px' : '6px'} 0 0;font:400 16px/1.5 ${FONT};color:${i === 0 ? INK : INK_2}`}>{line}</p>
       ))}
-      {post && <Ticket post={post} postOnly={c.postOnly} event={event} />}
+      {post && <Ticket post={post} postOnly={c.postOnly} reasonInLead={c.reasonInLead} event={event} />}
       {c.list?.map((p) => <Ticket post={p} event={event} />)}
       {c.actions.length > 0 && (
         <p style="margin:4px 0 0">
@@ -207,7 +248,8 @@ function Body({ c, post, event }: { c: Content; post?: PostLine | undefined; eve
   );
 }
 
-function Page({ title, appBaseUrl, children }: { title: string; appBaseUrl: string; children: Child }) {
+/** `preheader` is the line mail clients show after the subject in the inbox list: the email's news. */
+function Page({ title, preheader, appBaseUrl, children }: { title: string; preheader: string; appBaseUrl: string; children: Child }) {
   return (
     <>
       {raw('<!doctype html>')}
@@ -219,6 +261,7 @@ function Page({ title, appBaseUrl, children }: { title: string; appBaseUrl: stri
           <title>{title}</title>
         </head>
         <body style={`margin:0;padding:0;background:#f4f4f4;color:${INK};font:400 16px/1.55 ${FONT}`}>
+          <div style="display:none;max-height:0;overflow:hidden;mso-hide:all">{preheader}</div>
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f4">
             <tr>
               <td align="center" style="padding:24px 12px">
@@ -236,7 +279,12 @@ function Page({ title, appBaseUrl, children }: { title: string; appBaseUrl: stri
                     </td>
                   </tr>
                   <tr>
-                    <td style={`padding:12px 22px;border-top:1px solid ${RULE};font:400 13px/1.5 ${FONT};color:${INK_3}`}>{FOOTER}</td>
+                    <td style={`padding:12px 22px;border-top:1px solid ${RULE};font:400 13px/1.5 ${FONT};color:${INK_3}`}>
+                      {FOOTER} ·{' '}
+                      <a href={`${appBaseUrl}/settings#emails`} style={`color:${INK_3};text-decoration:underline`}>
+                        Email settings
+                      </a>
+                    </td>
                   </tr>
                 </table>
               </td>
@@ -249,7 +297,7 @@ function Page({ title, appBaseUrl, children }: { title: string; appBaseUrl: stri
 }
 
 function textBody(c: Content, post: PostLine | undefined): string[] {
-  const block = (p: PostLine) => postFields(p, c.postOnly).map(([label, value]) => `${label}: ${value}`).join('\n');
+  const block = (p: PostLine) => postFields(p, c.postOnly, c.reasonInLead).map(([label, value]) => `${label}: ${value}`).join('\n');
   return [
     ...c.lead,
     ...(post ? ['', block(post)] : []),
@@ -265,22 +313,38 @@ export function renderEmail(event: EmailEvent, data: EmailData, appBaseUrl: stri
   c.subject = c.subject.replace(/[\r\n]+/g, ' ');
   const post = event === 'reconnect' ? undefined : data.post;
   const html = (
-    <Page title={c.subject} appBaseUrl={appBaseUrl}>
+    <Page title={c.subject} preheader={c.lead[0]!} appBaseUrl={appBaseUrl}>
       <p style="margin:12px 0 0">
         <Chip event={event} reason={data.post?.reason} />
       </p>
       <Body c={c} post={post} event={event} />
     </Page>
   );
-  return { subject: c.subject, html: String(html), text: [c.subject, '', ...textBody(c, post), '', FOOTER].join('\n') };
+  return { subject: c.subject, html: String(html), text: [c.subject, '', ...textBody(c, post), '', footerText(appBaseUrl)].join('\n') };
 }
 
-/** FR-G3: every queued change in one email, each as its own email would read. */
+const footerText = (appBaseUrl: string) => `${FOOTER}\nEmail settings: ${appBaseUrl}/settings#emails`;
+
+/** The digest subject's words, in this order: the glossary's badge words. */
+const DIGEST_ORDER: [EmailEvent, string][] = [
+  ['stale', 'Stale'],
+  ['held', 'Held'],
+  ['restored', 'Restored'],
+  ['cant_restore', 'Can’t restore'],
+  ['heads_up', 'Can’t check'],
+  ['media', 'Media problem'],
+];
+
+/** FR-G3: every queued change in one email, each as its own email would read. The subject counts them: "2 Held, 1 Restored". */
 export function renderDigest(items: { event: EmailEvent; data: EmailData }[], appBaseUrl: string): { subject: string; html: string; text: string } {
-  const subject = `Lastcall digest: ${items.length} ${items.length === 1 ? 'change' : 'changes'}`;
+  const counts = DIGEST_ORDER.flatMap(([event, word]) => {
+    const n = items.filter((i) => i.event === event).length;
+    return n ? [`${n} ${word}${event === 'media' && n > 1 ? 's' : ''}`] : [];
+  });
+  const subject = `Lastcall digest: ${counts.join(', ')}`;
   const sections = items.map(({ event, data }) => ({ event, c: content(event, data, appBaseUrl), post: data.post }));
   const html = (
-    <Page title={subject} appBaseUrl={appBaseUrl}>
+    <Page title={subject} preheader="What changed in your scheduled posts, one post at a time." appBaseUrl={appBaseUrl}>
       {sections.map(({ event, c, post }) => (
         <>
           <h2 style={`margin:28px 0 0;padding-top:20px;border-top:1px solid ${RULE};font:600 17px/1.3 ${FONT}`}>
@@ -292,5 +356,5 @@ export function renderDigest(items: { event: EmailEvent; data: EmailData }[], ap
     </Page>
   );
   const lines = sections.flatMap(({ c, post }) => ['', c.subject, '', ...textBody(c, post)]);
-  return { subject, html: String(html), text: [subject, ...lines, '', FOOTER].join('\n') };
+  return { subject, html: String(html), text: [subject, ...lines, '', footerText(appBaseUrl)].join('\n') };
 }

@@ -89,7 +89,8 @@ export function CookiesPage({ shell }: { shell?: Shell }) {
                 <code>{name}</code>
               </td>
               <td>{why}</td>
-              <td>{kept}</td>
+              {/* "10 minutes" stays on one line */}
+              <td>{kept.replace(' ', '\u00a0')}</td>
             </tr>
           ))}
         </tbody>

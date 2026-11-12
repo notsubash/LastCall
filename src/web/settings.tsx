@@ -94,8 +94,8 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
   const holds = new Set(rules.filter((r) => r.action === 'hold' && r.scopeHost === '').map((r) => r.reason));
   return (
     <section id="holds" class="card set-card" aria-labelledby="holds-title">
-      <Head id="holds" title="When a link goes stale" icon="pause-circle">
-        <p>Off: Lastcall emails you. On: it holds the post as a draft and puts it back when the link is fresh.</p>
+      <Head id="holds" title="When a link turns Stale" icon="pause-circle">
+        <p>Off: Lastcall tells you and changes nothing. On: it holds the post in your Buffer drafts and restores it when the link is Fresh again.</p>
         <DocLink to="holds">How holds and restores work</DocLink>
       </Head>
       {!gateOpen && (
@@ -149,18 +149,73 @@ function Holds({ rules, gateOpen, csrf, saved }: { rules: Rule[]; gateOpen: bool
   );
 }
 
-function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZone?: string; defaultTimeZone: string; csrf: string; saved: boolean }) {
+/**
+ * FR-G3 and email off. Email can be switched off only while Discord or Slack is connected, so changes always reach the
+ * user somewhere (the server refuses it too). The sign-in-again email still comes: chat can't fix a lost grant.
+ * Email off, the email choices are disabled with it (UI_SCRIPT keeps them in step as the box is ticked), and the
+ * server keeps the saved choice for when email comes back on.
+ */
+function Emails({
+  digestTimeZone,
+  defaultTimeZone,
+  emailOff,
+  chatConnected,
+  csrf,
+  saved,
+}: {
+  digestTimeZone?: string;
+  defaultTimeZone: string;
+  emailOff: boolean;
+  chatConnected: boolean;
+  csrf: string;
+  saved: boolean;
+}) {
   const digest = digestTimeZone !== undefined;
   const zone = digestTimeZone ?? defaultTimeZone;
+  const off = emailOff && chatConnected;
   return (
     <section id="emails" class="card set-card" aria-labelledby="emails-title">
       <Head id="emails" title="Emails" icon="envelope-simple">
-        <p>How Lastcall tells you a post changed.</p>
+        <p>When Lastcall emails you that a post changed, or whether it tells you in Discord or Slack instead.</p>
       </Head>
       <form method="post" action="/settings/email">
         <input type="hidden" name="csrf" value={csrf} />
-        <fieldset>
-          <legend class="sr">Tell me about changes</legend>
+        <div class="set-row set-off">
+          <span class="tile">
+            <Icon name="broadcast" />
+          </span>
+          <div class="set-text">
+            <label class="set-name" for="email-off">
+              Send changes to Discord or Slack only
+            </label>
+            <small class="aside" id="email-off-why">
+              {chatConnected ? (
+                'No more emails about your posts. Lastcall still emails you if it loses access to Buffer, since a chat message can’t reconnect it.'
+              ) : (
+                <>
+                  <a href="#chat">Connect Discord or Slack first</a>, so changes still reach you. Lastcall still emails you if it loses access to Buffer.
+                </>
+              )}
+            </small>
+          </div>
+          <input
+            id="email-off"
+            type="checkbox"
+            name="off"
+            value="1"
+            checked={off}
+            disabled={!chatConnected}
+            aria-describedby="email-off-why"
+            aria-controls="email-when"
+            data-disables="email-when"
+          />
+        </div>
+        <fieldset class="email-when" id="email-when" disabled={off}>
+          <legend class="sr">Email me about changes</legend>
+          <p class="set-cap" aria-hidden="true">
+            Email me about changes
+          </p>
+          <p class="set-cap email-off-note">Emails are off. Changes go to Discord or Slack instead.</p>
           <label class="set-row set-radio" for="digest-0">
             <input id="digest-0" type="radio" name="digest" value="0" checked={!digest} />
             <span class="set-name">As they happen</span>
@@ -168,7 +223,7 @@ function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZo
           <div class="set-row set-radio set-digest">
             <input id="digest-1" type="radio" name="digest" value="1" checked={digest} />
             <label class="set-name" for="digest-1">
-              In one email a day, at 08:00
+              Once a day, at 08:00
             </label>
             <label class="zone">
               <span>Time zone</span>
@@ -183,7 +238,7 @@ function Emails({ digestTimeZone, defaultTimeZone, csrf, saved }: { digestTimeZo
           </div>
         </fieldset>
         <Foot
-          note="The reconnect email always goes out at once."
+          note="The sign-in-again email always goes out at once, never in the daily email."
           saved={saved}
           button={
             <button type="submit" class="primary">
@@ -214,16 +269,24 @@ const SERVICE: Record<TeamKind, { name: string; example: string; steps: Child[] 
     name: 'Slack',
     example: 'https://hooks.slack.com/services/…',
     steps: [
-      'At api.slack.com/apps, create an app for your workspace.',
       <>
-        Under Basic Information, Display Information, set the app icon to{' '}
+        At{' '}
+        <a href="https://api.slack.com/apps?new_app=1" target="_blank" rel="noopener noreferrer">
+          api.slack.com/apps
+        </a>
+        , choose Create New App, then From scratch. Name it Lastcall, pick your workspace, and choose
+        Create App.
+      </>,
+      <>
+        Optional: under Basic Information, Display Information, set the app icon to{' '}
         <a href={AVATAR} download>
           Lastcall’s icon
         </a>
         , so alerts show who sent them.
       </>,
-      'Turn on Incoming Webhooks, then Add New Webhook, and pick a channel.',
-      'Copy the webhook URL, and paste it here.',
+      'Choose Incoming Webhooks, and turn on Activate Incoming Webhooks.',
+      'Choose Add New Webhook to Workspace, pick the channel, and choose Authorize. For a private channel, join it first.',
+      'Copy the new URL under Webhook URLs for Your Workspace (it starts https://hooks.slack.com/services/), and paste it here.',
     ],
   },
 };
@@ -327,7 +390,7 @@ function TeamAlerts({ webhooks, error, csrf, saved }: { webhooks: Partial<Record
   return (
     <section id="chat" class="card set-card alerts" aria-labelledby="chat-title">
       <Head id="chat" title="Team alerts" icon="broadcast">
-        <p>Tell your team in Discord, Slack or both the moment a post needs someone, not just your inbox.</p>
+        <p>Tell your team in Discord, Slack or both the moment a post needs someone, not only your inbox.</p>
         <DocLink to="team-alerts">Setting up team alerts</DocLink>
       </Head>
       {(['discord', 'slack'] as const).map((kind) => (
@@ -341,13 +404,18 @@ function TeamAlerts({ webhooks, error, csrf, saved }: { webhooks: Partial<Record
             <span class="alerts-who">
               Lastcall <span class="alerts-bot">APP</span>
             </span>
-            <b>Stale: sold out · yourshop.bsky.social</b>
-            <span>“Last few tees left, grab yours.” Publishes Fri 14 Nov, 14:30.</span>
+            <b>Stale: “Last few tees left, grab yours.” · sold out</b>
+            <span>The link in this post is Stale: sold out. The post is still scheduled, and Lastcall hasn’t changed anything in Buffer.</span>
+            <span>yourshop.bsky.social · Fri 14 Nov, 14:30</span>
             <span class="alerts-ev">Shopify feed: available: false · checked 13:05</span>
+            <span>
+              Link: <span class="alerts-link">yourshop.com/products/tee</span>
+            </span>
+            <span class="alerts-link">Hold this post</span>
           </span>
         </div>
       </figure>
-      <p class="set-foot">Posts when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
+      <p class="set-foot">Lastcall posts here when a post turns Stale, is held, is restored or can’t be restored, and when Lastcall needs you to sign in again.</p>
     </section>
   );
 }
@@ -521,6 +589,8 @@ export function SettingsPage(props: {
   saved?: Saved;
   digestTimeZone?: string;
   defaultTimeZone: string;
+  /** The user switched alert and digest emails off (honoured only while a chat webhook is connected). */
+  emailOff?: boolean;
   orgs: FreezeOrg[];
   run?: FreezeRun;
   email?: string;
@@ -554,6 +624,8 @@ export function SettingsPage(props: {
           <Emails
             {...(props.digestTimeZone !== undefined && { digestTimeZone: props.digestTimeZone })}
             defaultTimeZone={props.defaultTimeZone}
+            emailOff={props.emailOff ?? false}
+            chatConnected={Object.keys(props.webhooks ?? {}).length > 0}
             csrf={props.csrf}
             saved={props.saved === 'emails'}
           />

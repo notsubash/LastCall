@@ -1,7 +1,6 @@
 import { raw } from 'hono/html';
 import { DEMO_CSS_URL, DEMO_JS_URL, DEMO_KIT_CSS_URL, DEMO_POSTER } from './demo';
 import { Icon, type IconName } from './icons';
-import { PLATFORM_LOGOS } from './platformLogos';
 import { Layout, Notice } from './pages';
 import { ProofLine } from './proof';
 
@@ -130,8 +129,8 @@ function HoldArt() {
 
 const STEPS: { title: string; body: string; art: () => unknown }[] = [
   { title: 'Watch', body: 'Lastcall reads every link in your scheduled posts.', art: WatchArt },
-  { title: 'Notice', body: 'When a link stops being true, the post turns Stale, and you hear about it by email, Discord or Slack.', art: NoticeArt },
-  { title: 'Hold and restore', body: 'By hand or automatically, the post waits in Buffer drafts, then returns at its time.', art: HoldArt },
+  { title: 'Notice', body: 'When a link stops being true, the post turns Stale and you hear about it by email, Discord or Slack.', art: NoticeArt },
+  { title: 'Hold and restore', body: 'Held by you or by your rule, the post waits in Buffer drafts, then goes back at its original time.', art: HoldArt },
 ];
 
 /** What Lastcall reads, and what turns a post Stale. Only what the checkers really do (docs/research/link-coverage). */
@@ -145,29 +144,32 @@ const READS: { icon: IconName; color: string; name: string; how: string; stale: 
   { icon: 'monitor', color: '#14b8d4', name: 'Every other web page', how: 'Whether the page still answers', stale: ['Page gone', 'Moved'] },
 ];
 
-/** Each mark at the same visual area, so a wordmark (Zoom) and a square mark (Shopify) weigh the same; capped in height. */
-function logoHeight(box: string): number {
-  const [, , w, h] = box.split(' ').map(Number) as [number, number, number, number];
-  return Math.min(28, Math.round(Math.sqrt(26 * 26 * (h / w))));
-}
+/** The platforms Lastcall reads by name, in words only: no marks, so nothing reads as a brand's logo or endorsement. */
+const PLATFORMS: { group: string; names: string[] }[] = [
+  { group: 'Shops', names: ['Shopify', 'WooCommerce', 'Squarespace', 'Wix', 'Big Cartel', 'Gumroad', 'Lemon Squeezy'] },
+  { group: 'Jobs', names: ['Greenhouse', 'Lever', 'Ashby', 'SmartRecruiters', 'Recruitee', 'Wellfound'] },
+  { group: 'Events', names: ['Eventbrite', 'Luma', 'Meetup', 'Dice', 'Tito', 'Zoom'] },
+  { group: 'Video and more', names: ['YouTube', 'Patreon', 'GoFundMe'] },
+];
 
-/**
- * The platforms by name, as a quiet logo cloud: each mark in the text colour, its own colour on hover, at one visual
- * weight. Platforms with no mark are named in one line under it, never drawn.
- */
 function Platforms() {
   return (
     <div class="platforms">
-      <ul class="logo-cloud" aria-label="Platforms Lastcall reads by name">
-        {PLATFORM_LOGOS.map((l) => (
-          <li style={`--brand: ${l.color === 'currentColor' ? 'var(--fg)' : l.color}`} data-tip={l.name}>
-            <svg viewBox={l.box} style={`height: ${logoHeight(l.box)}px`} role="img" aria-label={l.name} focusable="false">
-              <path fill="currentColor" d={l.path} />
-            </svg>
-          </li>
+      <dl class="platform-groups">
+        {PLATFORMS.map(({ group, names }) => (
+          <div>
+            <dt>{group}</dt>
+            <dd>
+              <ul>
+                {names.map((name) => (
+                  <li>{name}</li>
+                ))}
+              </ul>
+            </dd>
+          </div>
         ))}
-      </ul>
-      <p class="platforms-note">Also the Lever, Ashby, SmartRecruiters and Recruitee job boards, Luma, Dice and Tito events, and any page that describes its own product, event or job.</p>
+      </dl>
+      <p class="platforms-note">And any page that describes its own product, event or job.</p>
       <ProofLine />
     </div>
   );
@@ -178,7 +180,7 @@ function Reads() {
     <section class="reads" aria-labelledby="reads-title">
       <div class="reads-head">
         <h2 id="reads-title">What Lastcall can read</h2>
-        <p>Each link is read from the strongest source its site offers. The verdict follows fixed rules, never a guess.</p>
+        <p>Each link is read from the strongest source its site offers. Fixed rules decide the verdict, never a guess.</p>
       </div>
       <ul class="reads-list">
         {READS.map((r, i) => (
@@ -236,7 +238,7 @@ export function SignedOutPage({ signedOut }: { signedOut?: boolean } = {}) {
           Everything in your queue is <em class="true">still true</em> when it publishes.
         </h1>
         <div class="hero-row">
-          <p class="pitch">Lastcall checks the links in your scheduled Buffer posts. When one stops being true, it tells you or holds the post until it is.</p>
+          <p class="pitch">Lastcall checks the links in your scheduled Buffer posts. When one stops being true, it tells you, or holds the post until the link is Fresh again.</p>
           <div class="cta">
             <a class="button primary big" href="/auth/login">
               <Icon name="sign-in" />
@@ -286,7 +288,7 @@ export function SignedOutPage({ signedOut }: { signedOut?: boolean } = {}) {
       <section class="closer" aria-labelledby="closer-title">
         <div>
           <h2 id="closer-title">Try it on a sample post</h2>
-          <p>After you sign in, break a demo item and watch Lastcall hold the post.</p>
+          <p>Sign in, break a demo item, and watch Lastcall hold the post, then put it back.</p>
         </div>
         <a class="button primary big" href="/auth/login">
           <Icon name="sign-in" />

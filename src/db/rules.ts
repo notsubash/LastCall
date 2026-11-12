@@ -26,6 +26,19 @@ export function setDigestTimeZone(db: Database, userId: number, timeZone: string
   db.prepare('UPDATE users SET digest_timezone = ? WHERE id = ?').run(timeZone, userId);
 }
 
+/** Whether the user turned Lastcall's alert and digest emails off (they get them in Discord or Slack instead). */
+export function emailOff(db: Database, userId: number): boolean {
+  return (db.prepare('SELECT email_off FROM users WHERE id = ?').get(userId) as { email_off: number } | undefined)?.email_off === 1;
+}
+
+/** Turns emails off only while a team webhook is connected, so the user always hears from Lastcall somewhere. False if refused. */
+export function setEmailOff(db: Database, userId: number, off: boolean): boolean {
+  const result = db
+    .prepare(`UPDATE users SET email_off = ? WHERE id = ? AND (? = 0 OR EXISTS (SELECT 1 FROM team_webhooks WHERE user_id = ?))`)
+    .run(off ? 1 : 0, userId, off ? 1 : 0, userId);
+  return result.changes === 1;
+}
+
 /** The services a team alert can go to (ADR-0012). */
 export type TeamKind = 'discord' | 'slack';
 
@@ -39,7 +52,12 @@ export function listWebhooks(db: Database, userId: number): { kind: TeamKind; se
  * `now` on, so connecting never replays the past into a channel.
  */
 export function setWebhook(db: Database, userId: number, kind: TeamKind, sealed: string | null, now: Date): void {
-  if (sealed === null) db.prepare('DELETE FROM team_webhooks WHERE user_id = ? AND kind = ?').run(userId, kind);
+  if (sealed === null)
+    db.transaction(() => {
+      db.prepare('DELETE FROM team_webhooks WHERE user_id = ? AND kind = ?').run(userId, kind);
+      // With no chat left, email comes back on: otherwise nothing would reach the user.
+      db.prepare('UPDATE users SET email_off = 0 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM team_webhooks WHERE user_id = ?)').run(userId, userId);
+    })();
   else
     db.prepare(
       `INSERT INTO team_webhooks (user_id, kind, sealed, connected_at) VALUES (?, ?, ?, ?)

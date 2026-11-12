@@ -62,11 +62,11 @@ describe('queueState', () => {
 
   it.each([
     ['no links', [], 'quiet', 'No links in your upcoming posts to watch yet'],
-    ['all fresh', [link('fresh'), link('fresh')], 'fresh', 'All watched links are fresh'],
-    ['one stale', [link('fresh'), link('stale')], 'stale', '1 link is stale'],
-    ['stale wins over the rest', [link('stale'), link('stale'), link('cant_check'), link()], 'stale', '2 links are stale'],
-    ["can't check", [link('fresh'), link('cant_check')], 'quiet', "1 link can't be checked; the rest are fresh"],
-    ['not checked yet', [link('fresh'), link(), link('checking')], 'quiet', 'Checking 2 links; the rest are fresh'],
+    ['all fresh', [link('fresh'), link('fresh')], 'fresh', 'All watched links are Fresh'],
+    ['one stale', [link('fresh'), link('stale')], 'stale', '1 link is Stale'],
+    ['stale wins over the rest', [link('stale'), link('stale'), link('cant_check'), link()], 'stale', '2 links are Stale'],
+    ["can't check", [link('fresh'), link('cant_check')], 'quiet', "Lastcall can't check 1 link; the rest are Fresh"],
+    ['not checked yet', [link('fresh'), link(), link('checking')], 'quiet', 'Checking 2 links; the rest are Fresh'],
   ] as const)('%s', (_, links, tone, words) => {
     expect(queueState([...links])).toEqual({ tone, words });
   });
@@ -99,13 +99,22 @@ describe('ActivityPage', () => {
   const html = String(<ActivityPage links={links} rows={[{ at: '2026-11-07T09:01:00.000Z', kind: 'hold', message: "Held: sold out, it's in drafts", refs: null }]} now={NOW} />);
 
   it('states the queue in one line, lists stale links first, and titles each bar in words', () => {
-    expect(html).toContain('1 link is stale');
+    expect(html).toContain('1 link is Stale');
     expect(html.indexOf('s.test/kenya')).toBeLessThan(html.indexOf('s.test/fresh'));
     expect(html).toContain('data-tip="7 Nov: Stale" data-tip-sub="Sold out"');
     expect(html).toContain('data-tip="6 Nov: Fresh"');
     expect(html).toContain('data-tip="5 Nov: Not checked"');
-    expect(html).toContain('50% of checked days fresh');
-    expect(html).toContain('On 2 posts');
+    expect(html).toContain('50%<span class="sr"> of checked days</span> fresh');
+    // The reason is the bars' to tell: the row names only how many posts carry the link
+    expect(html).toContain('<span class="watch-meta">On 2 posts</span>');
+  });
+
+  it('puts each link on one compact row and links its URL, opening in a new tab', () => {
+    expect(html).toContain('<a class="watch-url" href="https://s.test/kenya" target="_blank" rel="noopener noreferrer" title="https://s.test/kenya">s.test/kenya<span class="sr"> (opens in a new tab)</span></a>');
+    expect(html).not.toContain('class="axis"');
+    const bare = String(<ActivityPage links={[{ matchKey: 'www.etsy.com/listing/1', posts: 1, checks: [] }]} rows={[]} now={NOW} />);
+    expect(bare).toContain('href="https://www.etsy.com/listing/1"');
+    expect(bare).toContain('No checks yet');
   });
 
   it('keeps the history: UTC times, an icon for the kind, the message', () => {
@@ -126,7 +135,7 @@ describe('ActivityPage', () => {
     expect(html).toContain('name="csrf" value="tok"');
     expect(html).toContain('>Ignored links<');
     expect(html).toContain('class="watch is-quiet"');
-    expect(html).toContain('title="https://quiet.test/a"');
+    expect(html).toContain('<a class="watch-url" href="https://quiet.test/a" target="_blank" rel="noopener noreferrer" title="https://quiet.test/a">quiet.test/a<span class="sr"> (opens in a new tab)</span></a>');
   });
 
   it('says when there is nothing yet', () => {

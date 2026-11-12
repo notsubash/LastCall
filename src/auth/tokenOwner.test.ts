@@ -213,7 +213,7 @@ describe('token owner', () => {
     await sendPending({ db, mailer, appBaseUrl: 'https://lastcall.example', now: () => now });
     await sendPending({ db, mailer, appBaseUrl: 'https://lastcall.example', now: () => now });
 
-    expect(mailer.sent.map((e) => [e.to, e.subject])).toEqual([['user@example.com', 'Reconnect Lastcall to Buffer']]);
+    expect(mailer.sent.map((e) => [e.to, e.subject])).toEqual([['user@example.com', 'Sign in again: Lastcall lost access to Buffer']]);
     expect(mailer.sent[0]!.text).toContain('Held tee post');
     expect(db.prepare("SELECT count(*) AS n FROM holds WHERE state = 'held'").get()).toEqual({ n: 2 });
     const calls = server.calls;

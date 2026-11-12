@@ -12,11 +12,16 @@ import type { FetchResult } from '../fetcher/fetcher';
 // Every checker chain (W2.2): fetch through the polite fetcher, then the pure parsers. Evidence only, never a verdict.
 
 export type GatherDeps = { fetchPage: (url: string) => Promise<FetchResult>; now: () => Date };
+/**
+ * Evidence, and on a fetch the site refused with a 429, when it may be asked again: the check job schedules the next
+ * check no earlier (FR-D2). Not evidence (the verdict never reads it), and never stored.
+ */
+export type Gathered = Evidence & { retryAt?: Date };
 
 /** The product path after any locale (`/en-gb`, kept) and collection (`/collections/x`, dropped) prefix. */
 const PRODUCT_PATH = /^(\/[a-z]{2}(?:-[a-z]{2,4})?)?(?:\/collections\/[^/]+)?\/products\/([^/.]+)\/?$/i;
 
-export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evidence[]> {
+export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Gathered[]> {
   const checker = route(url);
   switch (checker) {
     case 'walled':
@@ -27,7 +32,7 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
     }
     case 'youtube-oembed': {
       const res = await deps.fetchPage(oEmbedUrl(url));
-      if (!res.ok) return [failed(1, 'youtube-oembed', res.error, deps.now())];
+      if (!res.ok) return [failed(1, 'youtube-oembed', res, deps.now())];
       return [parseOEmbed(res, deps.now())];
     }
     case 'woocommerce': {
@@ -48,19 +53,19 @@ export async function gatherEvidence(deps: GatherDeps, url: string): Promise<Evi
   }
 }
 
-async function shopifyFeed(deps: GatherDeps, url: string): Promise<Evidence> {
+async function shopifyFeed(deps: GatherDeps, url: string): Promise<Gathered> {
   const parsed = new URL(url);
   const match = PRODUCT_PATH.exec(parsed.pathname);
-  if (!match) return failed(1, 'shopify-feed', 'unreadable link', deps.now());
+  if (!match) return failed(1, 'shopify-feed', { error: 'unreadable link' }, deps.now());
   const res = await deps.fetchPage(`${parsed.origin}${match[1] ?? ''}/products/${match[2]}.js`);
-  if (!res.ok) return failed(1, 'shopify-feed', res.error, deps.now());
+  if (!res.ok) return failed(1, 'shopify-feed', res, deps.now());
   return parseShopifyJs(res, parsed.searchParams.get('variant'), deps.now());
 }
 
-async function wooFeed(deps: GatherDeps, url: string): Promise<Evidence> {
+async function wooFeed(deps: GatherDeps, url: string): Promise<Gathered> {
   const product = wooProduct(new URL(url))!;
   const res = await deps.fetchPage(product.apiUrl);
-  if (!res.ok) return failed(1, 'woocommerce', res.error, deps.now());
+  if (!res.ok) return failed(1, 'woocommerce', res, deps.now());
   return parseWooProducts(res, product.slug, deps.now());
 }
 
@@ -68,10 +73,10 @@ async function wooFeed(deps: GatherDeps, url: string): Promise<Evidence> {
  * A job board's open-jobs list, cached per board by the fetcher. A job that isn't listed may still be open by link,
  * so it's closed only when its own page is gone or moved too, and then rule 6 confirms it like any page.
  */
-async function jobChain(deps: GatherDeps, url: string): Promise<Evidence[]> {
+async function jobChain(deps: GatherDeps, url: string): Promise<Gathered[]> {
   const job = jobLink(new URL(url))!;
   const res = await deps.fetchPage(job.listUrl);
-  const list = res.ok ? parseJobList(job.source, res, job.jobId, deps.now()) : failed(1, job.source, res.error, deps.now());
+  const list = res.ok ? parseJobList(job.source, res, job.jobId, deps.now()) : failed(1, job.source, res, deps.now());
   if (list.says === 'available') return [list];
   const page = await pageChain(deps, url);
   const gone = (e: Evidence) => isUnlisted(list) && e.tier === 3 && (e.says === 'gone' || e.says === 'moved');
@@ -79,10 +84,10 @@ async function jobChain(deps: GatherDeps, url: string): Promise<Evidence[]> {
 }
 
 /** One page fetch: structured data, the HTTP outcome and page hints. */
-async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boolean } = {}): Promise<Evidence[]> {
+async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boolean } = {}): Promise<Gathered[]> {
   const res = await deps.fetchPage(url);
   const fetchedAt = deps.now();
-  if (!res.ok) return [failed(3, 'http', res.error, fetchedAt)];
+  if (!res.ok) return [failed(3, 'http', res, fetchedAt)];
   // An error page's markup (a 404 template, a 503 maintenance page) says nothing about the item's stock.
   if (res.status < 200 || res.status >= 300) return [parseHttp(res, fetchedAt)];
   const page = [...parseJsonLd(res.body, res.finalUrl, fetchedAt), parseHttp(res, fetchedAt), ...parsePageHints(res.body, fetchedAt)];
@@ -90,10 +95,13 @@ async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boole
   const woo = opts.wooAsked ? undefined : wooSiteProduct(res.body, new URL(res.finalUrl));
   if (!woo) return page;
   const api = await deps.fetchPage(woo.apiUrl);
-  const feed = api.ok ? parseWooProducts(api, woo.slug, deps.now(), res.finalUrl) : failed(1, 'woocommerce', api.error, deps.now());
+  const feed = api.ok ? parseWooProducts(api, woo.slug, deps.now(), res.finalUrl) : failed(1, 'woocommerce', api, deps.now());
   return [feed, ...page];
 }
 
-function failed(tier: 1 | 3, source: string, detail: string, fetchedAt: Date): Evidence {
-  return { tier, source, says: 'none', detail, rawExcerpt: '', fetchedAt };
+/** Nothing read: the fetch's error is the detail, with the status behind it, and when the site said to ask again. */
+function failed(tier: 1 | 3, source: string, res: { error: string; status?: number; retryAt?: Date }, fetchedAt: Date): Gathered {
+  const evidence: Gathered = { tier, source, says: 'none', detail: res.error, rawExcerpt: res.status ? `HTTP ${res.status}` : '', fetchedAt };
+  if (res.retryAt) evidence.retryAt = res.retryAt;
+  return evidence;
 }

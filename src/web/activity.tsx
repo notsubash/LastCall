@@ -1,3 +1,4 @@
+import { reasonWords } from '../core/evidence';
 import type { ActivityRow, IgnoredLink, LinkCheck, WatchedLink } from '../db/activity';
 import type { VerdictValue } from '../core/verdict/decide';
 import { Icon, type IconName } from './icons';
@@ -50,10 +51,10 @@ export function queueState(links: WatchedLink[]): { tone: Tone; words: string } 
   const pending = count((v) => v === undefined || v === 'checking');
   const links_ = (n: number) => (n === 1 ? '1 link' : `${n} links`);
   if (links.length === 0) return { tone: 'quiet', words: 'No links in your upcoming posts to watch yet' };
-  if (stale > 0) return { tone: 'stale', words: `${links_(stale)} ${stale === 1 ? 'is' : 'are'} stale` };
-  if (cantCheck > 0) return { tone: 'quiet', words: `${links_(cantCheck)} can't be checked; the rest are fresh` };
-  if (pending > 0) return { tone: 'quiet', words: `Checking ${links_(pending)}; the rest are fresh` };
-  return { tone: 'fresh', words: 'All watched links are fresh' };
+  if (stale > 0) return { tone: 'stale', words: `${links_(stale)} ${stale === 1 ? 'is' : 'are'} Stale` };
+  if (cantCheck > 0) return { tone: 'quiet', words: `Lastcall can't check ${links_(cantCheck)}; the rest are Fresh` };
+  if (pending > 0) return { tone: 'quiet', words: `Checking ${links_(pending)}; the rest are Fresh` };
+  return { tone: 'fresh', words: 'All watched links are Fresh' };
 }
 
 const TONE_ICON: Record<Tone, IconName> = { fresh: 'check-circle', stale: 'warning-circle', quiet: 'question' };
@@ -195,12 +196,29 @@ function LinkToggle({ matchKey, csrf, watch }: { matchKey: string; csrf?: string
       <input type="hidden" name="matchKey" value={matchKey} />
       <button type="submit" class="small ghost" data-tip={watch ? 'Count this link toward its posts again' : 'Stop counting this link on every post that has it'}>
         <Icon name={watch ? 'arrow-counter-clockwise' : 'eye-slash'} />
-        {watch ? 'Watch again' : 'Ignore'}
+        <span class="toggle-word">{watch ? 'Watch again' : 'Ignore'}</span>
       </button>
     </form>
   );
 }
 
+/** The link itself, opening in a new tab: host and path as its text, the full URL as its title. A bare host gets https. */
+function LinkName({ matchKey, meta }: { matchKey: string; meta: string }) {
+  return (
+    <span class="watch-name">
+      <a class="watch-url" href={/^https?:\/\//i.test(matchKey) ? matchKey : `https://${matchKey}`} target="_blank" rel="noopener noreferrer" title={matchKey}>
+        {matchKey.replace(/^https?:\/\/(www\.)?/, '')}
+        <span class="sr"> (opens in a new tab)</span>
+      </a>
+      <span class="watch-meta">{meta}</span>
+    </span>
+  );
+}
+
+const cap = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+const onPosts = (n: number) => (n === 1 ? 'On 1 post' : `On ${n} posts`);
+
+/** One line per link: its status, the link, the bars, the share of fresh days, Ignore. Phones wrap it to two. */
 function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; index: number; csrf?: string }) {
   const bars = dayBars(link.checks, now);
   const share = freshShare(bars);
@@ -213,38 +231,31 @@ function LinkRow({ link, now, index, csrf }: { link: WatchedLink; now: Date; ind
   if (unchecked > 0) tally.push(`${unchecked} not checked`);
   return (
     <li class="watch" style={`--row: ${index}`}>
-      <div class="watch-head">
-        <div class="watch-name">
-          <span class="watch-url">{link.matchKey.replace(/^https?:\/\/(www\.)?/, '')}</span>
-          <span class="watch-meta">
-            {link.posts === 1 ? 'On 1 post' : `On ${link.posts} posts`}
-            {link.current && link.current.verdict !== 'fresh' && link.current.reason && ` · ${link.current.reason}`}
-          </span>
-        </div>
-        <span class="watch-actions">
-          <span class={`chip ${status.chip}`}>
-            <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
-            {curly(status.words)}
-          </span>
-          <LinkToggle matchKey={link.matchKey} csrf={csrf} watch={false} />
-        </span>
-      </div>
+      <span class={`chip ${status.chip}`}>
+        <Icon name={status.icon} spin={link.current?.verdict === 'checking'} />
+        {curly(status.words)}
+      </span>
+      <LinkName matchKey={link.matchKey} meta={onPosts(link.posts)} />
       <div class="bars" role="img" aria-label={`Last ${HISTORY_DAYS} days: ${tally.join(', ')}`}>
         {bars.map((bar, i) => (
           <span
             class={`bar ${bar.verdict ? `v-${bar.verdict}` : 'v-none'}`}
             style={`--i: ${i}`}
             data-tip={`${dayLabel(bar.day)}: ${bar.verdict ? BAR_WORDS[bar.verdict] : 'Not checked'}`}
-            {...(bar.reason && { 'data-tip-sub': curly(bar.reason.charAt(0).toUpperCase() + bar.reason.slice(1)) })}
+            {...(bar.reason && { 'data-tip-sub': curly(cap(reasonWords(bar.reason))) })}
           />
         ))}
       </div>
-      <div class="axis">
-        <span class="axis-wide">{HISTORY_DAYS} days ago</span>
-        <span class="axis-narrow">14 days ago</span>
-        <span class="axis-share">{share === undefined ? 'No checks in this window' : `${share}% of checked days fresh`}</span>
-        <span>Today</span>
-      </div>
+      <span class="watch-share">
+        {share === undefined ? (
+          'No checks yet'
+        ) : (
+          <>
+            {share}%<span class="sr"> of checked days</span> fresh
+          </>
+        )}
+      </span>
+      <LinkToggle matchKey={link.matchKey} csrf={csrf} watch={false} />
     </li>
   );
 }
@@ -338,7 +349,7 @@ export function ActivityPage({
         <p class="notice">
           <Icon name="eye-slash" />
           <span>
-            <b>Link ignored.</b> It no longer counts toward those posts.
+            <b>Link ignored.</b> It no longer counts toward its posts’ badges.
           </span>
         </p>
       )}
@@ -346,7 +357,7 @@ export function ActivityPage({
         <p class="notice">
           <Icon name="check-circle" />
           <span>
-            <b>Watching this link again.</b> It counts toward those posts.
+            <b>Watching this link again.</b> It counts toward its posts’ badges.
           </span>
         </p>
       )}
@@ -397,7 +408,7 @@ export function ActivityPage({
           </EmptyBoard>
         ) : (
           <>
-            <p class="quiet">One bar per UTC day, in its worst colour. Hover a bar for details.</p>
+            <p class="quiet">One bar per UTC day for the last 30 days (14 on a phone), today on the right. Each bar shows the day’s worst verdict. Hover for details.</p>
             <ul class="watch-list card">
               {sorted.map((link, index) => (
                 <LinkRow link={link} now={now} index={index} csrf={csrf} />
@@ -416,13 +427,8 @@ export function ActivityPage({
           <ul class="watch-list card">
             {ignored.map((link) => (
               <li class="watch is-quiet">
-                <div class="watch-head">
-                  <div class="watch-name">
-                    <span class="watch-url" title={link.matchKey}>{link.matchKey.replace(/^https?:\/\/(www\.)?/, '')}</span>
-                    <span class="watch-meta">{link.posts === 1 ? 'On 1 post' : `On ${link.posts} posts`}</span>
-                  </div>
-                  <LinkToggle matchKey={link.matchKey} csrf={csrf} watch />
-                </div>
+                <LinkName matchKey={link.matchKey} meta={onPosts(link.posts)} />
+                <LinkToggle matchKey={link.matchKey} csrf={csrf} watch />
               </li>
             ))}
           </ul>

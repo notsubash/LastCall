@@ -31,12 +31,16 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .needs-go span:not(.brand-tile) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .needs-go .i { width: 1rem; height: 1rem; color: var(--fg-2); transition: transform 200ms var(--out); }
 
-/* At a glance: the counts, then the clock and Check links now. */
+/* At a glance: the counts (each a link to its first post), then the clock, Sync with Buffer and Check links now. */
 .glance { container: glance / inline-size; padding: 1rem 1.25rem; box-shadow: var(--e-raised); }
 .glance-bare { padding: 0; box-shadow: none; }
 .tally { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
 .tally .chip { min-height: 2rem; padding-inline: 0.5rem 0.75rem; font-size: 0.875rem; }
 .tally .is-nolink { padding-left: 0.5rem; box-shadow: inset 0 0 0 1px var(--line); }
+.tally a.chip { text-decoration: none; transition: box-shadow 150ms ease, transform 150ms var(--out, ease); }
+.tally a.chip:hover { box-shadow: inset 0 0 0 1px currentColor; }
+.tally a.chip:active { transform: scale(0.97); }
+.glance-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .glance-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
 .glance-bare .glance-foot { padding-top: 0; border-top: 0; }
 .times { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0; margin: 0; max-width: none; font-size: 0.875rem; color: var(--fg-3); }
@@ -73,11 +77,12 @@ export const TIMELINE = `:root { --col-time: 7rem; --col-note: 19rem; --day-top:
 .cal-head h2 { min-width: 11ch; }
 .cal-head { align-items: center; }
 /* Changing month (UI_SCRIPT, data-swap): the old board leaves over the new one, so the wrap holds it; what's on the new
-   board arrives with its rows, not with its own entrances. */
+   board arrives with its rows, not with its own entrances. A part the live page swaps in (live.ts) is quiet too: its
+   entrances played when the page opened, and replaying them on a redraw reads as a blink. */
 .cal-wrap { position: relative; }
 .cal-head h2 { transform-origin: 50% 50%; backface-visibility: hidden; }
 .cal-head h2:focus { outline: none; }
-.swap-quiet .cal-chip, .swap-quiet .cal-day.is-today .cal-dn { animation: none; }
+.swap-quiet .cal-chip, .swap-quiet .cal-day.is-today .cal-dn, .swap-quiet .need { animation: none; }
 .cal > li { backface-visibility: hidden; }
 .cal-note, .cal-empty { margin: 0 0 0.75rem; color: var(--fg-2); font-size: 0.875rem; }
 .cal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; margin: 0; padding: 0; list-style: none; background: var(--line); border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
@@ -251,7 +256,9 @@ ul.posts { list-style: none; margin: 0; padding: 0; isolation: isolate; }
 .link-evidence { padding: 0.875rem 1rem; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); font-size: 0.9375rem; line-height: 1.5; color: var(--fg-2); }
 .link-evidence p { margin: 0; max-width: none; }
 .ev-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; }
-.ev-url { min-width: 0; font-size: 0.875rem; color: var(--fg-2); overflow-wrap: anywhere; }
+.ev-url { min-width: 0; font-size: 0.875rem; color: var(--fg-2); overflow-wrap: anywhere; text-decoration: underline var(--line-2); text-underline-offset: 0.2em; }
+.ev-url:hover { color: var(--fg); text-decoration-color: currentColor; }
+.ev-url .i { width: 0.875rem; height: 0.875rem; margin-left: 0.25rem; vertical-align: -0.125em; }
 .ev-head .button { flex: none; margin-right: -0.5rem; }
 .ev-says { display: flex; gap: 0.625rem; align-items: flex-start; margin-top: 0.5rem !important; font-size: 1rem; color: var(--fg); }
 .ev-says .i { flex: none; margin-top: 0.15rem; width: 1.125rem; height: 1.125rem; color: var(--fg-3); }

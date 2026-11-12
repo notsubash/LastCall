@@ -157,6 +157,16 @@ export const UI_SCRIPT = `(() => {
     const el = e.target;
     if (el.getAttribute?.('aria-invalid') === 'true' && el.checkValidity()) mark(el, '');
   });
+  // On a phone a table's rows stack, so each cell carries its column's name (css/base.ts)
+  document.querySelectorAll('table').forEach((table) => {
+    const names = [...table.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+    table.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (names[i]) td.dataset.label = names[i]; }));
+  });
+  // A box that turns something off (data-disables) disables what it turns off as it is ticked, not only after a save
+  document.addEventListener('change', (e) => {
+    const target = e.target.dataset?.disables && document.getElementById(e.target.dataset.disables);
+    if (target) target.disabled = e.target.checked;
+  });
   // A switch that reloads the page (List / Calendar, a filter) keeps your place: the switch lands where it was on
   // screen, instead of the page jumping back to the top.
   document.addEventListener('click', (e) => {
@@ -223,7 +233,7 @@ export const UI_SCRIPT = `(() => {
       const live = document.getElementById('live'), fresh = doc.getElementById('live');
       if (live && fresh) live.dataset.url = fresh.dataset.url;
       if (focused) (next.querySelector('a[data-dir="' + a.dataset.dir + '"]') || next.querySelector('[data-swap-flip]'))?.focus({ preventScroll: true });
-      if (matchMedia('(prefers-reduced-motion: reduce)').matches) { next.classList.remove('swap-quiet'); return; }
+      if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const anims = [];
       let ghost = null;
       if (oldBoard && boardBox) {
@@ -268,8 +278,9 @@ export const UI_SCRIPT = `(() => {
         anims.push(titleGhost.animate([{ transform: 'none', opacity: 1 }, { transform: 'perspective(240px) rotateX(' + 80 * dir + 'deg)', opacity: 0 }], { duration: SWAP.flipOut, easing: 'ease-in', fill: 'forwards' }));
         anims.push(title.animate([{ transform: 'perspective(240px) rotateX(' + -80 * dir + 'deg)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: SWAP.flipIn, delay: SWAP.flipOut * 0.7, easing: OUT, fill: 'backwards' }));
       }
-      // Done, or cut short by the next press: every animation is cancelled (never left holding its end) and the copies go
-      const done = () => { anims.forEach((x) => x.cancel()); ghost?.remove(); titleGhost?.remove(); next.classList.remove('swap-quiet'); };
+      // Done, or cut short by the next press: every animation is cancelled (never left holding its end) and the copies go.
+      // The new board stays quiet: dropping the class would start the chips' own entrances, a second blink
+      const done = () => { anims.forEach((x) => x.cancel()); ghost?.remove(); titleGhost?.remove(); };
       swapping = { finish: () => { done(); swapping = null; } };
       const mine = swapping;
       await Promise.allSettled(anims.map((x) => x.finished));
@@ -370,7 +381,7 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
     return (
       <footer class="site-foot slim">
         <div class="foot-in">
-          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <p>Built on the Buffer API. Made by Subash Pandey for Buffer Commit.</p>
           <ul>
             <li>
               <a href="/docs/getting-started">Docs</a>
@@ -458,7 +469,7 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
           </ul>
         </div>
         <div class="foot-base">
-          <p>Built on the Buffer API. Not made by Buffer.</p>
+          <p>Built on the Buffer API. Made by Subash Pandey for Buffer Commit.</p>
           <ThemeChoice back={back} />
         </div>
       </div>
@@ -741,7 +752,13 @@ export function DeletedPage({ leftInDrafts, samplesLeft = 0 }: { leftInDrafts: H
         <div class="page-head">
           <div>
             <h1>Your Lastcall data is deleted</h1>
-            <p>To remove Lastcall’s access, open Buffer, then Settings, then Apps.</p>
+            <p>
+              To remove Lastcall’s access too, open{' '}
+              <a href="https://publish.buffer.com" target="_blank" rel="noopener noreferrer">
+                Buffer
+              </a>
+              , then Settings, then Apps.
+            </p>
           </div>
         </div>
         {samplesLeft > 0 && (
@@ -788,7 +805,7 @@ function Message({ heading, children, mood }: { heading: string; children?: Chil
 export function SignInAgainPage() {
   return (
     <Message heading="Sign in again">
-      <p>Your Buffer session expired. Your settings and held posts are kept.</p>
+      <p>Lastcall lost its access to Buffer, so it’s paused until you sign in again. Your settings and held posts are kept.</p>
       <p>
         <a class="button primary" href="/auth/login">
           Sign in again
@@ -801,7 +818,7 @@ export function SignInAgainPage() {
 export function BufferUnavailablePage() {
   return (
     <Message heading="Buffer isn’t answering">
-      <p>Couldn’t reach Buffer. Try again in a minute.</p>
+      <p>Lastcall couldn’t reach Buffer. Try again in a minute.</p>
       <p>
         <a href="/">Back to the timeline</a>
       </p>
@@ -840,7 +857,7 @@ export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
   return (
     <Message heading="Buffer is busy">
       <p>
-        Buffer is busy. Try again in about {minutes} {minutes === 1 ? 'minute' : 'minutes'}. The timeline shows what Lastcall has done so far.
+        Buffer asked Lastcall to slow down. Try again in about {minutes} {minutes === 1 ? 'minute' : 'minutes'}. The timeline shows what Lastcall has done so far.
       </p>
       <p>
         <a href="/">Back to the timeline</a>

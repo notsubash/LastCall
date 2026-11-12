@@ -215,12 +215,13 @@ describe('demo shop catalogue', () => {
   });
 
   it.each(['/products/lastcall-tee', '/products/night-shift-tee', '/products/two-tone-hoodie', '/products/sold-out-tee'])(
-    '%s: the drawing and its swatches carry no pink',
+    '%s: pink is a detail of the drawing, the logo’s pink, never a mood to pick',
     async (path) => {
       const html = await (await shop.request(path)).text();
       const art = html.slice(html.indexOf('<div class="art'), html.indexOf('class="buy"'));
-      expect(art).toContain('<svg');
-      expect(art).not.toMatch(/#ff5fae|#ff2e93|#e0267d|#ff85c1/i);
+      const body = art.match(/<path class="dye"[^>]*>/)?.[0];
+      expect(art).toContain('fill="#ff2e93"');
+      expect(body).toContain('fill="#0a0a0a"');
       expect(art).not.toContain('value="pink"');
     },
   );

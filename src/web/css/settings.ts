@@ -47,6 +47,12 @@ export const SETTINGS = `
 .set-digest .zone { flex-basis: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem 0.75rem; margin: 0.625rem 0 0.125rem 2.125rem; font-size: 0.875rem; color: var(--fg-2); }
 .set-digest .zone select { flex: 1 1 14rem; max-width: 20rem; }
 .set-digest:has(input:not(:checked)) .zone select { opacity: 0.6; }
+/* Email off: the email choices step back, and one line says why. */
+.email-off-note { display: none; color: var(--fg-2); font-weight: 500; }
+.email-when:disabled .email-off-note { display: block; }
+.email-when:disabled .email-off-note ~ .set-row { opacity: 0.5; cursor: not-allowed; }
+.email-when:disabled .set-name, .email-when:disabled .zone { cursor: not-allowed; }
+.email-when:disabled .set-cap[aria-hidden] { display: none; }
 
 /* Team alerts (ADR-0012): one row per service. Each has its logo, its masked name or "Not connected", a Connected
    chip, and then either Send a test and Disconnect, or a field with Connect and the steps behind "Where do I find
@@ -79,6 +85,7 @@ export const SETTINGS = `
 .alerts-who { display: flex; align-items: center; gap: 0.375rem; font-weight: 600; color: #f2f3f5; }
 .alerts-bot { padding: 0 0.3rem; border-radius: 3px; background: #5865f2; color: #fff; font-size: 0.6875rem; font-weight: 700; line-height: 1.1rem; }
 .alerts-ev { color: #949ba4; font-size: 0.8125rem; }
+.alerts-link { color: #00a8fc; }
 @media (max-width: 44rem) { .alerts-actions, .alerts-connect { padding-left: 0; } }
 
 /* The foot: a note on the left, then the secondary action, "Saved" and the primary button on the right. */

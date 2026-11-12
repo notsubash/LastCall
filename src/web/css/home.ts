@@ -115,21 +115,19 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
   .reads-stale { grid-column: 2; justify-content: flex-start; }
 }
 
-/* The platforms by name: a quiet logo cloud in an even grid, every mark in a muted text colour at one visual weight,
-   its own colour on hover. One line under it names the platforms that have no mark. */
+/* The platforms by name, in words: one column per kind of page, the names in the text colour. No marks. */
 .platforms { margin-top: 2.5rem; }
-.logo-cloud { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; }
-.logo-cloud li { display: grid; place-items: center; height: 5.5rem; margin: 0; box-shadow: 0.5px 0.5px 0 0.5px var(--line); color: var(--fg-3); transition: color 200ms ease, background-color 200ms ease; }
-.logo-cloud li + li { margin-top: 0; }
-.logo-cloud li:hover { color: var(--brand); background: var(--raised); }
-.logo-cloud svg { display: block; width: auto; max-width: 5.5rem; }
+.platform-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1.5rem 2rem; margin: 0; padding: 1.5rem; border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--line); }
+.platform-groups dt { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
+.platform-groups dd { margin: 0; }
+.platform-groups ul { margin: 0; padding: 0; list-style: none; }
+.platform-groups li { margin: 0; padding: 0.1875rem 0; font-weight: 500; color: var(--fg); }
 .platforms-note { max-width: 44rem; margin: 1rem 0 0; font-size: 0.9375rem; line-height: 1.55; color: var(--fg-3); }
 .proof-line { display: flex; align-items: center; gap: 0.5rem; margin: 1rem 0 0; font-size: 0.9375rem; color: var(--fg-2); }
 .proof-line .i { flex: none; color: var(--fresh); }
 .proof-line b { color: var(--fg); font-variant-numeric: tabular-nums; }
 .proof-line a { color: var(--fg); }
-@media (prefers-reduced-motion: reduce) { .logo-cloud li { transition: none; } }
-@media (max-width: 44rem) { .logo-cloud { grid-template-columns: repeat(3, minmax(0, 1fr)); } .logo-cloud li { height: 4.5rem; } }
+@media (max-width: 44rem) { .platform-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1.25rem; } }
 
 /* The vows: a crisp row, each an icon, a line and a reason. Then the one number Lastcall can show. */
 .vows { padding: 4.5rem 0 1rem; }
@@ -220,7 +218,16 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .auto-hold label { font-weight: 600; }
 .auto-hold small { display: block; margin-top: 0.25rem; font-size: 0.875rem; color: var(--fg-2); }
 .trial .submit { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin: 0.5rem 0 0; }
-.then { display: flex; align-items: center; gap: 0.75rem; margin: 0; max-width: 46rem; padding: 1rem 1.25rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.try-next { display: grid; gap: 0.5rem; margin: 0; padding: 0; max-width: 46rem; list-style: none; }
+.try-next li { display: flex; align-items: flex-start; gap: 0.75rem; padding: 1rem 1.25rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.try-next li > span:last-child { max-width: 40rem; }
+.samples { display: grid; gap: 0.75rem; margin: 0 0 2.5rem; padding: 1.25rem 1.5rem; }
+.samples h2 { margin: 0; font-size: 1.125rem; }
+.samples > p { margin: 0; max-width: 46rem; color: var(--fg-2); }
+.sample-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.sample-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.75rem 0; border-top: 1px solid var(--line); }
+.sample-name { flex: 1 1 12rem; min-width: 0; font-weight: 600; }
+.sample-name small { display: block; font-weight: 400; font-size: 0.875rem; color: var(--fg-3); }
 .cleanup { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .cleanup p { margin: 0; color: var(--fg-2); }
 @media (hover: hover) { .pick:hover:not(:has(input:disabled)) { background: var(--raised); } }
@@ -255,7 +262,6 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .docs-body li::marker { color: var(--fg-3); }
 .docs-body table { width: 100%; font-size: 0.9375rem; }
 .docs-body th { white-space: nowrap; }
-.docs-body td:first-child { white-space: nowrap; }
 .docs-service { display: flex; align-items: center; gap: 0.625rem; }
 .docs-service .chat-logo { width: 1.375rem; height: 1.375rem; }
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
@@ -263,9 +269,6 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .docs-pager a:hover { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .docs-pager a span { font-size: 0.8125rem; font-weight: 500; color: var(--fg-3); }
 .docs-next { grid-column: 2; text-align: right; }
-@media (max-width: 44rem) {
-  .docs-body td:first-child { white-space: normal; }
-}
 @media (max-width: 56rem) {
   .docs { grid-template-columns: minmax(0, 1fr); gap: 1.5rem; padding-top: 1.5rem; }
   .docs-nav { position: static; }

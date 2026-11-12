@@ -100,20 +100,33 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   }
 }
 
-/** Syncs on an app open, unless the last sync was under 5 minutes ago or the budget has paused syncs. */
-export async function maybeAppOpenSync(deps: SyncDeps, userId: number, options: { force?: boolean } = {}): Promise<void> {
-  const now = deps.now();
+/** How long until an app open (or Sync with Buffer) may sync again: 0 when it may now. */
+export function appOpenSyncWaitMs(db: Database, userId: number, now: Date): number {
   // The last attempt, as in tick(): reloads during an outage must not start a new sync every time.
-  const { last } = deps.db
+  const { last } = db
     .prepare(
       `SELECT max(coalesce(u.last_sync_at, ''),
          coalesce((SELECT max(a.at) FROM activity_log a WHERE a.user_id = u.id AND a.kind = 'sync_started'), '')) AS last
        FROM users u WHERE u.id = ?`,
     )
     .get(userId) as { last: string };
-  if (!options.force && last !== '' && now.getTime() - Date.parse(last) < APP_OPEN_DEBOUNCE_MS) return;
-  if (!syncIntervalFor(currentBudget(deps.db, now)).appOpenAllowed) return;
-  await syncUser(deps, userId, 'app-open');
+  return last === '' ? 0 : Math.max(0, Date.parse(last) + APP_OPEN_DEBOUNCE_MS - now.getTime());
+}
+
+/**
+ * Syncs on an app open or a press of Sync with Buffer (`trigger: 'manual'`, the same 5-minute pause), unless the last
+ * sync was under 5 minutes ago or the budget has paused syncs. Says which.
+ */
+export async function maybeAppOpenSync(
+  deps: SyncDeps,
+  userId: number,
+  options: { force?: boolean; trigger?: 'app-open' | 'manual' } = {},
+): Promise<'synced' | 'recent' | 'paused'> {
+  const now = deps.now();
+  if (!options.force && appOpenSyncWaitMs(deps.db, userId, now) > 0) return 'recent';
+  if (!syncIntervalFor(currentBudget(deps.db, now)).appOpenAllowed) return 'paused';
+  await syncUser(deps, userId, options.trigger ?? 'app-open');
+  return 'synced';
 }
 
 /** Ticks every `everyMs`; a tick still running when the next is due makes that one a no-op. Returns stop. */

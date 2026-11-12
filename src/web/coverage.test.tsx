@@ -19,7 +19,7 @@ describe('the coverage sentence', () => {
     const report = { total: 3, feed: 1, structured: 1, readable: 2, pageOnly: 1, pending: 0, cantCheck: 0, posts: 2, coveredPosts: 1, hosts: [], sources: [] };
     const html = page(report);
 
-    expect(html).toContain('Lastcall can read 2 of 3 links.');
+    expect(html).toContain('Lastcall reads stock or status for 2 of 3 links.');
     expect(html).not.toContain('queue-map');
   });
 });
@@ -62,7 +62,7 @@ describe('coverageReport (FR-H4)', () => {
 
   it('names the reason when a site that is not walled can\'t be read', () => {
     const [host] = coverageReport([row(link('https://shy.test/x', { verdict: verdict('cant_check', null, 'blocked') }))]).hosts;
-    expect(host).toMatchObject({ reads: "Can't check", cantCheckShare: 1, explanation: "Lastcall couldn't read this link: blocked." });
+    expect(host).toMatchObject({ reads: "Can't check", cantCheckShare: 1, explanation: "Lastcall couldn't read this link: the site blocks automated checks." });
   });
 
   it('shows a partial share on a host with both kinds of link', () => {
@@ -85,7 +85,7 @@ describe('coverageReport (FR-H4)', () => {
 describe('InsightsPage', () => {
   it('counts what Lastcall can read, and leaves the hosts it can’t check to Blind spots', () => {
     const html = page(coverageReport([row(link('https://www.etsy.com/listing/1'), link('https://shop.test/products/a'))]));
-    expect(html).toContain('Lastcall can read 1 of 2 links.');
+    expect(html).toContain('Lastcall reads stock or status for 1 of 2 links.');
     expect(html).not.toContain('www.etsy.com');
     expect(html).not.toContain('ins-blocked');
     const at = (id: string) => html.indexOf(`id="${id}"`);
@@ -95,7 +95,7 @@ describe('InsightsPage', () => {
   });
 
   it('says 1 link in the singular', () => {
-    expect(page(coverageReport([row(link('https://shop.test/products/a'))]))).toContain('Lastcall can read 1 of 1 link.');
+    expect(page(coverageReport([row(link('https://shop.test/products/a'))]))).toContain('Lastcall reads stock or status for 1 of 1 link.');
   });
 
   it('has empty states for no links and no posts', () => {

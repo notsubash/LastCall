@@ -3,7 +3,7 @@ import type { TimelineRow } from '../db/queue';
 import type { LinkEvidence } from '../db/checks';
 import { activityDays } from './activity';
 import { curly } from './pages';
-import { ago, badgeFor, calendarMonth, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanFacts, scanSummary, stakes, TimelinePage, type Badge } from './timeline';
+import { ago, badgeFor, calendarMonth, checkWaitMs, dayLabel, evidenceSentence, dueIn, excerptParts, groupByDay, queueHeadline, scanFacts, scanSummary, stakes, TimelinePage, type Badge, type Summary } from './timeline';
 import { UI_SCRIPT } from './pages';
 
 /** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
@@ -147,7 +147,12 @@ describe('evidenceSentence', () => {
     ['a job board', link({ verdict: verdict('stale', 1, 'job closed'), evidence: [ev('greenhouse', 1, 'job closed')] }), 'The job board said “job closed” at 11:58 UTC on 30 Oct, so this link is Stale: job closed.'],
     ['structured data', link({ verdict: verdict('fresh', 2, 'in stock'), evidence: [ev('page-hints', 3, 'x'), ev('jsonld', 2, 'in stock')] }), 'The page’s structured data said “in stock” at 11:58 UTC on 30 Oct, so this link is Fresh: in stock.'],
     ['a page that only loads', link({ verdict: verdict('fresh', 3, 'page loads'), evidence: [ev('http', 3, 'page loads')] }), 'The page loaded at 11:58 UTC on 30 Oct. It says nothing about stock or status.'],
-    ["Can't check", link({ verdict: verdict('cant_check', null, 'blocked'), evidence: [ev('http', 3, 'HTTP 403')] }), 'Lastcall couldn’t read this link at 11:59 UTC on 30 Oct: blocked.'],
+    ["Can't check", link({ verdict: verdict('cant_check', null, 'blocked'), evidence: [ev('http', 3, 'HTTP 403')] }), 'Lastcall couldn’t read this link at 11:59 UTC on 30 Oct: the site blocks automated checks.'],
+    [
+      "Can't check, the site asked Lastcall to wait",
+      link({ verdict: verdict('cant_check', null, 'rate_limited'), evidence: [ev('shopify-feed', 1, 'rate_limited')] }),
+      'Lastcall couldn’t read this link at 11:59 UTC on 30 Oct: the site asked Lastcall to slow down, so it waits before checking again.',
+    ],
     ['a first sighting', link({ verdict: { ...verdict('checking', 3, 'page gone'), needsConfirmation: at } }), 'The page looked gone at 11:58 UTC on 30 Oct. Lastcall checks again before calling it Stale.'],
     ['no check yet', link({}), 'Not checked yet.'],
   ])('%s', (_, l, sentence) => {
@@ -204,7 +209,7 @@ describe('stakes', () => {
 
   it.each<{ name: string; over: Partial<TimelineRow>; words: string | undefined }>([
     { name: 'a Stale post says what happens if you do nothing', over: { linkVerdicts: ['stale'], staleReason: 'sold out' }, words: "It publishes in 1 hour unless you hold it." },
-    { name: 'a Held post says it is safe', over: { linkVerdicts: ['stale'], hold: hold('sold out') }, words: "It won't publish. Lastcall puts it back when the link is fresh." },
+    { name: 'a Held post says it is safe', over: { linkVerdicts: ['stale'], hold: hold('sold out') }, words: "It won't publish. Lastcall puts it back when the link is Fresh again." },
     { name: 'a frozen post waits for Unhush', over: { hold: hold('frozen') }, words: "It won't publish until you unhush." },
     { name: "Can't check never reads as a problem", over: { linkVerdicts: ['cant_check'] }, words: "Lastcall won't act on this post." },
     { name: 'a Fresh post says nothing', over: {}, words: undefined },
@@ -505,11 +510,11 @@ describe('TimelinePage markup', () => {
     expect(html).toContain('shop.example.com');
     expect(html.match(/action="\/posts\/[^"]+\/hold"/g)).toEqual(['action="/posts/p-stale/hold"']);
     expect(html.match(/action="\/holds\/[^"]+\/restore"/g)).toEqual(['action="/holds/7/restore"']);
-    expect(html.match(/<form method="post"/g)).toHaveLength(2);
-    expect(html.match(/name="csrf" value="token-123"/g)).toHaveLength(2);
+    expect(html.match(/<form method="post"/g)).toHaveLength(3); // hold, restore, and Sync with Buffer
+    expect(html.match(/name="csrf" value="token-123"/g)).toHaveLength(3);
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
     const buttons = [...main.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1]!.replace(/<[^>]*>/g, '').trim());
-    expect(buttons).toEqual(['Hold post', 'Restore post']);
+    expect(buttons).toEqual(['Sync with Buffer', 'Hold post', 'Restore post']);
   });
 
   const SYNCED = new Date('2026-10-30T12:00:00Z');
@@ -563,7 +568,7 @@ describe('TimelinePage markup', () => {
     const html = await page([]);
 
     expect(html).toContain('Your queue has no upcoming posts');
-    expect(html).toContain('Posts you schedule for the next 30 days appear here.');
+    expect(html).toContain('Lastcall reads 30 days ahead.');
     expect(html).toMatch(/<a [^>]*href="\/try\/real"[^>]*>\s*Create a sample post\s*<\/a>/);
   });
 
@@ -865,7 +870,10 @@ describe('list or calendar, evidence on request, and checking now', () => {
     expect(may).toContain('May 2027');
     expect(may).toContain('popovertarget="pc-p-later"');
     expect(may).toContain('aria-label="Previous month"');
-    expect(may).toContain('only its sample posts show');
+    expect(may).toContain('only sample posts show this far out');
+    // November 2026 holds the window's last day (29 Nov, 30 days from 30 Oct): its later days say why they're empty
+    expect(november).toContain('Lastcall reads your queue up to 29 Nov. Later posts appear as they come within 30 days.');
+    expect(may).not.toContain('reads your queue to');
     // An action from the card comes back to this month
     expect(may).toMatch(/<input type="hidden" name="month" value="2027-05"\/>/);
   });
@@ -903,10 +911,65 @@ describe('when the next sync happens', () => {
       ).toString(),
     );
 
-  it('says a reload syncs (after the 5-minute pause), not that the next sync is hours away; the schedule is in the tooltip', async () => {
-    const soon = await html(1);
-    expect(soon).toMatch(/Reload syncs <time[^>]*data-tip-sub="Without a reload: in 2 hours"[^>]*>in 4 minutes<\/time>/);
-    expect(soon).not.toContain('Next sync');
-    expect(await html(6)).toMatch(/Reload syncs <time[^>]*>now<\/time>/);
+  const render = async (summary: Partial<Summary>) =>
+    String(await (<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, ...summary }} csrf="t" now={now} />).toString());
+
+  it('offers Sync with Buffer as a POST with CSRF, saying it uses the shared Buffer allowance and when the next automatic sync is', async () => {
+    const ready = await html(6);
+    expect(ready).toMatch(/<form method="post" action="\/sync"[^>]*>\s*<input type="hidden" name="csrf" value="t"\/>/);
+    expect(ready).toMatch(/data-tip="Read your queue from Buffer now"[^>]*data-tip-sub="Costs 1 request per organization from the Buffer allowance all Lastcall users share\. Next automatic sync: in 2 hours"/);
+    expect(ready).toContain('Sync with Buffer');
+    expect(ready).not.toContain('Reload syncs');
+  });
+
+  it('while a sync is under 5 minutes old, or the budget has paused syncs, the button says why it waits', async () => {
+    expect(await render({ syncWait: 180_000 })).toMatch(/<button[^>]*disabled[^>]*>[\s\S]*?Sync again in 3 min/);
+    expect(await render({ syncPaused: true })).toMatch(/<button[^>]*disabled[^>]*data-tip="Syncing is paused for now"[^>]*>[\s\S]*?Sync paused/);
+  });
+
+  it('says how far ahead Lastcall reads, and that later posts arrive as they come within 30 days', async () => {
+    const page = await html(1);
+    expect(page).toMatch(/Reads Buffer up to <time datetime="2026-12-09" data-tip="Lastcall reads the next 30 days of your queue" data-tip-sub="A post scheduled later shows up here once it’s within 30 days"[^>]*>9 Dec<\/time>/);
+    // The empty queue says it too, with the date: a judge scheduling further out knows why nothing shows
+    expect(page).toContain('Posts you schedule up to 9 Dec appear here. Lastcall reads 30 days ahead.');
+  });
+
+  it('the page is the same HTML seconds later: the live page redraws only what changed, and a clock in it blinks', async () => {
+    const at = (ms: number) =>
+      String(<TimelinePage email="u@example.com" groups={[]} summary={{ counts, lastSyncFailed: false, lastSyncAt: now }} csrf="t" now={new Date(now.getTime() + ms)} />);
+    expect(await at(3000)).toBe(await at(0));
+  });
+});
+
+describe('a sample post and the demo shop', () => {
+  const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 0, Stale: 0, "Can't check": 0, Checking: 0, Held: 1 } as Record<Badge, number>;
+  const links = [{ displayUrl: 'https://shop.example.com/products/lastcall-tee~abc234', evidence: [], ignored: false }];
+  const render = async (over: Partial<TimelineRow>) =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay([row({ sample: true, links, ...over })])} summary={{ counts, lastSyncFailed: false }} csrf="t" />).toString());
+
+  it('links its demo shop item: to break it, and once held, to undo it and watch the restore', async () => {
+    expect(await render({})).toMatch(/href="https:\/\/shop\.example\.com\/products\/lastcall-tee~abc234"[^>]*>[\s\S]*?Open demo shop/);
+    const held = await render({ hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2027-05-01T09:00:00Z', tagless: false } });
+    expect(held).toMatch(/href="https:\/\/shop\.example\.com\/products\/lastcall-tee~abc234"[^>]*>[\s\S]*?Undo it in the demo shop/);
+  });
+});
+
+describe('the status chips', () => {
+  const now = new Date('2026-10-30T12:00:00Z');
+  const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 2, Stale: 0, "Can't check": 0, Checking: 0, Held: 1 } as Record<Badge, number>;
+  const fresh = (postId: string, dueAt: string) => row({ postId, dueAt, links: [{ displayUrl: 'https://shop.example.com/a', evidence: [], ignored: false, verdict: { verdict: 'fresh', reason: '', tierUsed: 1, conflicts: [], decidedAt: now } }] });
+  const held = row({ postId: 'p-held', dueAt: '2026-11-04T10:00:00Z', linkVerdicts: ['stale'], hold: { id: 7, state: 'held', reason: 'sold out', originalDueAt: '2026-11-04T10:00:00Z', tagless: false } });
+  const rows = [fresh('p-late', '2026-11-05T10:00:00Z'), held, fresh('p-first', '2026-11-01T10:00:00Z')];
+  const render = async (view?: 'calendar') =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay(rows)} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} {...(view && { view })} />).toString());
+
+  it('each jumps to the first post with that status', async () => {
+    const list = await render();
+    expect(list).toMatch(/<a class="chip is-fresh" href="#live-post-p-first"[^>]*>[\s\S]*?2 Fresh<\/a>/);
+    expect(list).toMatch(/<a class="chip is-held" href="#live-post-p-held"[^>]*>[\s\S]*?1 Held<\/a>/);
+  });
+
+  it('on the calendar, opens that post in the list without changing the remembered view', async () => {
+    expect(await render('calendar')).toContain('<a class="chip is-held" href="/?evidence=p-held#live-post-p-held"');
   });
 });

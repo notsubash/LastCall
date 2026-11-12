@@ -210,6 +210,23 @@ table { width: 100%; border-collapse: separate; border-spacing: 0; margin: 1rem 
 th { padding: 0.75rem 1.25rem; text-align: left; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); background: var(--raised); border-bottom: 1px solid var(--line); }
 td { padding: 0.875rem 1.25rem; vertical-align: top; border-top: 1px solid var(--line); }
 tr:first-child td { border-top: 0; }
+/* The page breaks long words anywhere, which squeezes a table's columns to a few letters: in a table a word breaks only
+   when it can't fit, and a name in code never does. */
+table { overflow-wrap: normal; }
+td { overflow-wrap: break-word; }
+th, td code { white-space: nowrap; }
+/* Phones: each row is a block. Its first cell names it, the next says what it is, and any further cell carries its
+   column's name (data-label, copied from the head by UI_SCRIPT). The proof table has its own layout. */
+@media (max-width: 40rem) {
+  table:not(.proof-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  table:not(.proof-table), table:not(.proof-table) tbody, table:not(.proof-table) tr, table:not(.proof-table) td { display: block; }
+  table:not(.proof-table) tr { padding: 0.875rem 1rem; }
+  table:not(.proof-table) tr + tr { border-top: 1px solid var(--line); }
+  table:not(.proof-table) td { padding: 0; border: 0; white-space: normal; }
+  table:not(.proof-table) td:first-child { font-weight: 650; color: var(--fg); }
+  table:not(.proof-table) td + td { margin-top: 0.25rem; color: var(--fg-2); }
+  table:not(.proof-table) td:nth-child(n + 3)[data-label]::before { content: attr(data-label); display: block; margin-top: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
+}
 .num { text-align: right; }
 progress { display: block; width: 100%; height: 0.375rem; margin: 0.75rem 0 0; appearance: none; border: 0; border-radius: 999px; overflow: hidden; background: var(--subtle); }
 progress::-webkit-progress-bar { background: var(--subtle); }

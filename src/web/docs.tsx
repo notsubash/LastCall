@@ -37,7 +37,7 @@ const DOCS: Doc[] = [
           <tbody>
             <tr>
               <td>Fresh</td>
-              <td>Every link on the post was read and is still true.</td>
+              <td>Every link on the post is still true. For a plain web page, Fresh means the page still loads.</td>
             </tr>
             <tr>
               <td>Stale</td>
@@ -49,11 +49,15 @@ const DOCS: Doc[] = [
             </tr>
             <tr>
               <td>Can’t check</td>
-              <td>The site didn’t let Lastcall read it. Lastcall never acts on these.</td>
+              <td>Lastcall couldn’t read a link: the site blocked it, timed out or answered with an error. Lastcall never acts on these.</td>
             </tr>
             <tr>
               <td>Checking</td>
-              <td>A first sighting needs confirming, or a check is under way.</td>
+              <td>A page looked gone or moved once. Lastcall checks again 10 minutes later before it can turn Stale.</td>
+            </tr>
+            <tr>
+              <td>Not checked yet</td>
+              <td>Waiting for its first check.</td>
             </tr>
             <tr>
               <td>No link</td>
@@ -62,9 +66,51 @@ const DOCS: Doc[] = [
           </tbody>
         </table>
         <p>
-          Switch between the list and a 30-day calendar with <b>List</b> and <b>Calendar</b>. Lastcall remembers your choice. <b>Show evidence</b> on any post shows exactly what was
+          Switch between the list and a month calendar with <b>List</b> and <b>Calendar</b>. Lastcall remembers your choice. <b>Show evidence</b> on any post shows exactly what was
           read, from where, and when.
         </p>
+        <h2 id="how-often">How often Lastcall does what</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>What</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Read your queue from Buffer</td>
+              <td>
+                When you sign in, when you open or reload the Timeline, and when you press <b>Sync with Buffer</b>, at most once every 5 minutes. Otherwise every 3 hours (every 6
+                when Buffer’s shared limit is busy).
+              </td>
+            </tr>
+            <tr>
+              <td>How far ahead</td>
+              <td>The next 30 days. A post scheduled later shows up once it’s within 30 days. The Timeline shows the last day it reads.</td>
+            </tr>
+            <tr>
+              <td>Check each link</td>
+              <td>
+                Within minutes of a post appearing, then every 15 minutes. In the 20 minutes before a post goes out, every 5 minutes, so the last check is always close to its time.{' '}
+                <b>Check links now</b> checks everything at once, up to once every 5 minutes.
+              </td>
+            </tr>
+            <tr>
+              <td>Confirm before acting</td>
+              <td>A link that only looks Stale from the page is checked again 10 minutes later before it counts.</td>
+            </tr>
+            <tr>
+              <td>Put a held post back</td>
+              <td>After two Fresh checks at least 5 minutes apart, at its original time if that’s still ahead.</td>
+            </tr>
+            <tr>
+              <td>Emails</td>
+              <td>When something happens, or once a day at 08:00 your time if you choose the daily email in Settings.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>Checking links costs no Buffer requests. Reading the queue does, from a limit every Lastcall user shares, which is why it waits 5 minutes between reads.</p>
         <h2>Try it without risk</h2>
         <p>
           <b>Try it</b> starts with a practice run that never touches Buffer. Then it can create a real sample post, scheduled six months ahead, linked to Lastcall’s demo shop. Mark the
@@ -97,26 +143,26 @@ const DOCS: Doc[] = [
           </thead>
           <tbody>
             <tr>
-              <td>1</td>
+              <td>Tier 1</td>
               <td>The platform’s own feed or API</td>
               <td>
                 Shopify’s <code>/products/…js</code> says <code>available: false</code>
               </td>
             </tr>
             <tr>
-              <td>2</td>
+              <td>Tier 2</td>
               <td>Structured data on the page (schema.org)</td>
               <td>
                 An offer marked <code>OutOfStock</code>, an event marked <code>EventCancelled</code>
               </td>
             </tr>
             <tr>
-              <td>3</td>
+              <td>Tier 3</td>
               <td>The page’s HTTP answer</td>
               <td>404 or 410, or a product page that now lands on the shop’s home page</td>
             </tr>
             <tr>
-              <td>4</td>
+              <td>Tier 4</td>
               <td>Hints in the page text</td>
               <td>“Sold out” in the copy. Used only to confirm, never to act.</td>
             </tr>
@@ -238,12 +284,22 @@ const DOCS: Doc[] = [
         </h2>
         <ol>
           <li>
-            At <code>api.slack.com/apps</code>, create an app for your workspace.
+            At{' '}
+            <a href="https://api.slack.com/apps?new_app=1" target="_blank" rel="noopener noreferrer">
+              api.slack.com/apps
+            </a>
+            , choose <b>Create New App</b>, then <b>From scratch</b>. Name it Lastcall, pick your
+            workspace, and choose <b>Create App</b>.
           </li>
           <li>
-            Turn on <b>Incoming Webhooks</b>, choose <b>Add New Webhook to Workspace</b>, and pick a channel.
+            Choose <b>Incoming Webhooks</b>, and turn on <b>Activate Incoming Webhooks</b>.
           </li>
-          <li>Copy the webhook URL.</li>
+          <li>
+            Choose <b>Add New Webhook to Workspace</b>, pick the channel, and choose Authorize. For a private channel, join it first.
+          </li>
+          <li>
+            Copy the new URL under <b>Webhook URLs for Your Workspace</b>. It starts <code>https://hooks.slack.com/services/</code>.
+          </li>
           <li>
             In Lastcall, open <b>Settings</b>, then <b>Team alerts</b>. Paste the URL and choose <b>Connect</b>.
           </li>
@@ -281,52 +337,52 @@ const DOCS: Doc[] = [
           <tbody>
             <tr>
               <td>Shopify</td>
-              <td>The store’s product feed (tier 1)</td>
+              <td>The store’s product feed (tier&nbsp;1)</td>
               <td>Every variant sold out, or the variant the link names</td>
             </tr>
             <tr>
               <td>WooCommerce</td>
-              <td>The store’s public Store API (tier 1)</td>
+              <td>The store’s public Store API (tier&nbsp;1)</td>
               <td>Out of stock or not purchasable</td>
             </tr>
             <tr>
               <td>Greenhouse, Lever, Ashby, Recruitee</td>
-              <td>The board’s list of open jobs (tier 1)</td>
+              <td>The board’s list of open jobs (tier&nbsp;1)</td>
               <td>Off the list and its page gone, seen twice</td>
             </tr>
             <tr>
               <td>SmartRecruiters</td>
-              <td>The posting itself (tier 1)</td>
+              <td>The posting itself (tier&nbsp;1)</td>
               <td>No longer active and its page gone, seen twice</td>
             </tr>
             <tr>
               <td>YouTube</td>
-              <td>YouTube’s public embed check (tier 1)</td>
+              <td>YouTube’s public embed check (tier&nbsp;1)</td>
               <td>The video was removed</td>
             </tr>
             <tr>
               <td>Wellfound</td>
-              <td>Job data on the page (tier 2)</td>
+              <td>Job data on the page (tier&nbsp;2)</td>
               <td>Past its closing date, or its page gone, seen twice</td>
             </tr>
             <tr>
               <td>Eventbrite, Luma, Meetup</td>
-              <td>Event data on the page (tier 2)</td>
+              <td>Event data on the page (tier&nbsp;2)</td>
               <td>Cancelled or sold out. A date that has passed only gets a notice</td>
             </tr>
             <tr>
               <td>Squarespace, Wix, Big Cartel, Gumroad and other shops</td>
-              <td>Product data on the page (tier 2)</td>
+              <td>Product data on the page (tier&nbsp;2)</td>
               <td>Out of stock, sold out or discontinued</td>
             </tr>
             <tr>
               <td>Dice, Tito, Zoom, Patreon, GoFundMe, Lemon Squeezy</td>
-              <td>The page’s HTTP answer (tier 3)</td>
+              <td>The page’s HTTP answer (tier&nbsp;3)</td>
               <td>Gone or moved, seen twice</td>
             </tr>
             <tr>
               <td>Any other page</td>
-              <td>Its HTTP answer (tier 3)</td>
+              <td>Its HTTP answer (tier&nbsp;3)</td>
               <td>Gone or moved, seen twice</td>
             </tr>
           </tbody>
@@ -376,7 +432,7 @@ const DOCS: Doc[] = [
         </ul>
         <h2>How Lastcall uses Buffer</h2>
         <ul>
-          <li>Your queue syncs every 3 hours, and when you open Lastcall (at most once every 5 minutes). Link checks cost Buffer nothing.</li>
+          <li>Your queue syncs every 3 hours, and when you open or reload the Timeline or press <b>Sync with Buffer</b> (at most once every 5 minutes). Link checks cost Buffer nothing.</li>
           <li>Every request to Buffer is logged before it is sent. Buffer’s rate limit is shared by every Lastcall user, so Lastcall batches its reads and keeps to a daily budget.</li>
           <li>Your Buffer tokens are encrypted at rest and never logged.</li>
         </ul>
