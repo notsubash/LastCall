@@ -1,13 +1,37 @@
 import type { Child } from 'hono/jsx';
 import { ChatLogo } from './brands';
 import { Icon, type IconName } from './icons';
-import { Layout, type Shell } from './pages';
+import { CONTACT_EMAIL, Layout, type Shell } from './pages';
 
 // Lastcall's docs (/docs): how the product behaves, written for the people who use it and the people who judge it.
 // Every statement here is something the code does today; where a rule has a number, the number is the code's. Sources:
 // the spec (§8 verdicts, FR-F holds), ADR-0004, 0006, 0007, 0008, 0009, 0010, 0012, and src/config.ts.
 
-type Doc = { slug: string; title: string; icon: IconName; lede: string; body: () => Child };
+/** `userAgent` is the checker's exact User-Agent (checkerUserAgent), for the page that tells site owners about it. */
+type Doc = { slug: string; title: string; icon: IconName; lede: string; body: (userAgent: string) => Child };
+
+/**
+ * The prompt a site owner hands an AI coding assistant. Every field and value is one src/core/parse reads: jsonld.ts
+ * (Product, ProductGroup, Event, JobPosting), http.ts (404/410, redirects to a listing), shopify.ts, woo.ts, card.ts.
+ */
+function ownerPrompt(userAgent: string): string {
+  return `Make my website's product, event and job pages easy for link checkers such as Lastcall to read accurately. Lastcall's User-Agent is: ${userAgent}
+Change only what is needed. Don't change how any page looks.
+
+1. Structured data. On every product, event and job page, add or fix a schema.org JSON-LD block (<script type="application/ld+json">) in the HTML the server sends, not one added later by JavaScript. Keep its values in sync with live data.
+   - Product: offers.availability from live stock, as a schema.org value: InStock, LimitedAvailability, PreOrder, BackOrder, OutOfStock, SoldOut or Discontinued (for example "https://schema.org/OutOfStock").
+   - Products with variants: a ProductGroup with hasVariant. Give each variant its own offers.availability, and name the variant ID in its sku or in its url as ?variant=<id>.
+   - If a page also shows other products (recommendations), set the main product's url to the page's own URL so it can be told apart.
+   - Event: eventStatus (EventScheduled, EventCancelled, EventPostponed, EventRescheduled or EventMovedOnline), startDate and endDate with a time zone offset, and offers.availability (SoldOut when no tickets are left).
+   - JobPosting: validThrough with a time zone offset, set to when applications close. When a job is filled, set validThrough to the past or remove the page.
+2. Honest HTTP answers. When a product, event or job is removed, answer 404, or 410 if it is gone for good. Don't answer 200 with a "not found" page, and don't redirect a removed item to the home page or a listing.
+3. Don't block the checker. If a firewall, bot protection or CDN rule blocks automated requests, allow requests whose User-Agent starts with "Lastcall/" to public product, event and job pages. It sends at most one request per site every 5 seconds and never logs in.
+4. Rate limits. If the site rate-limits, answer 429 with a Retry-After header.
+5. Link previews. Give each page og:title and og:image, with og:image an absolute URL that loads.
+6. Shopify: keep the public /products/<handle>.js feed working. WooCommerce: keep the Store API (/wp-json/wc/store/v1/products) enabled.
+
+When you're done, list the files you changed and show one example of the JSON-LD for each page type.`;
+}
 
 const DOCS: Doc[] = [
   {
@@ -450,10 +474,124 @@ const DOCS: Doc[] = [
       </>
     ),
   },
+  {
+    slug: 'site-owners',
+    title: 'Make your site checkable',
+    icon: 'globe',
+    lede: 'For people who run a shop, event page or job board: what Lastcall reads, so posts that link to you stay accurate.',
+    body: (userAgent) => (
+      <>
+        <p>
+          People schedule social posts that link to your products, events and jobs. Lastcall checks those links before the posts go out, and holds a post back when what it
+          links to is gone, sold out, cancelled or closed. The clearer your pages say that, the fewer posts send people to a dead end. Lastcall only opens links someone
+          scheduled. It doesn’t crawl your site.
+        </p>
+        <h2>What Lastcall reads, best first</h2>
+        <ol>
+          <li>
+            <b>Your platform’s own feed.</b> Shopify’s public <code>/products/&lt;handle&gt;.js</code>, WooCommerce’s Store API, and the job lists of Greenhouse, Lever,
+            Ashby, Recruitee and SmartRecruiters. If you use one of these, keep it public and you’re done.
+          </li>
+          <li>
+            <b>schema.org data on the page.</b> A <code>{'<script type="application/ld+json">'}</code> block with a <code>Product</code> or <code>ProductGroup</code>{' '}
+            (<code>offers.availability</code>), an <code>Event</code> (<code>eventStatus</code>, <code>endDate</code>, <code>offers.availability</code>) or a{' '}
+            <code>JobPosting</code> (<code>validThrough</code>).
+          </li>
+          <li>
+            <b>The HTTP answer.</b> A <code>404</code> or <code>410</code>, seen twice, means the page is gone. A product or job link that redirects to your home page or
+            a listing means it moved.
+          </li>
+        </ol>
+        <h2>What turns a link Stale</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th>Say this</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Product sold out</td>
+              <td>
+                <code>offers.availability</code>: <code>OutOfStock</code>, <code>SoldOut</code> or <code>Discontinued</code>
+              </td>
+            </tr>
+            <tr>
+              <td>Event cancelled</td>
+              <td>
+                <code>eventStatus</code>: <code>EventCancelled</code>
+              </td>
+            </tr>
+            <tr>
+              <td>Event sold out</td>
+              <td>
+                The event’s <code>offers.availability</code>: <code>SoldOut</code>
+              </td>
+            </tr>
+            <tr>
+              <td>Job closed</td>
+              <td>
+                <code>validThrough</code> in the past, with a time zone
+              </td>
+            </tr>
+            <tr>
+              <td>Anything removed</td>
+              <td>
+                HTTP <code>404</code> or <code>410</code>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p>
+          A postponed, rescheduled or moved-online event (<code>EventPostponed</code>, <code>EventRescheduled</code>, <code>EventMovedOnline</code>) gets a notice to the
+          person who scheduled the post, never a hold.
+        </p>
+        <h2>Checklist</h2>
+        <ul>
+          <li>Put the JSON-LD in the HTML your server sends. Lastcall doesn’t run JavaScript.</li>
+          <li>Keep availability in step with live stock. A page that always says <code>InStock</code> reads Fresh even when it isn’t.</li>
+          <li>Answer a removed item with <code>404</code> or <code>410</code>, not a “not found” page that answers <code>200</code>.</li>
+          <li>Don’t send a removed product or job to your home page with a redirect.</li>
+          <li>
+            Let the checker through your firewall or bot protection. It sends this User-Agent:
+            <pre>
+              <code>{userAgent}</code>
+            </pre>
+          </li>
+          <li>
+            If you rate-limit, answer <code>429</code> with <code>Retry-After</code>. Lastcall waits as long as you ask, up to a day.
+          </li>
+          <li>
+            Give each page <code>og:title</code> and an <code>og:image</code> that loads. Lastcall checks the link preview too.
+          </li>
+        </ul>
+        <h2>Let an AI assistant do it</h2>
+        <p>Copy this into Claude, Cursor or another coding assistant working on your site’s code. It asks for exactly the checklist above.</p>
+        <label class="sr" for="owner-prompt">
+          Prompt for your coding assistant
+        </label>
+        <textarea id="owner-prompt" class="owner-prompt" readonly rows={14}>
+          {ownerPrompt(userAgent)}
+        </textarea>
+        <p>
+          <button type="button" class="button solid small" data-copy="owner-prompt" data-copied="Copied">
+            Copy prompt
+          </button>
+        </p>
+        <h2>Blocking Lastcall</h2>
+        <p>
+          Lastcall only opens links that someone scheduled, so it doesn’t read <code>robots.txt</code>. To stop it, block the User-Agent above: your pages then show{' '}
+          <b>Can’t check</b>, and Lastcall never holds a post because of a block. Or email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> and your site is
+          left alone.
+        </p>
+      </>
+    ),
+  },
 ];
 
 /** A docs page: the section list on the left, the article on the right, then the next and previous pages. */
-export function DocsPage({ slug, shell }: { slug: string; shell?: Shell }) {
+export function DocsPage({ slug, userAgent, shell }: { slug: string; userAgent: string; shell?: Shell }) {
   const at = DOCS.findIndex((d) => d.slug === slug);
   const doc = DOCS[at]!;
   const prev = DOCS[at - 1];
@@ -481,7 +619,7 @@ export function DocsPage({ slug, shell }: { slug: string; shell?: Shell }) {
           </p>
           <h1>{doc.title}</h1>
           <p class="docs-lede">{doc.lede}</p>
-          {doc.body()}
+          {doc.body(userAgent)}
           <nav class="docs-pager" aria-label="Previous and next">
             {prev ? (
               <a href={`/docs/${prev.slug}`} class="docs-prev">

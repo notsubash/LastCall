@@ -635,6 +635,7 @@ describe('static pages', () => {
 
     expect(html).toContain(checkerUserAgent(config.appBaseUrl));
     expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
+    expect(html).toContain('href="/docs/site-owners"');
   });
 
   it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
@@ -1935,6 +1936,22 @@ describe('docs', () => {
     expect(html).toContain('href="/docs/coverage"');
     expect((await app.request('/docs/nope')).status).toBe(404);
     expect(await (await app.request('/privacy')).text()).toContain('href="/docs/getting-started"');
+  });
+
+  it('/docs/site-owners tells a site owner what Lastcall reads, last in the list, with a prompt to copy', async () => {
+    const app = createApp({ config } as AppDeps);
+    const html = await (await app.request('/docs/site-owners')).text();
+
+    expect(html).toContain('<h1>Make your site checkable</h1>');
+    // The field names the parsers read (src/core/parse/jsonld.ts, http.ts)
+    for (const name of ['availability', 'eventStatus', 'EventCancelled', 'validThrough', 'OutOfStock', '410', checkerUserAgent(config.appBaseUrl)]) expect(html).toContain(name);
+    // The prompt sits in a read-only field a button copies, so it works by hand without script too
+    expect(html).toMatch(/<textarea[^>]*id="owner-prompt"[^>]*readonly/);
+    expect(html).toContain('data-copy="owner-prompt"');
+    expect(html).toContain(`mailto:${CONTACT_EMAIL}`);
+    const nav = html.slice(html.indexOf('docs-nav'), html.indexOf('</nav>', html.indexOf('docs-nav')));
+    expect(nav.trim().endsWith('</a></li></ul>')).toBe(true);
+    expect(nav.lastIndexOf('/docs/site-owners')).toBeGreaterThan(nav.lastIndexOf('/docs/safety'));
   });
 });
 

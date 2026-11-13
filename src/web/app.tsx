@@ -232,7 +232,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/docs', (c) => c.redirect(`/docs/${DOC_SLUGS[0]}`, 302));
   app.get('/docs/:slug', async (c) =>
-    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
+    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} userAgent={checkerUserAgent(deps.config.appBaseUrl)} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
   );
 
   app.get('/', async (c) => {

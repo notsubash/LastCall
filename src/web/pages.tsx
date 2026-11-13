@@ -311,6 +311,16 @@ export const UI_SCRIPT = `(() => {
     document.documentElement.dataset.going = '';
   });
   addEventListener('pageshow', () => delete document.documentElement.dataset.going);
+  // A Copy button copies its field and says so for two seconds. Without clipboard access it selects the text instead.
+  document.addEventListener('click', async (e) => {
+    const button = e.target.closest?.('[data-copy]');
+    const field = button && document.getElementById(button.dataset.copy);
+    if (!field) return;
+    try { await navigator.clipboard.writeText(field.value); } catch { field.focus(); field.select(); return; }
+    button.dataset.label ??= button.textContent;
+    button.textContent = button.dataset.copied;
+    setTimeout(() => { button.textContent = button.dataset.label; }, 2000);
+  });
 })();`;
 
 /** How a notice reads: `done` (it worked), `info` (nothing went wrong, here's why nothing happened), `problem` (it didn't work). */
@@ -1011,6 +1021,11 @@ export function AboutCheckerPage({ userAgent, shell }: { userAgent: string; shel
         <li>It respects Retry-After.</li>
         <li>It never logs in, solves a challenge or gets past access controls. A blocked page is simply marked Can’t check.</li>
       </ul>
+      <h2>Run a site?</h2>
+      <p>
+        <a href="/docs/site-owners">Make your site checkable</a> lists what Lastcall reads, so the links people share to your products, events and jobs stay accurate. It
+        includes a prompt you can hand to an AI coding assistant.
+      </p>
       <h2>Reach a person</h2>
       <p>
         Questions, or want Lastcall to stop checking your site? Email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
