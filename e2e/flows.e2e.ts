@@ -181,3 +181,12 @@ test('calendar: a changed month and a switch to List stay put while the page ref
   await expect(page.locator('#live-calendar'), 'List is remembered').toHaveCount(0);
   await deleteSamples(page);
 });
+
+test('practice run: Mark sold out pressed at once, before the guide reaches it, still counts', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.goto('/try/practice');
+  // The line already asks for it, so a phone user taps straight away
+  await page.locator('.lc-practice button', { hasText: 'Mark sold out' }).click();
+  await expect(page.locator('.practice-caption')).toContainText('Press Hold post', { timeout: 15_000 });
+  expect(errors).toEqual([]);
+});
