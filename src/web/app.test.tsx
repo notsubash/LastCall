@@ -661,6 +661,33 @@ describe('static pages', () => {
     expect(body).not.toMatch(/^Disallow: \/$/m);
   });
 
+  it('a signed-in page carries the shortcut list, opened from the rail and not the footer; a public page has neither', async () => {
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    expect(signedIn).toMatch(/<div id="keys" popover="auto" class="dialog keys"[^>]*role="dialog"/);
+    const footer = signedIn.slice(signedIn.indexOf('<footer'), signedIn.indexOf('</footer>'));
+    expect(footer).not.toContain('Keyboard shortcuts');
+    const list = signedIn.slice(signedIn.indexOf('id="keys"'));
+    // A sequence reads "G then T", a pair "J / K"
+    expect(list).toContain('<kbd class="cap">G</kbd><span class="keys-join">then</span><kbd class="cap">T</kbd>');
+    expect(list).toContain('<kbd class="cap">G</kbd><span class="keys-join">then</span><kbd class="cap">P</kbd></dt><dd>Try it</dd>');
+    expect(list).toContain('<kbd class="cap">J</kbd><span class="keys-join">/</span><kbd class="cap">K</kbd>');
+    for (const key of ['?', 'V', '[', ']', 'Enter', 'Esc']) expect(list).toContain(`<kbd class="cap">${key}</kbd>`);
+    const publicPage = await (await app.request('/privacy')).text();
+    expect(publicPage).not.toContain('id="keys"');
+  });
+
+  it('the keys are shown where they act: each rail place shows its keys on hover and in its tip, and the rail opens the list', async () => {
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    const rail = signedIn.slice(signedIn.indexOf('class="rail"'), signedIn.indexOf('</aside>'));
+
+    for (const [href, key] of [['/', 'T'], ['/try', 'P'], ['/insights', 'I'], ['/activity', 'A'], ['/settings', 'S']] as const) {
+      const link = rail.slice(rail.indexOf(`<a href="${href}"`), rail.indexOf('</a>', rail.indexOf(`<a href="${href}"`)) + 4);
+      expect(link).toContain(`data-tip-keys="G ${key}"`);
+      expect(link).toContain(`<span class="nav-keys" aria-hidden="true"><kbd class="cap">G</kbd><kbd class="cap">${key}</kbd></span></a>`);
+    }
+    expect(rail).toMatch(/<button type="button"[^>]*popovertarget="keys"[^>]*data-tip-keys="\?"[^>]*>[\s\S]*?Shortcuts[\s\S]*?<kbd class="cap">\?<\/kbd><\/button>/);
+  });
+
   it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
     for (const path of ['/privacy', '/terms', '/about', '/docs/getting-started']) {
       expect(await (await app.request(path)).text()).toContain(`href="mailto:${CONTACT_EMAIL}"`);
