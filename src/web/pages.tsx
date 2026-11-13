@@ -1123,8 +1123,6 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
       </p>
       <h2>What Lastcall doesn’t do</h2>
       <p>Nothing is sold. No trackers, no analytics.</p>
-      <h2>Getting a copy</h2>
-      <p>“Download my data”, in Settings under Account, saves everything above as a JSON file. Your tokens and webhook addresses stay out of it.</p>
       <h2>Deleting your data</h2>
       <p>
         “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts

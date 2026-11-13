@@ -468,7 +468,7 @@ const DOCS: Doc[] = [
         </ul>
         <h2>Your data</h2>
         <p>
-          Lastcall keeps the first 80 characters of each upcoming post, its links and what it read about them. <b>Download my data</b>, in Settings, saves a copy, and <b>Delete my data</b> removes all of it. See{' '}
+          Lastcall keeps the first 80 characters of each upcoming post, its links and what it read about them. <b>Delete my data</b>, in Settings, removes all of it. See{' '}
           <a href="/privacy">Privacy</a>.
         </p>
       </>

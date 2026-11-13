@@ -18,7 +18,7 @@ import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
-import { attachGrant, deleteGrant, deleteUserData, endSessions, exportUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, deleteUserData, endSessions, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
@@ -828,18 +828,6 @@ export function createApp(deps: AppDeps): Hono {
     if (!session) return c.html(<SignedOutPage />);
     const { user } = session;
     return c.html(<DeleteAccountPage held={heldPosts(user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
-  });
-
-  // "Download my data": read from the database only, so it costs Buffer nothing. Never cached: it is personal.
-  app.get('/account/export', async (c) => {
-    const session = await readSession(c, deps);
-    if (!session) return c.html(<SignedOutPage />);
-    const now = deps.now();
-    return c.body(JSON.stringify(exportUserData(deps.db, session.user.id, now), null, 2), 200, {
-      'content-type': 'application/json; charset=utf-8',
-      'content-disposition': `attachment; filename="lastcall-data-${now.toISOString().slice(0, 10)}.json"`,
-      'cache-control': 'no-store',
-    });
   });
 
   app.post('/account/delete', async (c) => {
