@@ -13,7 +13,7 @@ import { loadConfig } from './config';
 import { makeShopLinksDue } from './db/checks';
 import { openDb } from './db/db';
 import { demoPath, resetDemo } from './demo/toggles';
-import { checkerUserAgent, createFetcher, withLocalShop } from './fetcher/fetcher';
+import { checkerUserAgent, createFetcher, publicOnlyFetch, withLocalShop } from './fetcher/fetcher';
 import { startScheduler } from './scheduler/tick';
 import { resendMailer } from './notify/mailer';
 import { sendChat, sendDigests, sendPending } from './notify/outbox';
@@ -34,7 +34,7 @@ const tokens = createTokenOwner({ db, fetch, now, tokenKey: config.tokenKey, con
 // Link checks fetch the linked sites only, never Buffer.
 // Locally the demo shop is this process on a .localhost name, which the fetcher would refuse: it's asked in process.
 let app: ReturnType<typeof createApp>;
-const fetchPage = withLocalShop(createFetcher({ fetch, now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost }), config.shopHost, (url) =>
+const fetchPage = withLocalShop(createFetcher({ fetch: publicOnlyFetch(), now, sleep, userAgent: checkerUserAgent(config.appBaseUrl), uncachedHost: config.shopHost }), config.shopHost, (url) =>
   app.request(url, { headers: { host: config.shopHost } }),
 );
 
