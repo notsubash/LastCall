@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import { REFRESH_ALERT_OVER } from '../auth/tokenOwner';
 import { budgetState, type Window } from '../core/budget/budget';
-import { checkerRates, recentErrors, userRequests } from '../db/operator';
+import { checkerRates, ERROR_DAYS, recentErrors, userRequests } from '../db/operator';
 import { checkDueLinks } from '../scheduler/checkJob';
 import { budgetInputs } from '../scheduler/tick';
 import type { AppDeps } from './app';
@@ -51,7 +51,10 @@ export function createOperatorApp(deps: AppDeps): Hono {
     const inputs = budgetInputs(deps.db, deps.now());
     const ledger = budgetState({ ...inputs, header: {} });
     const rates = checkerRates(deps.db, deps.now());
-    const errors = recentErrors(deps.db);
+    const errors = recentErrors(deps.db, deps.now());
+    const lastReply = deps.db.prepare('SELECT at FROM buffer_requests WHERE ratelimit IS NOT NULL ORDER BY id DESC LIMIT 1').get() as
+      | { at: string }
+      | undefined;
     const users = userRequests(deps.db, deps.now());
     return c.html(
       <Layout title="Operator · Lastcall" nav="operator">
@@ -61,7 +64,9 @@ export function createOperatorApp(deps: AppDeps): Hono {
           <thead>
             <tr>
               {['Window', 'Ledger', 'Buffer says used', 'Limit'].map((column) => (
-                <th scope="col">{column}</th>
+                <th scope="col" class={column === 'Window' ? undefined : 'num'}>
+                  {column}
+                </th>
               ))}
             </tr>
           </thead>
@@ -71,14 +76,20 @@ export function createOperatorApp(deps: AppDeps): Hono {
               return (
                 <tr>
                   <td>{label}</td>
-                  <td>{ledger[w].used}</td>
-                  <td>{header ? header.quota - header.remaining : 'not reported'}</td>
-                  <td>{header?.quota ?? ledger[w].limit}</td>
+                  <td class="num">{ledger[w].used}</td>
+                  <td class="num">{header ? header.quota - header.remaining : 'not reported'}</td>
+                  <td class="num">{header?.quota ?? ledger[w].limit}</td>
                 </tr>
               );
             })}
           </tbody>
         </table>
+        {lastReply && (
+          <p>
+            Buffer's count is from its last reply, at {utcTime(new Date(lastReply.at))}, and uses Buffer's own windows. It also counts requests
+            this server didn't send, such as local runs on the same client, so it won't match the ledger. The budget uses whichever is higher.
+          </p>
+        )}
         <h2>Requests per user, 24 hours</h2>
         {users.length === 0 ? (
           <p>No requests in the last 24 hours.</p>
@@ -87,14 +98,16 @@ export function createOperatorApp(deps: AppDeps): Hono {
             <thead>
               <tr>
                 <th scope="col">User</th>
-                <th scope="col">Requests</th>
+                <th scope="col" class="num">
+                  Requests
+                </th>
               </tr>
             </thead>
             <tbody>
               {users.map((u) => (
                 <tr>
                   <td>{u.userId === null ? 'No user' : `User ${u.userId}`}</td>
-                  <td>{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
+                  <td class="num">{u.requests > USER_DAILY_TARGET ? `${u.requests}, over target` : u.requests}</td>
                 </tr>
               ))}
             </tbody>
@@ -108,7 +121,9 @@ export function createOperatorApp(deps: AppDeps): Hono {
             <thead>
               <tr>
                 {['Host', 'Checks', 'Read'].map((column) => (
-                  <th scope="col">{column}</th>
+                  <th scope="col" class={column === 'Host' ? undefined : 'num'}>
+                    {column}
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -116,34 +131,55 @@ export function createOperatorApp(deps: AppDeps): Hono {
               {rates.map((r) => (
                 <tr>
                   <td>{r.host}</td>
-                  <td>{r.checks}</td>
-                  <td>{Math.round(r.success * 100)}%</td>
+                  <td class="num">{r.checks}</td>
+                  <td class="num">{Math.round(r.success * 100)}%</td>
                 </tr>
               ))}
             </tbody>
           </table>
         )}
-        <h2>Errors</h2>
+        <h2>Errors, {ERROR_DAYS} days</h2>
         {errors.length === 0 ? (
-          <p>No errors.</p>
+          <p>No errors in the last {ERROR_DAYS} days.</p>
         ) : (
-          <ul class="log">
-            {errors.map((e) => (
-              <li>
-                <span>{utcTime(new Date(e.at))}</span> {e.userId === null ? '' : `user ${e.userId}, `}
-                {e.message}
-              </li>
-            ))}
-          </ul>
+          <table>
+            <thead>
+              <tr>
+                {['Time', 'User', 'Error'].map((column) => (
+                  <th scope="col">{column}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {errors.map((e) => (
+                <tr>
+                  <td>{utcTime(new Date(e.at))}</td>
+                  <td>{e.userId === null ? 'No user' : `User ${e.userId}`}</td>
+                  <td>{e.message}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
         <h2>Refreshes today</h2>
-        <ul>
-          {refreshes.map((g) => (
-            <li>
-              Grant {g.id}: {g.today} refreshes today{g.today > REFRESH_ALERT_OVER ? ', Alert' : ''}
-            </li>
-          ))}
-        </ul>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Grant</th>
+              <th scope="col" class="num">
+                Refreshes
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {refreshes.map((g) => (
+              <tr>
+                <td>Grant {g.id}</td>
+                <td class="num">{g.today > REFRESH_ALERT_OVER ? `${g.today}, Alert` : g.today}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         <h2>Links</h2>
         <form method="post" action="/operator/check-now">
           <input type="hidden" name="csrf" value={csrf} />

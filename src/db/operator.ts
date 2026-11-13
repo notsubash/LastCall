@@ -5,8 +5,17 @@ import type { Database } from 'better-sqlite3';
 
 const DAY_MS = 86_400_000;
 const ERRORS_SHOWN = 30;
+/** How far back the error list looks: long enough to see a week's trouble, short enough that fixed ones drop off. */
+export const ERROR_DAYS = 7;
 const HOSTS_SHOWN = 50;
-const FAILED_ACTIVITY = "('hold_failed', 'restore_failed', 'cant_restore', 'sync_failed', 'hold_tagless')";
+/** The failed actions, in the operator's words. */
+const FAILED_ACTIVITY: Record<string, string> = {
+  hold_failed: 'Hold failed',
+  restore_failed: 'Restore failed',
+  cant_restore: "Couldn't restore",
+  sync_failed: 'Sync failed',
+  hold_tagless: 'Held without its tag',
+};
 
 export type HostRate = { host: string; checks: number; success: number };
 export type OperatorError = { at: string; userId: number | null; message: string };
@@ -31,20 +40,22 @@ export function checkerRates(db: Database, now: Date): HostRate[] {
     .slice(0, HOSTS_SHOWN);
 }
 
-/** The newest failures: Buffer requests, Buffer writes that failed or were never confirmed, and failed actions. */
-export function recentErrors(db: Database): OperatorError[] {
+/** The newest failures of the last 7 days: Buffer requests, Buffer writes that failed or were never confirmed, and failed actions. */
+export function recentErrors(db: Database, now: Date): OperatorError[] {
+  const kinds = Object.keys(FAILED_ACTIVITY).map((k) => `'${k}'`).join(', ');
   const rows = db
     .prepare(
-      `SELECT at, user_id, purpose || ': HTTP ' || status AS message FROM buffer_requests WHERE status >= 400
-       UNION ALL
-       SELECT sent_at, user_id, kind || ': ' || CASE WHEN result LIKE '%failed%' THEN 'failed' ELSE 'unconfirmed' END FROM buffer_writes
-         WHERE result LIKE '%failed%' OR result LIKE '%unknown%'
-       UNION ALL
-       SELECT at, user_id, kind FROM activity_log WHERE kind IN ${FAILED_ACTIVITY}
-       ORDER BY 1 DESC LIMIT ?`,
+      `SELECT * FROM (
+         SELECT at, user_id, 'Buffer request failed: ' || purpose || ', HTTP ' || status AS message FROM buffer_requests WHERE status >= 400
+         UNION ALL
+         SELECT sent_at, user_id, 'Buffer ' || kind || CASE WHEN result LIKE '%failed%' THEN ' failed' ELSE ' not confirmed' END FROM buffer_writes
+           WHERE result LIKE '%failed%' OR result LIKE '%unknown%'
+         UNION ALL
+         SELECT at, user_id, kind FROM activity_log WHERE kind IN (${kinds})
+       ) WHERE at > ? ORDER BY at DESC LIMIT ?`,
     )
-    .all(ERRORS_SHOWN) as { at: string; user_id: number | null; message: string }[];
-  return rows.map((row) => ({ at: row.at, userId: row.user_id, message: row.message }));
+    .all(new Date(now.getTime() - ERROR_DAYS * DAY_MS).toISOString(), ERRORS_SHOWN) as { at: string; user_id: number | null; message: string }[];
+  return rows.map((row) => ({ at: row.at, userId: row.user_id, message: FAILED_ACTIVITY[row.message] ?? row.message }));
 }
 
 /** Buffer requests per user in the last 24 hours, the heaviest first. A sign-in's first read has no user yet, and a deleted user's requests lose theirs. */

@@ -259,7 +259,7 @@ th, td code { white-space: nowrap; }
   table:not(.proof-table), table:not(.proof-table) tbody, table:not(.proof-table) tr, table:not(.proof-table) td { display: block; }
   table:not(.proof-table) tr { padding: 0.875rem 1rem; }
   table:not(.proof-table) tr + tr { border-top: 1px solid var(--line); }
-  table:not(.proof-table) td { padding: 0; border: 0; white-space: normal; }
+  table:not(.proof-table) td { padding: 0; border: 0; white-space: normal; text-align: left; }
   table:not(.proof-table) td:first-child { font-weight: 650; color: var(--fg); }
   table:not(.proof-table) td + td { margin-top: 0.25rem; color: var(--fg-2); }
   table:not(.proof-table) td:nth-child(n + 3)[data-label]::before { content: attr(data-label); display: block; margin-top: 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); }
