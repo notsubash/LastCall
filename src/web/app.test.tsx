@@ -78,6 +78,20 @@ describe('design assets and error pages', () => {
     log.mockRestore();
   });
 
+  it('refuses a request body over 64 KB before reading it, on the app and on the demo shop', async () => {
+    const app = createApp({ config } as AppDeps);
+    const big = `theme=light&back=${'a'.repeat(70_000)}`;
+    const form = { 'content-type': 'application/x-www-form-urlencoded' };
+
+    const res = await app.request('/theme', { method: 'POST', headers: form, body: big });
+    const shop = await app.request('/demo/toggle/tee', { method: 'POST', headers: { ...form, host: config.shopHost }, body: big });
+
+    expect(res.status).toBe(413);
+    expect(shop.status).toBe(413);
+    // A normal form still goes through
+    expect((await app.request('/theme', { method: 'POST', headers: form, body: 'theme=light' })).status).toBe(303);
+  });
+
   it('answers an unknown path with a designed 404 that has a way back', async () => {
     const res = await createApp({ config } as AppDeps).request('/no-such-page');
 

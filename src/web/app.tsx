@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
@@ -94,6 +95,7 @@ const BRAND_IMAGES = new Map(
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
 const SESSION_MAX_AGE = 2_592_000; // 30 days
+const MAX_BODY_BYTES = 64 * 1024;
 const ACTIVITY_PAGE_ROWS = 100;
 
 const SIGN_IN_EXPIRED = 'Sign-in expired, try again';
@@ -176,6 +178,9 @@ export function createApp(deps: AppDeps): Hono {
 
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
+  // Every form here is a few fields, and some take no sign-in (theme, rail, the shop's toggles): a body over 64 KB is
+  // refused before it's read, so nobody can make the server hold a huge one in memory.
+  app.use('*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.text('Request too large', 413) }));
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) {
