@@ -64,8 +64,9 @@ const NOTICES = {
   swapped: ['done', 'Link swapped.', 'The post is back at its original time, with the new link.'],
   swapped_slot: ['done', 'Link swapped.', 'The post took the next free slot in its channel’s schedule, with the new link.'],
   swap_not_fresh: ['problem', 'Nothing changed.', 'The new link isn’t Fresh either. Try another link.'],
-  swap_cant_check: ['problem', 'Nothing changed.', 'Lastcall can’t check the new link. Try another, or edit the post in Buffer.'],
+  swap_cant_check: ['problem', 'Nothing changed.', 'Lastcall couldn’t confirm the new link is Fresh. Try another, or edit the post in Buffer.'],
   swap_bad_url: ['problem', 'That isn’t a web address.', 'Nothing changed. Paste a full link, starting with https://, and try again.'],
+  swap_same_url: ['info', 'That’s the link the post has now.', 'Nothing changed. Paste the new link you want in its place.'],
   swap_wait: ['info', 'One moment.', 'A link was swapped less than 30 seconds ago. Try again shortly.'],
   swap_not_a_link: ['info', 'Nothing changed.', 'Only the Stale link of a held post can be swapped.'],
   swap_other_stale: ['info', 'Nothing changed.', 'Another link in this post is Stale too, so one swap wouldn’t make it true. Edit the post in Buffer.'],
@@ -1267,7 +1268,8 @@ export function TimelinePage(props: {
   return (
     <Layout title="Timeline · Lastcall" nav="timeline" email={email} {...(live && { refresh })}>
       {said && title && (
-        <Notice tone={said[0]} title={title} dismiss={calendar ? '/?view=calendar' : '/'}>
+        // A toast: the redirect lands on the post it acted on, often far below the top of the page
+        <Notice tone={said[0]} title={title} dismiss={calendar ? '/?view=calendar' : '/'} extra="notice-toast">
           {said[2] || undefined}
         </Notice>
       )}

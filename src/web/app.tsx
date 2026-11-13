@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { deleteCookie, getCookie, setCookie, setSignedCookie } from 'hono/cookie';
 import type { Config } from '../config';
 import { authorizeUrl, exchangeCode, OAuthError } from '../auth/oauth';
@@ -52,6 +53,7 @@ import {
   setSiteUrl,
   UI_SCRIPT,
   SignInAgainPage,
+  SignInProblemPage,
   RAIL_COOKIE,
   type NavKey,
   type Shell,
@@ -94,11 +96,12 @@ const BRAND_IMAGES = new Map(
 const OAUTH_COOKIE = 'lc_oauth';
 const OAUTH_COOKIE_OPTS = { httpOnly: true, secure: true, sameSite: 'Lax', path: '/auth' } as const;
 const SESSION_MAX_AGE = 2_592_000; // 30 days
+const MAX_BODY_BYTES = 64 * 1024;
 const ACTIVITY_PAGE_ROWS = 100;
 
-const SIGN_IN_EXPIRED = 'Sign-in expired, try again';
-const SIGN_IN_CANCELLED = 'Sign-in cancelled';
-const SIGN_IN_FAILED = 'Sign-in failed, try again';
+const SIGN_IN_EXPIRED = () => <SignInProblemPage heading="Sign-in expired, try again" detail="The sign-in link is good for 10 minutes, and once." />;
+const SIGN_IN_CANCELLED = () => <SignInProblemPage heading="Sign-in cancelled" detail="You didn’t give Lastcall access to Buffer, so you’re not signed in." />;
+const SIGN_IN_FAILED = () => <SignInProblemPage heading="Sign-in failed, try again" detail="Buffer didn’t finish signing you in." />;
 
 /** Opens the sealed `{state, verifier}`; undefined if missing, tampered or malformed. */
 function readOAuthCookie(raw: string | undefined, key: Buffer): { state: string; verifier: string } | undefined {
@@ -176,6 +179,9 @@ export function createApp(deps: AppDeps): Hono {
 
   // The demo shop answers on its own host, and only there; nothing else is served on it.
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
+  // Every form here is a few fields, and some take no sign-in (theme, rail, the shop's toggles): a body over 64 KB is
+  // refused before it's read, so nobody can make the server hold a huge one in memory.
+  app.use('*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.text('Request too large', 413) }));
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) {
@@ -903,12 +909,12 @@ export function createApp(deps: AppDeps): Hono {
 
     // 2. No cookie, a bad cookie or a state mismatch.
     const state = c.req.query('state');
-    if (!oauth || !state || !sameString(state, oauth.state)) return c.text(SIGN_IN_EXPIRED, 400);
+    if (!oauth || !state || !sameString(state, oauth.state)) return c.html(SIGN_IN_EXPIRED(), 400);
 
     // 3. The user declined at Buffer.
-    if (c.req.query('error') !== undefined) return c.text(SIGN_IN_CANCELLED, 400);
+    if (c.req.query('error') !== undefined) return c.html(SIGN_IN_CANCELLED(), 400);
     const code = c.req.query('code');
-    if (!code) return c.text(SIGN_IN_EXPIRED, 400);
+    if (!code) return c.html(SIGN_IN_EXPIRED(), 400);
 
     // 4. Code exchange. Nothing is stored if it fails.
     let pair: TokenPair;
@@ -916,7 +922,7 @@ export function createApp(deps: AppDeps): Hono {
       pair = await exchangeCode(config, deps.fetch, code, oauth.verifier);
     } catch (err) {
       console.error(`Sign-in failed at code exchange: ${errorLabel(err)}`);
-      return c.text(SIGN_IN_FAILED, 502);
+      return c.html(SIGN_IN_FAILED(), 502);
     }
 
     // 5. Commit the sealed pair before first use.
@@ -944,7 +950,7 @@ export function createApp(deps: AppDeps): Hono {
     } catch (err) {
       deleteGrant(db, grantId);
       console.error(`Sign-in failed at account read: ${errorLabel(err)}`);
-      return c.text(SIGN_IN_FAILED, 502);
+      return c.html(SIGN_IN_FAILED(), 502);
     }
 
     // The welcome email: keyed per user, so only the first sign-in ever queues it.
@@ -1018,7 +1024,7 @@ const SWAP_EVERY_MS = 30_000;
 const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {
   not_held: 'not_held',
   bad_url: 'swap_bad_url',
-  same_url: 'swap_bad_url',
+  same_url: 'swap_same_url',
   not_a_link: 'swap_not_a_link',
   other_stale: 'swap_other_stale',
   in_card: 'swap_in_card',

@@ -393,7 +393,7 @@ function TeamService({ kind, webhook, error, saved, csrf }: { kind: TeamKind; we
       {webhook ? (
         <div class="alerts-actions">
           {webhook.readable && (
-            <form method="post" action="/settings/webhook/test" {...BUSY}>
+            <form method="post" action={`/settings/webhook/test#alerts-${kind}`} {...BUSY}>
               <input type="hidden" name="csrf" value={csrf} />
               <input type="hidden" name="kind" value={kind} />
               <button type="submit" class="ghost small">
@@ -412,7 +412,7 @@ function TeamService({ kind, webhook, error, saved, csrf }: { kind: TeamKind; we
           </form>
         </div>
       ) : (
-        <form class="alerts-connect" method="post" action="/settings/webhook" {...BUSY}>
+        <form class="alerts-connect" method="post" action={`/settings/webhook#alerts-${kind}`} {...BUSY}>
           <input type="hidden" name="csrf" value={csrf} />
           <input type="hidden" name="kind" value={kind} />
           <label class="sr" for={field}>

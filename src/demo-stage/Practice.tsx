@@ -44,17 +44,21 @@ function Guided({ theme, onDone }: { theme: Theme; onDone: () => void }) {
   const done = useRef(onDone);
   done.current = onDone;
   const script = useMemo(() => {
-    // The cursor shows the way, then the story waits until you press that button (a click on another does nothing)
+    // The cursor shows the way, then the story waits until you press that button (a click on another does nothing).
+    // A press of the right button made early, while the story or the cursor was still moving, counts: the line already
+    // asked for it, and a phone user taps at once. Each press is used up by the step it answers.
     const guide: Press = async (a, target) => {
-      pressed.current = undefined;
-      await a.move({ at: target, x: 0.8, y: 0.62 });
-      await a.set({ next: target });
-      // While it waits, the cursor taps the button every couple of seconds, so the button visibly presses in: "like this"
-      for (let waited = 0; pressed.current !== target; waited += 100) {
-        await a.wait(100);
-        if (waited > 0 && waited % 2200 === 0 && pressed.current !== target) await a.click();
+      if (pressed.current !== target) {
+        await a.move({ at: target, x: 0.8, y: 0.62 });
+        await a.set({ next: target });
+        // While it waits, the cursor taps the button every couple of seconds, so the button visibly presses in: "like this"
+        for (let waited = 0; pressed.current !== target; waited += 100) {
+          await a.wait(100);
+          if (waited > 0 && waited % 2200 === 0 && pressed.current !== target) await a.click();
+        }
+        await a.set({ next: undefined });
       }
-      await a.set({ next: undefined });
+      pressed.current = undefined;
     };
     return async (a: Act<SceneState>) => {
       await a.wait(400);

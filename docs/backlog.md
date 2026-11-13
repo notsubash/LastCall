@@ -42,6 +42,14 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 1c.7 | Make `contact@lastcall.subash-pandey.com` receive mail: ImprovMX alias to Gmail, two MX records and ImprovMX's SPF TXT on `lastcall` in Vercel DNS; send a test | 0 req | Decision 5.137 |
 | 1c.8 | After deploying the CSP: `docker compose logs caddy` (the `?Content-Security-Policy` line), then `curl -sI https://<APP_HOST>/` shows the app's full policy, not just `frame-ancestors`; click through the Timeline once with the browser console open | 0 req | Decision 5.142 |
 
+## 1d. Submission day, 2026-11-13 (needs you)
+
+| # | Item | Cost | Source |
+|---|---|---|---|
+| 1d.1 | **Production is behind `main`**: the live Privacy page still offers "Download my data" (removed in PR #11). Merge `qa-submission`, check out `main`, then `bash scripts/deploy.sh root@<server-ip>` | 0 req | Decision log 5.146–5.151 |
+| 1d.2 | After the deploy: `curl -sI https://lastcall.subash-pandey.com/` shows the CSP; the privacy page no longer says "Download my data"; one sign-in on a phone, Hold and Restore a sample, and the toast shows at the bottom | ~8 req | QA 2026-11-13 |
+| 1d.3 | Accepted: the app container runs as root. Switching to `USER node` needs the data volume's owner changed on the server first; not worth the risk on submission day | 0 req | Security audit 2026-11-13 |
+
 ## 2. Questions for Buffer and experiments
 
 | # | Item | Why it matters | Source |

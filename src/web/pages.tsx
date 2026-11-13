@@ -136,6 +136,8 @@ export const UI_SCRIPT = `(() => {
     const once = ['notice', 'n', 'saved', 'alerts', 'to', 'signed_out'].filter((k) => u.searchParams.has(k));
     if (once.length) { once.forEach((k) => u.searchParams.delete(k)); history.replaceState(history.state, '', u.pathname + u.search + u.hash); }
   }
+  // A toast closes in place, so the page keeps its scroll; without script its close link reloads the page
+  document.querySelectorAll('.notice-toast .notice-close').forEach((a) => a.addEventListener('click', (e) => { e.preventDefault(); a.closest('.notice').remove(); }));
   // Forms check themselves in Lastcall's words, under the field, instead of the browser's bubble: the field is marked
   // invalid (and described by the message) for screen readers, focused, and cleared as you fix it. It runs before a
   // form's busy state, so a refused submit never looks like it's sending. Without script, the browser's check stands.
@@ -986,6 +988,23 @@ export function SignInAgainPage() {
         <a class="button primary" href="/auth/login">
           Sign in again
         </a>
+      </p>
+    </Message>
+  );
+}
+
+/** Sign-in didn't finish (cancelled at Buffer, the 10-minute link ran out, Buffer didn't answer): say so, and start again. */
+export function SignInProblemPage({ heading, detail }: { heading: string; detail: string }) {
+  return (
+    <Message heading={heading}>
+      <p>{detail} Nothing in your Buffer account changed.</p>
+      <p>
+        <a class="button primary" href="/auth/login">
+          Try again
+        </a>
+      </p>
+      <p>
+        <a href="/">Back to the home page</a>
       </p>
     </Message>
   );
