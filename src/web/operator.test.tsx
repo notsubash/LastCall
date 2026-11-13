@@ -123,14 +123,15 @@ describe('operator controls', () => {
         const html = await page();
 
         expect(html).toContain('Requests');
-        expect(html).toMatch(/15 minutes<\/td><td>1<\/td><td>25<\/td><td>120<\/td>/);
-        expect(html).toMatch(/24 hours<\/td><td>2<\/td><td>50<\/td><td>550<\/td>/);
-        expect(html).toMatch(/30 days<\/td><td>2<\/td><td>200<\/td>/);
+        // Counts sit in right-aligned number cells, so the columns line up.
+        expect(html).toMatch(/15 minutes<\/td><td class="num">1<\/td><td class="num">25<\/td><td class="num">120<\/td>/);
+        expect(html).toMatch(/24 hours<\/td><td class="num">2<\/td><td class="num">50<\/td><td class="num">550<\/td>/);
+        expect(html).toMatch(/30 days<\/td><td class="num">2<\/td><td class="num">200<\/td>/);
       });
 
       it('a header whose reset has passed shows no Buffer count', async () => {
         request(operatorId, 200, '2026-10-30T09:00:00.000Z', { ratelimit: '"a";r=95;t=600', policy: '"a";q=120;w=900' });
-        expect(await page()).toMatch(/15 minutes<\/td><td>0<\/td><td>not reported<\/td>/);
+        expect(await page()).toMatch(/15 minutes<\/td><td class="num">0<\/td><td class="num">not reported<\/td>/);
       });
 
       it('checker success rates by host, the worst first', async () => {
@@ -144,14 +145,14 @@ describe('operator controls', () => {
         const html = await page();
 
         expect(html).toContain('Checker success by host');
-        expect(html).toMatch(/other\.example\.org<\/td><td>2<\/td><td>50%<\/td>/);
+        expect(html).toMatch(/other\.example\.org<\/td><td class="num">2<\/td><td class="num">50%<\/td>/);
         expect(html.indexOf('other.example.org')).toBeLessThan(html.indexOf('shop.example.com</td>'));
       });
 
       it('the error list shows a write the reconciler found failed', async () => {
         db.prepare("INSERT INTO buffer_writes (user_id, kind, request_body, sent_at, result, reconciled_at) VALUES (?, 'restore', '{}', ?, 'reconciled: failed', ?)").run(operatorId, HOUR_AGO, HOUR_AGO);
 
-        expect(await page()).toContain('restore: failed');
+        expect(await page()).toContain('<td>Buffer restore failed</td>');
       });
 
       it('the error list: failed requests, failed writes, unconfirmed writes and failed actions', async () => {
@@ -164,17 +165,41 @@ describe('operator controls', () => {
         const html = await page();
 
         expect(html).toContain('Errors');
-        expect(html).toContain('sync: HTTP 500');
-        expect(html).toContain('createTag: unconfirmed');
-        expect(html).toContain('hold: failed');
-        expect(html).toContain('hold_failed');
+        // One table row per error: time, user, what failed.
+        expect(html).toContain(`<td>2026-10-30 11:00 UTC</td><td>User ${operatorId}</td><td>Buffer request failed: sync, HTTP 500</td>`);
+        // In plain words, never an internal name.
+        expect(html).toContain('<td>Buffer createTag not confirmed</td>');
+        expect(html).toContain('<td>Buffer hold failed</td>');
+        expect(html).toContain('<td>Hold failed</td>');
+        expect(html).not.toContain('hold_failed');
         expect(html).not.toContain('a normal check');
         // A message Buffer wrote can quote the post, so only fixed labels show.
         expect(html).not.toContain('Summer sale');
       });
 
       it('a clean system says so', async () => {
-        expect(await page()).toContain('No errors.');
+        expect(await page()).toContain('No errors in the last 7 days.');
+      });
+
+      it('errors older than 7 days drop off the list', async () => {
+        request(operatorId, 500, '2026-10-23T11:00:00.000Z');
+        db.prepare("INSERT INTO activity_log (user_id, at, kind, message) VALUES (?, '2026-10-23T11:00:00.000Z', 'restore_failed', 'x')").run(operatorId);
+        request(operatorId, 500, '2026-10-24T12:30:00.000Z');
+
+        const html = await page();
+
+        expect(html).not.toContain('2026-10-23');
+        expect(html).not.toContain('Restore failed');
+        expect(html).toContain('2026-10-24 12:30 UTC');
+      });
+
+      it("says when Buffer's count was read, since it comes from Buffer's last reply", async () => {
+        request(operatorId, 200, '2026-10-30T11:55:00.000Z', { ratelimit: '"a";r=95;t=600', policy: '"a";q=120;w=900' });
+        request(operatorId, 200, HOUR_AGO);
+
+        const html = await page();
+
+        expect(html).toContain('count is from its last reply, at 2026-10-30 11:55 UTC');
       });
 
       it('per-user requests in 24 hours, flagged over the target of 12', async () => {
@@ -185,9 +210,9 @@ describe('operator controls', () => {
         const html = await page();
 
         expect(html).toContain('Requests per user');
-        expect(html).toMatch(new RegExp(`User ${otherId}</td><td>13, over target</td>`));
-        expect(html).toMatch(new RegExp(`User ${operatorId}</td><td>1</td>`));
-        expect(html).toMatch(/No user<\/td><td>1<\/td>/);
+        expect(html).toMatch(new RegExp(`User ${otherId}</td><td class="num">13, over target</td>`));
+        expect(html).toMatch(new RegExp(`User ${operatorId}</td><td class="num">1</td>`));
+        expect(html).toMatch(/No user<\/td><td class="num">1<\/td>/);
       });
 
       it('shows no token, no email and no post text', async () => {
@@ -212,9 +237,9 @@ describe('operator controls', () => {
       const html = await (await get(await sessionCookie(operatorId))).text();
 
       expect(html).toContain('Refreshes today');
-      expect(html).toMatch(/Grant \d+: 31 refreshes today, Alert/);
+      expect(html).toMatch(/Grant \d+<\/td><td class="num">31, Alert<\/td>/);
       // Yesterday's count is not today's.
-      expect(html).toMatch(/Grant \d+: 0 refreshes today</);
+      expect(html).toMatch(/Grant \d+<\/td><td class="num">0<\/td>/);
     });
 
     it('missing session → 404', async () => {
