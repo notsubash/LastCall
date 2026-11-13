@@ -1,5 +1,7 @@
+import { lookup as dnsLookupCallback, type LookupAddress, type LookupOptions } from 'node:dns';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { BlockList, isIPv6 } from 'node:net';
+import { Agent, fetch as undiciFetch } from 'undici';
 import { isChallenge } from '../core/parse/challenge';
 
 // The polite fetcher (FR-D2, FR-D3, non-negotiable 9): Lastcall User-Agent, one request per host per 5 s (every
@@ -9,8 +11,8 @@ import { isChallenge } from '../core/parse/challenge';
 // resolve to a public address: private, loopback, link-local and metadata addresses are refused (SSRF).
 // shortcut: the cache and backoff live in this process's memory, fine with one app container; move them to SQLite
 // if a second container ever runs.
-// shortcut: the address is checked, then fetch resolves the name again, so a DNS answer that changes in between
-// (rebinding) gets through; pin the checked address with an undici dispatcher if that ever matters.
+// The address is checked twice: before the request, for a clear `private_address`, and again as the connection opens
+// (publicOnlyFetch), on the very lookup the socket uses, so a DNS answer that changes in between (rebinding) is refused.
 
 export type FetchResult =
   | { ok: true; status: number; url: string; finalUrl: string; redirects: string[]; contentType: string; body: string }
@@ -54,6 +56,13 @@ for (const [net, prefix] of [
 // IPv4-mapped IPv6 addresses (::ffff:10.0.0.5) are matched by the IPv4 rules above.
 for (const [net, prefix] of [
   ['::', 127],
+  // These carry an IPv4 address inside, which may be a private one: IPv4-compatible, NAT64 (global and local-use),
+  // Teredo and 6to4
+  ['::', 96],
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['2001::', 32],
+  ['2002::', 16],
   ['fc00::', 7],
   ['fe80::', 10],
   ['ff00::', 8],
@@ -64,6 +73,33 @@ for (const [net, prefix] of [
 /** The checker's User-Agent (FR-D2): names Lastcall and links the page that explains the checker. */
 export function checkerUserAgent(appBaseUrl: string): string {
   return `Lastcall/1.0 (+${appBaseUrl}/about-checker)`;
+}
+
+const isPrivate = (address: string) => PRIVATE.check(address, isIPv6(address) ? 'ipv6' : 'ipv4');
+
+/**
+ * `fetch` for link checks in production: every connection resolves its host through a lookup that refuses a private
+ * address, so the address checked is the address connected to. undici is the library Node's own fetch is built on,
+ * pinned to the version Node 22 bundles, so requests behave as before. A refused connection fails like any network error.
+ */
+export function publicOnlyFetch(): typeof fetch {
+  const dispatcher = new Agent({
+    connect: {
+      lookup: (hostname: string, options: LookupOptions, done: (err: Error | null, address: string | LookupAddress[], family?: number) => void) => {
+        // The family the socket asked for, if any: an IPv4-only route must get an IPv4 address
+        const family = options.family === 4 || options.family === 'IPv4' ? 4 : options.family === 6 || options.family === 'IPv6' ? 6 : 0;
+        dnsLookupCallback(hostname, { all: true, family }, (err, addresses) => {
+          if (err) return done(err, []);
+          if (addresses.length === 0 || addresses.some((a) => isPrivate(a.address))) {
+            return done(Object.assign(new Error(`${hostname} resolves to a private address`), { code: 'EPRIVATE' }), []);
+          }
+          if (options.all) done(null, addresses);
+          else done(null, addresses[0]!.address, addresses[0]!.family);
+        });
+      },
+    },
+  });
+  return ((input: string | URL, init?: RequestInit) => undiciFetch(input, { ...(init as object), dispatcher })) as unknown as typeof fetch;
 }
 
 /** Every address the name resolves to. */
@@ -98,7 +134,7 @@ export function createFetcher(deps: {
   async function isPublic(url: string): Promise<boolean> {
     if (deps.allowPrivate) return true;
     const addresses = await lookup(new URL(url).hostname.replace(/^\[|\]$/g, ''));
-    return addresses.length > 0 && addresses.every((address) => !PRIVATE.check(address, isIPv6(address) ? 'ipv6' : 'ipv4'));
+    return addresses.length > 0 && !addresses.some(isPrivate);
   }
 
   /** One request, after this host's 5 s slot; `undefined` when the host is backed off. */

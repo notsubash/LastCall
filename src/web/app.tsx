@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
@@ -18,7 +18,7 @@ import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
-import { attachGrant, deleteGrant, deleteUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, deleteUserData, endSessions, exportUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
@@ -29,7 +29,7 @@ import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
 import { ignoreLink, ignoreLinks, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, watchLink, watchLinks, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { copyCode, demoPath } from '../demo/toggles';
-import type { FetchResult } from '../fetcher/fetcher';
+import { checkerUserAgent, type FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { appOpenSyncWaitMs, currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
@@ -37,6 +37,7 @@ import { ActivityPage, windowStart } from './activity';
 import { DOC_SLUGS, DocsPage } from './docs';
 import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
 import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, type InsightsFilter, type Period } from './coverage';
+import { LIVE_SCRIPT } from './live';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -48,6 +49,8 @@ import {
   NotFoundPage,
   PrivacyPage,
   ServerErrorPage,
+  setSiteUrl,
+  UI_SCRIPT,
   SignInAgainPage,
   RAIL_COOKIE,
   type NavKey,
@@ -117,8 +120,31 @@ function sameString(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** Search engines may read the public pages; nothing behind sign-in, and no action or confirmation page. */
+const ROBOTS = ['User-agent: *', ...['/auth/', '/try', '/settings', '/account/', '/confirm', '/activity', '/insights', '/operator', '/freeze'].map((path) => `Disallow: ${path}`), ''].join('\n');
+
+const sha256 = (script: string) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+/**
+ * The app's Content Security Policy. Scripts: this site's files and the two inline scripts every page may carry, by
+ * exact hash (no 'unsafe-inline'). Styles stay inline (one stylesheet per page, and style attributes). Forms post here,
+ * or to Buffer's sign-in. Nothing frames the app: its forms act on Buffer posts.
+ */
+const APP_CSP = [
+  "default-src 'self'",
+  `script-src 'self' ${sha256(UI_SCRIPT)} ${sha256(LIVE_SCRIPT)}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self' https://auth.buffer.com",
+  "frame-ancestors 'none'",
+].join('; ');
+/** The demo shop runs no script at all: inline styles, its own images, forms back to itself. */
+const SHOP_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  setSiteUrl(deps.config.appBaseUrl);
   const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
   const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
   const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
@@ -152,8 +178,13 @@ export function createApp(deps: AppDeps): Hono {
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
-    if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
+    if (host !== undefined && host === deps.config.shopHost) {
+      const res = await shop.fetch(c.req.raw);
+      res.headers.set('content-security-policy', SHOP_CSP);
+      return res;
+    }
     await next();
+    c.res.headers.set('content-security-policy', APP_CSP);
   });
   app.notFound((c) => c.html(<NotFoundPage />, 404));
   app.onError((err, c) => {
@@ -206,6 +237,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/demo.css', (c) => c.body(new Uint8Array(DEMO_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/kit/stageshow.css', (c) => c.body(new Uint8Array(DEMO_KIT_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/robots.txt', (c) => c.text(ROBOTS));
   // The brand images the emails and home screens use (src/web/static/brand), cached for a day.
   app.get('/brand/:file{[a-z0-9-]+\.png}', (c) => {
     const image = BRAND_IMAGES.get(c.req.param('file'));
@@ -224,7 +256,7 @@ export function createApp(deps: AppDeps): Hono {
   };
   const optional = (shell: Shell | undefined) => (shell ? { shell } : {});
   app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
-  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage userAgent={checkerUserAgent(deps.config.appBaseUrl)} {...optional(await shellFor(c, 'info'))} />));
   app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/proof', async (c) => c.html(<ProofPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));
@@ -232,7 +264,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/ai-transparency', async (c) => c.html(<AiPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/docs', (c) => c.redirect(`/docs/${DOC_SLUGS[0]}`, 302));
   app.get('/docs/:slug', async (c) =>
-    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
+    DOC_SLUGS.includes(c.req.param('slug')) ? c.html(<DocsPage slug={c.req.param('slug')} userAgent={checkerUserAgent(deps.config.appBaseUrl)} {...optional(await shellFor(c, 'docs'))} />) : c.notFound(),
   );
 
   app.get('/', async (c) => {
@@ -798,6 +830,18 @@ export function createApp(deps: AppDeps): Hono {
     return c.html(<DeleteAccountPage held={heldPosts(user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
   });
 
+  // "Download my data": read from the database only, so it costs Buffer nothing. Never cached: it is personal.
+  app.get('/account/export', async (c) => {
+    const session = await readSession(c, deps);
+    if (!session) return c.html(<SignedOutPage />);
+    const now = deps.now();
+    return c.body(JSON.stringify(exportUserData(deps.db, session.user.id, now), null, 2), 200, {
+      'content-type': 'application/json; charset=utf-8',
+      'content-disposition': `attachment; filename="lastcall-data-${now.toISOString().slice(0, 10)}.json"`,
+      'cache-control': 'no-store',
+    });
+  });
+
   app.post('/account/delete', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
@@ -834,9 +878,14 @@ export function createApp(deps: AppDeps): Hono {
     return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });
 
-  // Sign out: drop the session cookie and show the signed-out page. No CSRF token: the cookie is SameSite=Lax, so no
-  // other site's form can send it, and the worst a forged request could do is sign the visitor out.
-  app.post('/auth/logout', (c) => {
+  // Sign out: drop the session cookie, end the session on the server (a copy of the cookie stops working, on every
+  // device) and show the signed-out page. No CSRF token in the form: the cookie is SameSite=Lax, so another site's
+  // form can't send it. A host on the same site (the demo shop) could, so the session is ended only when the request
+  // comes from the app's own origin; a browser always says where a form came from.
+  app.post('/auth/logout', async (c) => {
+    const origin = c.req.header('origin');
+    const session = await readSession(c, deps);
+    if (session && (origin === undefined || origin === new URL(deps.config.appBaseUrl).origin)) endSessions(deps.db, session.user.id);
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.redirect('/?signed_out=1', 303);
   });

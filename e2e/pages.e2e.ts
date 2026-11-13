@@ -4,7 +4,7 @@ import { expectAccessible, expectNoOverflow, expectNoWrappedTimes, signIn, tick,
 // Every page a visitor or a signed-in user can reach, at desktop and phone size: it loads, throws nothing, never
 // scrolls sideways, has no serious accessibility violation, and every link on it leads somewhere.
 
-const PUBLIC = ['/', '/proof', '/about', '/about-checker', '/privacy', '/terms', '/cookies', '/ai-transparency', '/docs/getting-started', '/docs/verdicts', '/docs/holds', '/docs/team-alerts', '/docs/coverage', '/docs/safety'];
+const PUBLIC = ['/', '/proof', '/about', '/about-checker', '/privacy', '/terms', '/cookies', '/ai-transparency', '/docs/getting-started', '/docs/verdicts', '/docs/holds', '/docs/team-alerts', '/docs/coverage', '/docs/safety', '/docs/site-owners'];
 const SIGNED_IN = ['/', '/?view=list', '/?view=calendar', '/activity', '/insights', '/settings', '/try', '/try/practice', '/try/real', '/operator', '/docs/getting-started'];
 const SHOP = ['/collections/summer', '/products/lastcall-tee', '/products/two-tone-hoodie', '/events/lastcall-live', '/jobs/barista', '/jobs/the-builder', '/teapot'];
 
@@ -68,4 +68,16 @@ test('the demo shop', async ({ page, baseURL }) => {
     });
   }
   expect(errors.filter((e) => !e.includes("418 (I'm a Teapot)"))).toEqual([]);
+});
+
+test('Copy prompt copies the prompt, and a second click never leaves it saying Copied', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/docs/site-owners');
+  const button = page.locator('[data-copy="owner-prompt"]');
+
+  await button.click();
+  await button.click();
+  await expect(button).toHaveText('Copied');
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Make my website');
+  await expect(button).toHaveText('Copy prompt', { timeout: 5000 });
 });

@@ -116,8 +116,28 @@ main { flex: 1; padding-block: 3rem 5rem; }
 .slim { background: none; font-size: 0.875rem; color: var(--fg-3); }
 .slim .foot-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1.5rem; padding-block: 1.25rem; }
 .slim p { margin: 0; }
-.slim ul { display: flex; gap: 1.5rem; margin: 0; padding: 0; list-style: none; }
+.slim ul { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin: 0; padding: 0; list-style: none; }
 .slim a { display: inline-flex; align-items: center; min-height: 36px; color: var(--fg-2); text-decoration: none; }
+.slim a:hover { color: var(--fg); }
+/* A keycap (the Stageshow kit's key): raised by a darker bottom edge, so it reads as a key and not as code. */
+kbd.cap { display: inline-grid; place-items: center; min-width: 1.375rem; height: 1.375rem; padding: 0 0.3125rem; border: 0; border-radius: 5px; background: var(--raised);
+  box-shadow: inset 0 0 0 1px var(--line-2), inset 0 -2px 0 var(--line-2); color: var(--fg-2); font: 600 0.6875rem/1 var(--mono); }
+.keys-join { color: var(--fg-3); font-size: 0.75rem; }
+/* Each rail place shows its keys on hover or focus, never while folded, on touch screens or with shortcuts off */
+.nav-keys { display: flex; gap: 0.1875rem; margin-left: auto; opacity: 0; transition: opacity 140ms ease; }
+.rail nav a:hover .nav-keys, .rail nav a:focus-visible .nav-keys { opacity: 1; }
+.rail-keys kbd.cap { margin-left: 0.25rem; }
+:root[data-rail="collapsed"] .nav-keys, :root[data-rail="collapsed"] .rail-keys kbd.cap { display: none; }
+.tip-head { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+.tip .tip-keys { display: flex; gap: 0.1875rem; color: inherit; }
+.tip kbd.cap { min-width: 1.25rem; height: 1.25rem; background: color-mix(in srgb, var(--bg) 16%, var(--fg)); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--bg) 32%, var(--fg)); color: var(--bg); }
+:root[data-keys-off] .nav-keys, :root[data-keys-off] .rail-keys kbd.cap { display: none; }
+@media (hover: none) { .nav-keys, .rail-keys, .tip-keys { display: none; } }
+.keys-list { display: grid; gap: 0.375rem; margin: 1rem 0 0; }
+.keys-list div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.keys-list dt { display: flex; align-items: center; gap: 0.25rem; }
+.keys-list dd { margin: 0; color: var(--fg-2); }
+.keys-on { display: flex; align-items: center; gap: 0.5rem; margin-top: 1.25rem; min-height: 36px; }
 .foot-brand p { margin: 0.75rem 0 0; max-width: 26ch; color: var(--fg-2); }
 .foot-col h2 { margin: 0 0 0.5rem; font-size: 0.8125rem; font-weight: 600; color: var(--fg-3); letter-spacing: 0; }
 .foot-col ul { margin: 0; padding: 0; list-style: none; }

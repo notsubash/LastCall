@@ -265,6 +265,9 @@ export const HOME = `/* Kept from the old home rules, which every page loads: th
 .docs-body table { width: 100%; font-size: 0.9375rem; }
 .docs-body th { white-space: nowrap; }
 .docs-service { display: flex; align-items: center; gap: 0.625rem; }
+.prose pre { margin: 0.75rem 0 0; padding: 0.75rem 1rem; border-radius: var(--r-sm); background: var(--subtle); box-shadow: inset 0 0 0 1px var(--line); }
+.prose pre code { padding: 0; border: 0; background: none; white-space: pre-wrap; overflow-wrap: anywhere; }
+.owner-prompt { display: block; width: 100%; margin-top: 1rem; padding: 1rem; border-radius: var(--r-sm); background: var(--subtle); color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); border: 0; font: 500 0.8125rem/1.6 var(--mono); resize: vertical; }
 .docs-service .chat-logo { width: 1.375rem; height: 1.375rem; }
 .docs-pager { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 3.5rem; padding-top: 1.5rem; border-top: 1px solid var(--line); }
 .docs-pager a { display: grid; gap: 0.25rem; padding: 1rem 1.25rem; border-radius: var(--r); background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font-weight: 600; text-decoration: none; }

@@ -13,13 +13,28 @@ export type NavKey = 'timeline' | 'try' | 'insights' | 'activity' | 'settings' |
  */
 export type Shell = { nav?: NavKey; email?: string };
 
-const NAV: [NavKey, string, string, IconName][] = [
-  ['timeline', '/', 'Timeline', 'calendar-dots'],
-  ['try', '/try', 'Try it', 'flask'],
-  ['insights', '/insights', 'Insights', 'chart-bar'],
-  ['activity', '/activity', 'Activity', 'pulse'],
-  ['settings', '/settings', 'Settings', 'gear-six'],
+/** The rail's places, each with the letter that follows `g` to reach it (UI_SCRIPT), if it has one. */
+const NAV: [NavKey, string, string, IconName, string?][] = [
+  ['timeline', '/', 'Timeline', 'calendar-dots', 'T'],
+  ['try', '/try', 'Try it', 'flask', 'P'],
+  ['insights', '/insights', 'Insights', 'chart-bar', 'I'],
+  ['activity', '/activity', 'Activity', 'pulse', 'A'],
+  ['settings', '/settings', 'Settings', 'gear-six', 'S'],
 ];
+
+/** Keys drawn as keycaps: a sequence joined by "then", a pair by "/". */
+function Caps({ keys, join }: { keys: string[]; join?: 'then' | '/' }) {
+  return (
+    <>
+      {keys.map((key, i) => (
+        <>
+          {i > 0 && join && <span class="keys-join">{join}</span>}
+          <kbd class="cap">{key}</kbd>
+        </>
+      ))}
+    </>
+  );
+}
 
 /** The logo mark (docs/brand): the stack in the text colour, the lifted square in pink. */
 export function Mark() {
@@ -60,7 +75,15 @@ export const UI_SCRIPT = `(() => {
   let on = null, timer = 0;
   const show = (el) => {
     on = el;
-    tip.replaceChildren(Object.assign(document.createElement('b'), { textContent: el.dataset.tip }));
+    const title = Object.assign(document.createElement('b'), { textContent: el.dataset.tip });
+    // A control with a shortcut shows its keys beside its name, unless shortcuts are turned off
+    if (el.dataset.tipKeys && !('keysOff' in document.documentElement.dataset)) {
+      const keys = Object.assign(document.createElement('span'), { className: 'tip-keys' });
+      el.dataset.tipKeys.split(' ').forEach((key) => keys.append(Object.assign(document.createElement('kbd'), { className: 'cap', textContent: key })));
+      const head = Object.assign(document.createElement('span'), { className: 'tip-head' });
+      head.append(title, keys);
+      tip.replaceChildren(head);
+    } else tip.replaceChildren(title);
     if (el.dataset.tipSub) tip.append(Object.assign(document.createElement('span'), { textContent: el.dataset.tipSub }));
     tip.dataset.show = '';
     const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
@@ -311,6 +334,64 @@ export const UI_SCRIPT = `(() => {
     document.documentElement.dataset.going = '';
   });
   addEventListener('pageshow', () => delete document.documentElement.dataset.going);
+  // A form that waits for Buffer shows it is busy once it really submits (an invalid one stopped above never gets here)
+  document.addEventListener('submit', (e) => { if (!e.defaultPrevented && e.target.matches('[data-wait]')) e.target.dataset.busy = 1; });
+  // A Copy button copies its field and says so for two seconds. Without clipboard access it selects the text instead.
+  document.addEventListener('click', async (e) => {
+    const button = e.target.closest?.('[data-copy]');
+    const field = button && document.getElementById(button.dataset.copy);
+    if (!field) return;
+    try { await navigator.clipboard.writeText(field.value); } catch { field.focus(); field.select(); return; }
+    button.dataset.label ??= button.textContent;
+    button.textContent = button.dataset.copied;
+    setTimeout(() => { button.textContent = button.dataset.label; }, 2000);
+  });
+  // Keyboard shortcuts on signed-in pages (the #keys list). They only move around and open things: none sends a form.
+  // Never while typing or with Ctrl, Cmd or Alt held. Off is remembered in this browser; the rail still opens the list.
+  const keys = document.getElementById('keys');
+  if (keys) {
+    const keysOn = keys.querySelector('#keys-on');
+    let off = false;
+    try { off = localStorage.getItem('lc-keys') === 'off'; } catch {}
+    keysOn.checked = !off;
+    // Turned off, the hints go too (css/base.ts), so the page never shows a key that does nothing
+    const showKeys = () => { if (keysOn.checked) delete document.documentElement.dataset.keysOff; else document.documentElement.dataset.keysOff = ''; };
+    showKeys();
+    keysOn.addEventListener('change', () => { showKeys(); try { if (keysOn.checked) localStorage.removeItem('lc-keys'); else localStorage.setItem('lc-keys', 'off'); } catch {} });
+    const pages = { t: '/', p: '/try', a: '/activity', i: '/insights', s: '/settings', d: '/docs/getting-started' };
+    const typing = (el) => el?.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el?.tagName);
+    const click = (selector) => document.querySelector(selector)?.click();
+    // A post in the list, or a chip in the calendar; the list's post is reached through its evidence toggle. Only
+    // what is shown: each chip has a hidden link twin for browsers without popovers, which focus can't land on.
+    const shown = (el) => el.checkVisibility ? el.checkVisibility() : el.offsetParent !== null;
+    const step = (by) => {
+      const rows = [...document.querySelectorAll('li.post')].filter(shown);
+      const items = rows.length ? rows : [...document.querySelectorAll('.cal-chip')].filter(shown);
+      if (!items.length) return;
+      const at = items.findIndex((el) => el.contains(document.activeElement));
+      const item = items[at < 0 ? 0 : Math.max(0, Math.min(items.length - 1, at + by))];
+      let target = item.matches('li') ? item.querySelector('summary') : item;
+      if (!target) { item.tabIndex = -1; target = item; }
+      target.focus();
+      target.scrollIntoView({ block: 'nearest' });
+    };
+    let g = 0;
+    document.addEventListener('keydown', (e) => {
+      if (!keysOn.checked || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      const key = e.key;
+      if (g && Date.now() - g < 1500 && pages[key]) { g = 0; e.preventDefault(); location.href = pages[key]; return; }
+      g = key === 'g' ? Date.now() : 0;
+      if (key === '?') { e.preventDefault(); keys.togglePopover(); }
+      // Not while a post card is open: the calendar behind it stays put
+      else if ((key === 'j' || key === 'k') && !document.querySelector('.post-card:popover-open, .day-card:popover-open')) { e.preventDefault(); step(key === 'j' ? 1 : -1); }
+      else if (key === 'v') click('.view-switch a:not([aria-current])');
+      else if (key === '[' || key === ']') click('[data-shortcut="' + key + '"]');
+      else if (key === 'Escape') {
+        const open = document.activeElement?.closest?.('details[open]');
+        if (open) { open.open = false; open.querySelector('summary')?.focus(); }
+      }
+    });
+  }
 })();`;
 
 /** How a notice reads: `done` (it worked), `info` (nothing went wrong, here's why nothing happened), `problem` (it didn't work). */
@@ -389,6 +470,51 @@ function ThemeChoice({ back, compact }: { back: string; compact?: boolean }) {
   );
 }
 
+/** The signed-in pages' shortcuts (UI_SCRIPT acts on them). Each only moves around or opens something. */
+const SHORTCUTS: [string[], 'then' | '/' | undefined, string][] = [
+  [['?'], undefined, 'This list'],
+  [['G', 'T'], 'then', 'Timeline'],
+  [['G', 'P'], 'then', 'Try it'],
+  [['G', 'A'], 'then', 'Activity'],
+  [['G', 'I'], 'then', 'Insights'],
+  [['G', 'S'], 'then', 'Settings'],
+  [['G', 'D'], 'then', 'Docs'],
+  [['J', 'K'], '/', 'Next or previous post'],
+  [['Enter'], undefined, 'Open the post’s evidence'],
+  [['Esc'], undefined, 'Close it'],
+  [['V'], undefined, 'List or calendar'],
+  [['[', ']'], '/', 'Previous or next month'],
+];
+
+/** The list `?` and the rail's Shortcuts entry open. Single-key shortcuts can be turned off, and stay off in this browser (WCAG 2.1.4). */
+function Shortcuts() {
+  return (
+    <div id="keys" popover="auto" class="dialog keys" aria-labelledby="keys-title" role="dialog">
+      <h2 id="keys-title">Keyboard shortcuts</h2>
+      <p>They move around and open things. None of them changes a post.</p>
+      <dl class="keys-list">
+        {SHORTCUTS.map(([keys, join, what]) => (
+          <div>
+            <dt>
+              <Caps keys={keys} {...(join && { join })} />
+            </dt>
+            <dd>{what}</dd>
+          </div>
+        ))}
+      </dl>
+      <label class="keys-on">
+        <input type="checkbox" id="keys-on" />
+        Use single-key shortcuts
+      </label>
+      <div class="dialog-actions">
+        <button type="button" class="ghost" popovertarget="keys" popovertargetaction="hide">
+          Close
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /** Signed in, the rail already holds the places and the theme, so the footer is one quiet line. */
 function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
   if (signedIn)
@@ -414,6 +540,9 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             </li>
             <li>
               <a href="/ai-transparency">AI transparency</a>
+            </li>
+            <li>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
             </li>
           </ul>
         </div>
@@ -457,6 +586,9 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             </li>
             <li>
               <a href="/ai-transparency">AI transparency</a>
+            </li>
+            <li>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
             </li>
           </ul>
         </nav>
@@ -510,13 +642,22 @@ export function Pencil({ mark }: { mark: keyof typeof PENCIL }) {
 }
 
 /**
- * On a form that waits for Buffer: shows the press at once, and that it is still going. The one script outside live
- * pages, because a second press would spend the shared budget. Without it the form still works.
+ * On a form that waits for Buffer: shows the press at once, and that it is still going, because a second press would
+ * spend the shared budget. UI_SCRIPT marks it on submit (no inline handler: the CSP allows none). Without script the
+ * form still works.
  */
-export const BUSY = { onsubmit: 'this.dataset.busy = 1' };
+export const BUSY = { 'data-wait': '' };
 
 /** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
 export const curly = (text: string): string => text.replaceAll("'", '’');
+
+/** What a pasted Lastcall link says in a preview (Slack, X, iMessage) and in search results. */
+const DESCRIPTION = 'Lastcall watches the links in your scheduled Buffer posts. When one stops being true, it holds the post, then puts it back on time when the link is fresh again.';
+/** The app's own origin: a preview image must be an absolute URL. createApp sets it from config at start. */
+let siteUrl = '';
+export function setSiteUrl(url: string): void {
+  siteUrl = url;
+}
 
 /**
  * Every page: a doctype, `lang`, and the page's own `<h1>` in its children. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
@@ -544,6 +685,13 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
             </noscript>
           )}
           {reload !== undefined && <meta http-equiv="refresh" content={String(reload)} />}
+          <meta name="description" content={DESCRIPTION} />
+          <meta property="og:type" content="website" />
+          <meta property="og:site_name" content="Lastcall" />
+          <meta property="og:title" content={title} />
+          <meta property="og:description" content={DESCRIPTION} />
+          <meta property="og:image" content={`${siteUrl}/brand/lastcall-avatar-1024.png`} />
+          <meta name="twitter:card" content="summary" />
           <link rel="icon" href={FAVICON} type="image/svg+xml" />
           <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
           <style>{raw(STYLE)}</style>
@@ -559,10 +707,15 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
                 <span class="rail-label">Lastcall</span>
               </a>
               <nav aria-label="Main">
-                {NAV.map(([key, href, label, icon]) => (
-                  <a href={href} data-tip={label} data-tip-side="right" class="has-rail-tip" {...(key === nav && { 'aria-current': 'page' })}>
+                {NAV.map(([key, href, label, icon, letter]) => (
+                  <a href={href} data-tip={label} data-tip-side="right" class="has-rail-tip" {...(letter && { 'data-tip-keys': `G ${letter}` })} {...(key === nav && { 'aria-current': 'page' })}>
                     <Icon name={icon} />
                     <span class="rail-label">{label}</span>
+                    {letter && (
+                      <span class="nav-keys" aria-hidden="true">
+                        <Caps keys={['G', letter]} />
+                      </span>
+                    )}
                   </a>
                 ))}
               </nav>
@@ -576,6 +729,11 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
                   <Icon name="book-open-text" />
                   <span class="rail-label">Docs</span>
                 </a>
+                <button type="button" class="ghost small rail-docs rail-keys has-rail-tip" popovertarget="keys" aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts" data-tip-keys="?" data-tip-side="right">
+                  <Icon name="keyboard" />
+                  <span class="rail-label">Shortcuts</span>
+                  <kbd class="cap">?</kbd>
+                </button>
                 <ThemeChoice back={back} compact />
                 <ThemeSwitch back={back} />
                 <form class="sign-out" method="post" action="/auth/logout">
@@ -613,6 +771,7 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
             <main id="main">{children}</main>
             <Footer signedIn={nav !== undefined} back={back} />
           </div>
+          {nav && <Shortcuts />}
           <span class="going" aria-hidden="true" />
           <script>{raw(UI_SCRIPT)}</script>
           {refresh && (
@@ -884,7 +1043,10 @@ export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
 }
 
 /** When the policies (Terms, Privacy, Cookies, AI transparency) last changed. */
-export const UPDATED = '12 November 2026';
+export const UPDATED = '13 November 2026';
+
+/** Where a user or a site owner reaches a person: the footer, the checker page and the policies. */
+export const CONTACT_EMAIL = 'contact@lastcall.subash-pandey.com';
 
 /** `2026-10-30 12:00 UTC`. */
 export function utcTime(at: Date): string {
@@ -961,11 +1123,17 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
       </p>
       <h2>What Lastcall doesn’t do</h2>
       <p>Nothing is sold. No trackers, no analytics.</p>
+      <h2>Getting a copy</h2>
+      <p>“Download my data”, in Settings under Account, saves everything above as a JSON file. Your tokens and webhook addresses stay out of it.</p>
       <h2>Deleting your data</h2>
       <p>
         “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts
         first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
+      </p>
+      <h2>Contact</h2>
+      <p>
+        Questions about your data: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
       </p>
       <p class="policy-updated">Last updated {UPDATED}.</p>
       </div>
@@ -973,7 +1141,7 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
   );
 }
 
-export function AboutCheckerPage({ shell }: { shell?: Shell }) {
+export function AboutCheckerPage({ userAgent, shell }: { userAgent: string; shell?: Shell }) {
   return (
     <Layout title="About the Lastcall checker" {...shell}>
       <div class="prose">
@@ -983,15 +1151,30 @@ export function AboutCheckerPage({ shell }: { shell?: Shell }) {
       </p>
       <h1>A polite reader of public pages</h1>
       <p>
-        Lastcall checks the public pages linked from your scheduled posts, so it can tell you when what a post points at
-        stops being true. Its requests identify themselves as “Lastcall” with a link to this page.
+        Lastcall checks the public pages linked from its users’ scheduled social posts, so it can tell them when what a post points at stops being true: a product sold out, a job
+        closed, an event cancelled. It only opens links someone scheduled. It doesn’t crawl.
       </p>
+      <h2>How it identifies itself</h2>
+      <p>Every request sends this User-Agent:</p>
+      <pre>
+        <code>{userAgent}</code>
+      </pre>
+      <h2>How it behaves</h2>
       <ul>
         <li>At most one request per site every 5 seconds.</li>
-        <li>It never logs in or gets past access controls.</li>
+        <li>It waits at most 10 seconds and reads at most 2 MB.</li>
         <li>It respects Retry-After.</li>
+        <li>It never logs in, solves a challenge or gets past access controls. A blocked page is simply marked Can’t check.</li>
       </ul>
-      <p>To reach the operator, use the address on the Lastcall listing for this app.</p>
+      <h2>Run a site?</h2>
+      <p>
+        <a href="/docs/site-owners">Make your site checkable</a> lists what Lastcall reads, so the links people share to your products, events and jobs stay accurate. It
+        includes a prompt you can hand to an AI coding assistant.
+      </p>
+      <h2>Reach a person</h2>
+      <p>
+        Questions, or want Lastcall to stop checking your site? Email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
       </div>
     </Layout>
   );

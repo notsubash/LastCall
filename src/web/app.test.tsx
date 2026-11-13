@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import type { Config } from '../config';
@@ -15,7 +16,8 @@ import { matchKey } from '../core/url/links';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createApp, type AppDeps } from './app';
 import { csrfToken } from './session';
-import { UI_SCRIPT } from './pages';
+import { CONTACT_EMAIL, Layout, UI_SCRIPT } from './pages';
+import { checkerUserAgent } from '../fetcher/fetcher';
 
 /** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
 const withoutUi = (html: string) => html.replace(`<script>${UI_SCRIPT}</script>`, '');
@@ -536,6 +538,34 @@ describe('OAuth sign-in and pages', () => {
       expect(bufferCalls).toBe(callsBefore);
     });
 
+    it('Sign out ends the session on the server: a copy of the cookie taken before no longer signs anyone in', async () => {
+      const jar = await signIn();
+      const copied = jar.header();
+      const before = await home(copied);
+      expect(await before.text()).toContain('action="/auth/logout"');
+
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: copied } });
+
+      await expectSignedOut(await home(copied));
+    });
+
+    it('a sign-out posted from another origin, even the shop on the same site, leaves the session alone', async () => {
+      const jar = await signIn();
+      const epoch = () => (db.prepare('SELECT session_epoch AS e FROM users').get() as { e: number }).e;
+      const before = epoch();
+
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header(), origin: `https://${config.shopHost}` } });
+      expect(epoch()).toBe(before);
+      expect(await (await home(jar.header())).text()).toContain('action="/auth/logout"');
+
+      // Without a session there is nothing to end
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { origin: BASE } });
+      expect(epoch()).toBe(before);
+      // From the app itself it does
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header(), origin: BASE } });
+      expect(epoch()).toBe(before + 1);
+    });
+
     it('a grant that needs reconnecting → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const callsBefore = bufferCalls;
@@ -627,6 +657,100 @@ describe('static pages', () => {
     const html = await res.text();
     expect(html).toContain('Lastcall');
     expect(html).toContain('Retry-After');
+  });
+
+  it('/about-checker gives a site owner the exact User-Agent, a way to reach a person and the guide', async () => {
+    const html = await (await app.request('/about-checker')).text();
+
+    expect(html).toContain(checkerUserAgent(config.appBaseUrl));
+    expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
+    expect(html).toContain('href="/docs/site-owners"');
+  });
+
+  it('a pasted Lastcall link gets a preview: description, Open Graph and Twitter tags with an absolute image', async () => {
+    const html = await (await app.request('/about')).text();
+
+    expect(html).toMatch(/<meta name="description" content="[^"]{40,}"/);
+    expect(html).toContain('<meta property="og:title" content="About · Lastcall"');
+    expect(html).toContain('<meta property="og:site_name" content="Lastcall"');
+    expect(html).toContain(`<meta property="og:image" content="${config.appBaseUrl}/brand/lastcall-avatar-1024.png"`);
+    expect(html).toContain('<meta name="twitter:card" content="summary"');
+    // The image it names is served
+    expect((await app.request('/brand/lastcall-avatar-1024.png')).status).toBe(200);
+  });
+
+  it('/robots.txt lets crawlers read the public pages and keeps them out of sign-in, settings and actions', async () => {
+    const res = await app.request('/robots.txt');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    const body = await res.text();
+    expect(body).toContain('User-agent: *');
+    for (const path of ['/auth/', '/try', '/settings', '/account/', '/confirm', '/activity', '/insights', '/operator']) expect(body).toContain(`Disallow: ${path}`);
+    expect(body).not.toMatch(/^Disallow: \/$/m);
+  });
+
+  it('a signed-in page carries the shortcut list, opened from the rail and not the footer; a public page has neither', async () => {
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    expect(signedIn).toMatch(/<div id="keys" popover="auto" class="dialog keys"[^>]*role="dialog"/);
+    const footer = signedIn.slice(signedIn.indexOf('<footer'), signedIn.indexOf('</footer>'));
+    expect(footer).not.toContain('Keyboard shortcuts');
+    const list = signedIn.slice(signedIn.indexOf('id="keys"'));
+    // A sequence reads "G then T", a pair "J / K"
+    expect(list).toContain('<kbd class="cap">G</kbd><span class="keys-join">then</span><kbd class="cap">T</kbd>');
+    expect(list).toContain('<kbd class="cap">G</kbd><span class="keys-join">then</span><kbd class="cap">P</kbd></dt><dd>Try it</dd>');
+    expect(list).toContain('<kbd class="cap">J</kbd><span class="keys-join">/</span><kbd class="cap">K</kbd>');
+    for (const key of ['?', 'V', '[', ']', 'Enter', 'Esc']) expect(list).toContain(`<kbd class="cap">${key}</kbd>`);
+    const publicPage = await (await app.request('/privacy')).text();
+    expect(publicPage).not.toContain('id="keys"');
+  });
+
+  it('the keys are shown where they act: each rail place shows its keys on hover and in its tip, and the rail opens the list', async () => {
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    const rail = signedIn.slice(signedIn.indexOf('class="rail"'), signedIn.indexOf('</aside>'));
+
+    for (const [href, key] of [['/', 'T'], ['/try', 'P'], ['/insights', 'I'], ['/activity', 'A'], ['/settings', 'S']] as const) {
+      const link = rail.slice(rail.indexOf(`<a href="${href}"`), rail.indexOf('</a>', rail.indexOf(`<a href="${href}"`)) + 4);
+      expect(link).toContain(`data-tip-keys="G ${key}"`);
+      expect(link).toContain(`<span class="nav-keys" aria-hidden="true"><kbd class="cap">G</kbd><kbd class="cap">${key}</kbd></span></a>`);
+    }
+    expect(rail).toMatch(/<button type="button"[^>]*popovertarget="keys"[^>]*data-tip-keys="\?"[^>]*>[\s\S]*?Shortcuts[\s\S]*?<kbd class="cap">\?<\/kbd><\/button>/);
+  });
+
+  it('sends a Content Security Policy: only this site’s files, and only the inline scripts the pages really carry', async () => {
+    const policy = (await app.request('/privacy')).headers.get('content-security-policy')!;
+    const directives = Object.fromEntries(policy.split(/;\s*/).map((d) => [d.split(' ')[0], d.split(' ').slice(1)]));
+
+    expect(directives['default-src']).toEqual(["'self'"]);
+    expect(directives['object-src']).toEqual(["'none'"]);
+    expect(directives['base-uri']).toEqual(["'none'"]);
+    expect(directives['frame-ancestors']).toEqual(["'none'"]);
+    expect(directives['form-action']).toEqual(["'self'", 'https://auth.buffer.com']);
+    expect(directives['script-src']).not.toContain("'unsafe-inline'");
+    // Every inline script a page can carry (a live page has both) is allowed by its exact hash, whitespace and all
+    const page = String(await (<Layout title="t" nav="timeline" email="a@b.c" refresh="15;url=/?live=1" />).toString());
+    const inline = [...page.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(inline).toHaveLength(2);
+    for (const body of inline) expect(directives['script-src']).toContain(`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
+    // Every response carries it, not only pages
+    expect((await app.request('/health')).headers.get('content-security-policy')).toBe(policy);
+  });
+
+  it('the demo shop gets a stricter policy: no script at all', async () => {
+    const res = await app.request('/no-such-page', { headers: { host: config.shopHost } });
+
+    const policy = res.headers.get('content-security-policy')!;
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain('script-src');
+  });
+
+  it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
+    for (const path of ['/privacy', '/terms', '/about', '/docs/getting-started']) {
+      expect(await (await app.request(path)).text()).toContain(`href="mailto:${CONTACT_EMAIL}"`);
+    }
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    expect(signedIn).toContain(`href="mailto:${CONTACT_EMAIL}"`);
   });
 });
 
@@ -1551,6 +1675,34 @@ describe('timeline, hold and restore', () => {
       expect(await (await home('/settings')).text()).toContain('href="/account/delete"');
     });
 
+    it('no page carries an inline event handler, which the Content Security Policy would block', async () => {
+      await holdStale();
+      for (const path of ['/', '/?view=calendar', '/settings', '/try/real', '/activity', '/insights', '/account/delete']) {
+        const html = withoutUi(await (await home(path)).text());
+        expect(html, path).not.toMatch(/<[^>]+\son[a-z]+=/);
+      }
+      expect(await (await home('/settings')).text()).toContain('data-wait');
+    });
+
+    it('Download my data: Settings links it; it saves a dated JSON file of the user’s data, never cached, and costs Buffer nothing', async () => {
+      await holdStale();
+
+      const res = await home('/account/export');
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(res.headers.get('content-disposition')).toBe(`attachment; filename="lastcall-data-${clock.toISOString().slice(0, 10)}.json"`);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const data = (await res.json()) as { account: { email: string }; posts: { id: string }[]; holds: { state: string }[] };
+      expect(data.posts.map((p) => p.id)).toContain('post_stale');
+      expect(data.holds).toMatchObject([{ state: 'held' }]);
+      expect(buffer.requests).toEqual([]);
+      expect(await (await home('/settings')).text()).toContain('href="/account/export"');
+      // Signed out, there is nothing to download
+      const signedOut = await app.request(`${BASE}/account/export`);
+      expect(signedOut.headers.get('content-type')).not.toContain('application/json');
+    });
+
     it('P3-10 restore first, then delete: the held post is back in the queue and every row is gone', async () => {
       await holdStale();
 
@@ -1919,6 +2071,22 @@ describe('docs', () => {
     expect(html).toContain('href="/docs/coverage"');
     expect((await app.request('/docs/nope')).status).toBe(404);
     expect(await (await app.request('/privacy')).text()).toContain('href="/docs/getting-started"');
+  });
+
+  it('/docs/site-owners tells a site owner what Lastcall reads, last in the list, with a prompt to copy', async () => {
+    const app = createApp({ config } as AppDeps);
+    const html = await (await app.request('/docs/site-owners')).text();
+
+    expect(html).toContain('<h1>Make your site checkable</h1>');
+    // The field names the parsers read (src/core/parse/jsonld.ts, http.ts)
+    for (const name of ['availability', 'eventStatus', 'EventCancelled', 'validThrough', 'OutOfStock', '410', checkerUserAgent(config.appBaseUrl)]) expect(html).toContain(name);
+    // The prompt sits in a read-only field a button copies, so it works by hand without script too
+    expect(html).toMatch(/<textarea[^>]*id="owner-prompt"[^>]*readonly/);
+    expect(html).toContain('data-copy="owner-prompt"');
+    expect(html).toContain(`mailto:${CONTACT_EMAIL}`);
+    const nav = html.slice(html.indexOf('docs-nav'), html.indexOf('</nav>', html.indexOf('docs-nav')));
+    expect(nav.trim().endsWith('</a></li></ul>')).toBe(true);
+    expect(nav.lastIndexOf('/docs/site-owners')).toBeGreaterThan(nav.lastIndexOf('/docs/safety'));
   });
 });
 

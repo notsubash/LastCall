@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { checkerUserAgent, createFetcher, withLocalShop } from './fetcher';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { checkerUserAgent, createFetcher, publicOnlyFetch, withLocalShop } from './fetcher';
 
 const UA = 'Lastcall/1.0 (+https://app.test/about-checker)';
 const CAP = 2_097_152;
@@ -291,6 +293,11 @@ describe('createFetcher', () => {
       ['IPv6 loopback', 'http://[::1]/'],
       ['IPv6 unique local', 'http://[fd00::1]/'],
       ['an IPv4-mapped private address', 'http://[::ffff:10.0.0.5]/'],
+      ['a NAT64 address of a private one', 'http://[64:ff9b::a00:5]/'],
+      ['a 6to4 address of a private one', 'http://[2002:a00:5::1]/'],
+      ['a local-use NAT64 address', 'http://[64:ff9b:1::a00:5]/'],
+      ['an IPv4-compatible address', 'http://[::a00:5]/'],
+      ['a Teredo address', 'http://[2001:0:a00:5::1]/'],
     ])('refuses %s without a request', async (_name, url) => {
       const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
       const { fetchPage, calls } = setup(undefined, { [host]: [host] });
@@ -429,5 +436,35 @@ describe('withLocalShop', () => {
 
   it('a public shop host goes through the network like any site', async () => {
     expect(withLocalShop(network, 'lastcall-shop.example.com', answer)).toBe(network);
+  });
+});
+
+// DNS rebinding: the address check and the connection must use one lookup. publicOnlyFetch checks the address as the
+// connection opens, so a name that passed the earlier check and now points inside is refused before any byte is sent.
+describe('publicOnlyFetch', () => {
+  async function localServer() {
+    let hits = 0;
+    const server = createServer((_req, res) => {
+      hits++;
+      res.end('internal');
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    return { port, hits: () => hits, close: () => new Promise((done) => server.close(done)) };
+  }
+
+  it('refuses to connect when the name resolves to a private address, even after the check said public', async () => {
+    const server = await localServer();
+    try {
+      // The pre-check is told the name is public (the first DNS answer); the connection then finds it is loopback
+      const fetchPage = createFetcher({ fetch: publicOnlyFetch(), now: () => new Date(), sleep: async () => {}, userAgent: UA, lookup: async () => [PUBLIC_IP] });
+
+      const result = await fetchPage(`http://localhost:${server.port}/`);
+
+      expect(result).toMatchObject({ ok: false, error: 'network' });
+      expect(server.hits()).toBe(0);
+    } finally {
+      await server.close();
+    }
   });
 });

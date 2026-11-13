@@ -638,6 +638,16 @@ function Account({ email }: { email?: string }) {
       </Head>
       <div class="set-row">
         <div class="set-text">
+          <span class="set-name">Download my data</span>
+          <small class="set-desc">A JSON file of everything Lastcall keeps about you: posts, links and what was read, holds, settings and activity. Never your tokens.</small>
+        </div>
+        <a class="button" href="/account/export" download>
+          <Icon name="file-text" />
+          Download my data
+        </a>
+      </div>
+      <div class="set-row">
+        <div class="set-text">
           <span class="set-name">Disconnect and delete my data</span>
           <small class="set-desc">
             Removes your tokens, posts, checks, holds, settings and activity log from Lastcall.

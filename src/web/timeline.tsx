@@ -965,7 +965,7 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
         {/* The arrows come first and never move: a press never leaves another button under the pointer */}
         <nav class="cal-nav" aria-label="Months">
           {cal.month > cal.thisMonth ? (
-            <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month" data-swap="live-calendar" data-dir="prev">
+            <a class="button ghost small" href={monthHref(cal.prev)} aria-label="Previous month" data-tip="Previous month" data-tip-keys="[" data-shortcut="[" data-swap="live-calendar" data-dir="prev">
               <Icon name="caret-left" />
             </a>
           ) : (
@@ -973,7 +973,7 @@ function Calendar({ rows, now, csrf, month: asked }: { rows: TimelineRow[]; now:
               <Icon name="caret-left" />
             </span>
           )}
-          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-swap="live-calendar" data-dir="next">
+          <a class="button ghost small" href={monthHref(cal.next)} aria-label="Next month" data-tip="Next month" data-tip-keys="]" data-shortcut="]" data-swap="live-calendar" data-dir="next">
             <Icon name="caret-right" />
           </a>
           {cal.month !== cal.thisMonth && (
@@ -1400,11 +1400,11 @@ export function TimelinePage(props: {
         rows.length > 0 && (
           <>
             <nav class="view-switch" aria-label="View" data-keep-place="view">
-              <a href="/?view=list" {...(!calendar && { 'aria-current': 'page' })}>
+              <a href="/?view=list" {...(calendar ? { 'data-tip': 'Switch to list', 'data-tip-keys': 'V' } : { 'aria-current': 'page' })}>
                 <Icon name="list-bullets" />
                 List
               </a>
-              <a href="/?view=calendar" {...(calendar && { 'aria-current': 'page' })}>
+              <a href="/?view=calendar" {...(calendar ? { 'aria-current': 'page' } : { 'data-tip': 'Switch to calendar', 'data-tip-keys': 'V' })}>
                 <Icon name="calendar-dots" />
                 Calendar
               </a>
