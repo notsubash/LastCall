@@ -1,6 +1,6 @@
 import type { Child } from 'hono/jsx';
 import { Icon, type IconName } from './icons';
-import { Layout, type Shell, UPDATED } from './pages';
+import { CONTACT_EMAIL, Layout, type Shell, UPDATED } from './pages';
 
 // The policies that apply to Lastcall (Terms, Cookies, AI transparency; Privacy lives in pages.tsx) and the About page.
 // Plain language, and only what is true of the running app: the cookies are the ones app.tsx sets, the processors the
@@ -52,6 +52,10 @@ export function TermsPage({ shell }: { shell?: Shell }) {
       <p>Lastcall is built on the Buffer API. It isn’t made, endorsed or supported by Buffer.</p>
       <h2>Changes</h2>
       <p>If these terms change, the date below changes with them. Using Lastcall after a change means you accept it.</p>
+      <h2>Contact</h2>
+      <p>
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+      </p>
     </Policy>
   );
 }

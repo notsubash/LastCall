@@ -29,7 +29,7 @@ import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
 import { ignoreLink, ignoreLinks, listOrganizations, listTimeline, liveSampleIds, postSummary, saveOrganizations, watchLink, watchLinks, type TimelineRow } from '../db/queue';
 import { createShopApp } from '../demo/shop';
 import { copyCode, demoPath } from '../demo/toggles';
-import type { FetchResult } from '../fetcher/fetcher';
+import { checkerUserAgent, type FetchResult } from '../fetcher/fetcher';
 import { checkLinksNow } from '../scheduler/checkJob';
 import { appOpenSyncWaitMs, currentBudget, maybeAppOpenSync } from '../scheduler/tick';
 import { isSyncing, syncUser } from '../sync/sync';
@@ -224,7 +224,7 @@ export function createApp(deps: AppDeps): Hono {
   };
   const optional = (shell: Shell | undefined) => (shell ? { shell } : {});
   app.get('/privacy', async (c) => c.html(<PrivacyPage {...optional(await shellFor(c, 'info'))} />));
-  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage {...optional(await shellFor(c, 'info'))} />));
+  app.get('/about-checker', async (c) => c.html(<AboutCheckerPage userAgent={checkerUserAgent(deps.config.appBaseUrl)} {...optional(await shellFor(c, 'info'))} />));
   app.get('/about', async (c) => c.html(<AboutPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/proof', async (c) => c.html(<ProofPage {...optional(await shellFor(c, 'info'))} />));
   app.get('/terms', async (c) => c.html(<TermsPage {...optional(await shellFor(c, 'info'))} />));

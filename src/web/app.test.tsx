@@ -15,7 +15,8 @@ import { matchKey } from '../core/url/links';
 import { createMockBuffer, type MockChannel, type MockPost } from '../../test/support/mockBuffer';
 import { createApp, type AppDeps } from './app';
 import { csrfToken } from './session';
-import { UI_SCRIPT } from './pages';
+import { CONTACT_EMAIL, Layout, UI_SCRIPT } from './pages';
+import { checkerUserAgent } from '../fetcher/fetcher';
 
 /** The page without the app's own enhancement script (tooltips, the rail's fold), which every page carries. */
 const withoutUi = (html: string) => html.replace(`<script>${UI_SCRIPT}</script>`, '');
@@ -627,6 +628,21 @@ describe('static pages', () => {
     const html = await res.text();
     expect(html).toContain('Lastcall');
     expect(html).toContain('Retry-After');
+  });
+
+  it('/about-checker gives a site owner the exact User-Agent, a way to reach a person and the guide', async () => {
+    const html = await (await app.request('/about-checker')).text();
+
+    expect(html).toContain(checkerUserAgent(config.appBaseUrl));
+    expect(html).toContain(`href="mailto:${CONTACT_EMAIL}"`);
+  });
+
+  it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
+    for (const path of ['/privacy', '/terms', '/about', '/docs/getting-started']) {
+      expect(await (await app.request(path)).text()).toContain(`href="mailto:${CONTACT_EMAIL}"`);
+    }
+    const signedIn = String(await (<Layout title="t" nav="timeline" email="a@b.c" />).toString());
+    expect(signedIn).toContain(`href="mailto:${CONTACT_EMAIL}"`);
   });
 });
 

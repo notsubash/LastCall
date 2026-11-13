@@ -415,6 +415,9 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             <li>
               <a href="/ai-transparency">AI transparency</a>
             </li>
+            <li>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
+            </li>
           </ul>
         </div>
       </footer>
@@ -457,6 +460,9 @@ function Footer({ signedIn, back }: { signedIn: boolean; back: string }) {
             </li>
             <li>
               <a href="/ai-transparency">AI transparency</a>
+            </li>
+            <li>
+              <a href={`mailto:${CONTACT_EMAIL}`}>Contact</a>
             </li>
           </ul>
         </nav>
@@ -884,7 +890,10 @@ export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
 }
 
 /** When the policies (Terms, Privacy, Cookies, AI transparency) last changed. */
-export const UPDATED = '12 November 2026';
+export const UPDATED = '13 November 2026';
+
+/** Where a user or a site owner reaches a person: the footer, the checker page and the policies. */
+export const CONTACT_EMAIL = 'contact@lastcall.subash-pandey.com';
 
 /** `2026-10-30 12:00 UTC`. */
 export function utcTime(at: Date): string {
@@ -967,13 +976,17 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
         first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
         limit is shared by every Lastcall user.
       </p>
+      <h2>Contact</h2>
+      <p>
+        Questions about your data: <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
       <p class="policy-updated">Last updated {UPDATED}.</p>
       </div>
     </Layout>
   );
 }
 
-export function AboutCheckerPage({ shell }: { shell?: Shell }) {
+export function AboutCheckerPage({ userAgent, shell }: { userAgent: string; shell?: Shell }) {
   return (
     <Layout title="About the Lastcall checker" {...shell}>
       <div class="prose">
@@ -983,15 +996,25 @@ export function AboutCheckerPage({ shell }: { shell?: Shell }) {
       </p>
       <h1>A polite reader of public pages</h1>
       <p>
-        Lastcall checks the public pages linked from your scheduled posts, so it can tell you when what a post points at
-        stops being true. Its requests identify themselves as “Lastcall” with a link to this page.
+        Lastcall checks the public pages linked from its users’ scheduled social posts, so it can tell them when what a post points at stops being true: a product sold out, a job
+        closed, an event cancelled. It only opens links someone scheduled. It doesn’t crawl.
       </p>
+      <h2>How it identifies itself</h2>
+      <p>Every request sends this User-Agent:</p>
+      <pre>
+        <code>{userAgent}</code>
+      </pre>
+      <h2>How it behaves</h2>
       <ul>
         <li>At most one request per site every 5 seconds.</li>
-        <li>It never logs in or gets past access controls.</li>
+        <li>It waits at most 10 seconds and reads at most 2 MB.</li>
         <li>It respects Retry-After.</li>
+        <li>It never logs in, solves a challenge or gets past access controls. A blocked page is simply marked Can’t check.</li>
       </ul>
-      <p>To reach the operator, use the address on the Lastcall listing for this app.</p>
+      <h2>Reach a person</h2>
+      <p>
+        Questions, or want Lastcall to stop checking your site? Email <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>.
+      </p>
       </div>
     </Layout>
   );
