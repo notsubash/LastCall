@@ -72,7 +72,9 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .ticket-main { padding: 2rem 2rem 2.25rem; border-radius: 18px 0 0 18px;
   -webkit-mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat;
   mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat; }
-/* Once torn, both pieces keep a ragged edge, tooth for notch, and the perforation is gone. */
+/* Once torn, both pieces keep a ragged edge, tooth for notch, and the perforation is gone. The notches go with it: a
+   mask left on under the clip shows their arcs at the corners and a hairline seam where the two edges cross. */
+.ticket:has(#tear:checked) :is(.ticket-main, .stub) { -webkit-mask: none; mask: none; }
 .ticket:has(#tear:checked) .ticket-main { clip-path: polygon(0 0, 100% 0%, calc(100% - 7px) 6.25%, 100% 12.5%, calc(100% - 7px) 18.75%, 100% 25%, calc(100% - 7px) 31.25%, 100% 37.5%, calc(100% - 7px) 43.75%, 100% 50%, calc(100% - 7px) 56.25%, 100% 62.5%, calc(100% - 7px) 68.75%, 100% 75%, calc(100% - 7px) 81.25%, 100% 87.5%, calc(100% - 7px) 93.75%, 100% 100%, 0 100%); }
 .ticket:has(#tear:checked) .stub { border-color: transparent; clip-path: polygon(7px 0, 100% 0, 100% 100%, 7px 100%, 0 93.75%, 7px 87.5%, 0 81.25%, 7px 75%, 0 68.75%, 7px 62.5%, 0 56.25%, 7px 50%, 0 43.75%, 7px 37.5%, 0 31.25%, 7px 25%, 0 18.75%, 7px 12.5%, 0 6.25%); }
 .ticket .kicker { color: #a3a3a3; }
