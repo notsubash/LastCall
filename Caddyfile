@@ -2,13 +2,14 @@
 
 # Both hosts: compressed responses (pages carry their CSS and icons inline), HTTPS remembered, no MIME sniffing,
 # never framed (the app's forms act on Buffer posts, so no other site may overlay them), and no full URLs leaked.
+# The app sends its own full Content Security Policy (src/web/app.tsx); "?" keeps it, and only fills in a missing one.
 (common) {
 	encode zstd gzip
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
-		Content-Security-Policy "frame-ancestors 'none'"
+		?Content-Security-Policy "frame-ancestors 'none'"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}

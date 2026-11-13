@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Database } from 'better-sqlite3';
 import type { Config } from '../config';
@@ -686,6 +687,34 @@ describe('static pages', () => {
       expect(link).toContain(`<span class="nav-keys" aria-hidden="true"><kbd class="cap">G</kbd><kbd class="cap">${key}</kbd></span></a>`);
     }
     expect(rail).toMatch(/<button type="button"[^>]*popovertarget="keys"[^>]*data-tip-keys="\?"[^>]*>[\s\S]*?Shortcuts[\s\S]*?<kbd class="cap">\?<\/kbd><\/button>/);
+  });
+
+  it('sends a Content Security Policy: only this site’s files, and only the inline scripts the pages really carry', async () => {
+    const policy = (await app.request('/privacy')).headers.get('content-security-policy')!;
+    const directives = Object.fromEntries(policy.split(/;\s*/).map((d) => [d.split(' ')[0], d.split(' ').slice(1)]));
+
+    expect(directives['default-src']).toEqual(["'self'"]);
+    expect(directives['object-src']).toEqual(["'none'"]);
+    expect(directives['base-uri']).toEqual(["'none'"]);
+    expect(directives['frame-ancestors']).toEqual(["'none'"]);
+    expect(directives['form-action']).toEqual(["'self'", 'https://auth.buffer.com']);
+    expect(directives['script-src']).not.toContain("'unsafe-inline'");
+    // Every inline script a page can carry (a live page has both) is allowed by its exact hash, whitespace and all
+    const page = String(await (<Layout title="t" nav="timeline" email="a@b.c" refresh="15;url=/?live=1" />).toString());
+    const inline = [...page.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]!);
+    expect(inline).toHaveLength(2);
+    for (const body of inline) expect(directives['script-src']).toContain(`'sha256-${createHash('sha256').update(body).digest('base64')}'`);
+    // Every response carries it, not only pages
+    expect((await app.request('/health')).headers.get('content-security-policy')).toBe(policy);
+  });
+
+  it('the demo shop gets a stricter policy: no script at all', async () => {
+    const res = await app.request('/no-such-page', { headers: { host: config.shopHost } });
+
+    const policy = res.headers.get('content-security-policy')!;
+    expect(policy).toContain("default-src 'none'");
+    expect(policy).toContain("frame-ancestors 'none'");
+    expect(policy).not.toContain('script-src');
   });
 
   it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
@@ -1616,6 +1645,15 @@ describe('timeline, hold and restore', () => {
       expect(html).toContain('name="restoreFirst" value="0"');
       // The way in lives in Settings, under Account.
       expect(await (await home('/settings')).text()).toContain('href="/account/delete"');
+    });
+
+    it('no page carries an inline event handler, which the Content Security Policy would block', async () => {
+      await holdStale();
+      for (const path of ['/', '/?view=calendar', '/settings', '/try/real', '/activity', '/insights', '/account/delete']) {
+        const html = withoutUi(await (await home(path)).text());
+        expect(html, path).not.toMatch(/<[^>]+\son[a-z]+=/);
+      }
+      expect(await (await home('/settings')).text()).toContain('data-wait');
     });
 
     it('Download my data: Settings links it; it saves a dated JSON file of the user’s data, never cached, and costs Buffer nothing', async () => {

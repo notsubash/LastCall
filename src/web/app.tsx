@@ -1,4 +1,4 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Database } from 'better-sqlite3';
 import { Hono, type Context } from 'hono';
@@ -37,6 +37,7 @@ import { ActivityPage, windowStart } from './activity';
 import { DOC_SLUGS, DocsPage } from './docs';
 import { AboutPage, AiPage, CookiesPage, TermsPage } from './policies';
 import { coverageReport, healthDays, InsightsPage, linkHealth, queueInsights, type InsightsFilter, type Period } from './coverage';
+import { LIVE_SCRIPT } from './live';
 import { createOperatorApp } from './operator';
 import {
   AboutCheckerPage,
@@ -49,6 +50,7 @@ import {
   PrivacyPage,
   ServerErrorPage,
   setSiteUrl,
+  UI_SCRIPT,
   SignInAgainPage,
   RAIL_COOKIE,
   type NavKey,
@@ -121,6 +123,25 @@ function sameString(a: string, b: string): boolean {
 /** Search engines may read the public pages; nothing behind sign-in, and no action or confirmation page. */
 const ROBOTS = ['User-agent: *', ...['/auth/', '/try', '/settings', '/account/', '/confirm', '/activity', '/insights', '/operator', '/freeze'].map((path) => `Disallow: ${path}`), ''].join('\n');
 
+const sha256 = (script: string) => `'sha256-${createHash('sha256').update(script).digest('base64')}'`;
+/**
+ * The app's Content Security Policy. Scripts: this site's files and the two inline scripts every page may carry, by
+ * exact hash (no 'unsafe-inline'). Styles stay inline (one stylesheet per page, and style attributes). Forms post here,
+ * or to Buffer's sign-in. Nothing frames the app: its forms act on Buffer posts.
+ */
+const APP_CSP = [
+  "default-src 'self'",
+  `script-src 'self' ${sha256(UI_SCRIPT)} ${sha256(LIVE_SCRIPT)}`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self' https://auth.buffer.com",
+  "frame-ancestors 'none'",
+].join('; ');
+/** The demo shop runs no script at all: inline styles, its own images, forms back to itself. */
+const SHOP_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
   setSiteUrl(deps.config.appBaseUrl);
@@ -157,8 +178,13 @@ export function createApp(deps: AppDeps): Hono {
   const shop = createShopApp({ db: deps.db, now: deps.now, onDemoChange });
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
-    if (host !== undefined && host === deps.config.shopHost) return shop.fetch(c.req.raw);
+    if (host !== undefined && host === deps.config.shopHost) {
+      const res = await shop.fetch(c.req.raw);
+      res.headers.set('content-security-policy', SHOP_CSP);
+      return res;
+    }
     await next();
+    c.res.headers.set('content-security-policy', APP_CSP);
   });
   app.notFound((c) => c.html(<NotFoundPage />, 404));
   app.onError((err, c) => {

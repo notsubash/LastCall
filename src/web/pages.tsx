@@ -334,6 +334,8 @@ export const UI_SCRIPT = `(() => {
     document.documentElement.dataset.going = '';
   });
   addEventListener('pageshow', () => delete document.documentElement.dataset.going);
+  // A form that waits for Buffer shows it is busy once it really submits (an invalid one stopped above never gets here)
+  document.addEventListener('submit', (e) => { if (!e.defaultPrevented && e.target.matches('[data-wait]')) e.target.dataset.busy = 1; });
   // A Copy button copies its field and says so for two seconds. Without clipboard access it selects the text instead.
   document.addEventListener('click', async (e) => {
     const button = e.target.closest?.('[data-copy]');
@@ -640,10 +642,11 @@ export function Pencil({ mark }: { mark: keyof typeof PENCIL }) {
 }
 
 /**
- * On a form that waits for Buffer: shows the press at once, and that it is still going. The one script outside live
- * pages, because a second press would spend the shared budget. Without it the form still works.
+ * On a form that waits for Buffer: shows the press at once, and that it is still going, because a second press would
+ * spend the shared budget. UI_SCRIPT marks it on submit (no inline handler: the CSP allows none). Without script the
+ * form still works.
  */
-export const BUSY = { onsubmit: 'this.dataset.busy = 1' };
+export const BUSY = { 'data-wait': '' };
 
 /** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
 export const curly = (text: string): string => text.replaceAll("'", '’');
