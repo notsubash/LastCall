@@ -72,8 +72,9 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .ticket-main { padding: 2rem 2rem 2.25rem; border-radius: 18px 0 0 18px;
   -webkit-mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat;
   mask: radial-gradient(circle at 100% 0, #0000 14px, #000 15px) top / 100% 51% no-repeat, radial-gradient(circle at 100% 100%, #0000 14px, #000 15px) bottom / 100% 51% no-repeat; }
-/* Once torn, the main ticket keeps a ragged edge. */
+/* Once torn, both pieces keep a ragged edge, tooth for notch, and the perforation is gone. */
 .ticket:has(#tear:checked) .ticket-main { clip-path: polygon(0 0, 100% 0%, calc(100% - 7px) 6.25%, 100% 12.5%, calc(100% - 7px) 18.75%, 100% 25%, calc(100% - 7px) 31.25%, 100% 37.5%, calc(100% - 7px) 43.75%, 100% 50%, calc(100% - 7px) 56.25%, 100% 62.5%, calc(100% - 7px) 68.75%, 100% 75%, calc(100% - 7px) 81.25%, 100% 87.5%, calc(100% - 7px) 93.75%, 100% 100%, 0 100%); }
+.ticket:has(#tear:checked) .stub { border-color: transparent; clip-path: polygon(7px 0, 100% 0, 100% 100%, 7px 100%, 0 93.75%, 7px 87.5%, 0 81.25%, 7px 75%, 0 68.75%, 7px 62.5%, 0 56.25%, 7px 50%, 0 43.75%, 7px 37.5%, 0 31.25%, 7px 25%, 0 18.75%, 7px 12.5%, 0 6.25%); }
 .ticket .kicker { color: #a3a3a3; }
 .ticket h2 { color: #fafafa; }
 .ticket .lede { color: #d4d4d4; }
@@ -134,12 +135,29 @@ a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1p
 .product:has([value="pink"]:checked) .dye { fill: #ff5fae; }
 .product:has([value="violet"]:checked) .dye { fill: #9d7bff; }
 .product:has([value="bone"]:checked) .dye { fill: #e9e4da; }
-.stub { position: relative; align-items: center; transform-origin: 0 0; }
+.stub { position: relative; align-items: center; transform-origin: 0 100%; }
 .tear { margin-top: 0.5rem; padding: 0.25rem 0.625rem; border: 1px dashed #737373; border-radius: 6px; font-size: 0.8125rem; color: #d4d4d4; cursor: pointer; }
 .tear:hover { color: #fafafa; border-color: #fafafa; }
-/* The rip: the stub hangs from its top corner for a beat, then drops away. */
-.ticket:has(#tear:checked) .stub { animation: rip 1300ms cubic-bezier(0.45, 0, 0.75, 0.4) forwards; }
-@keyframes rip { 0% { transform: none; } 22% { transform: rotate(9deg); } 34% { transform: rotate(6deg); } 100% { transform: translate(60px, 320px) rotate(42deg); opacity: 0; } }
+/* The rip, as paper tears: the perforation gives from the top, so the stub swings away from the ticket on the corner
+   still holding (never through it), springs back a little, then the last fibre lets go and it falls, gathering speed. */
+.ticket:has(#tear:checked) .stub { animation: rip 1400ms forwards; }
+@keyframes rip {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
+  24% { transform: rotate(8deg); animation-timing-function: ease-in-out; }
+  34% { transform: rotate(6deg); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  88% { opacity: 1; }
+  100% { transform: translate(28px, 380px) rotate(26deg); opacity: 0; }
+}
+/* On a phone the stub hangs below the ticket: it tears from the left, hangs on its right corner, then falls. */
+@keyframes rip-down {
+  0% { transform: none; animation-timing-function: cubic-bezier(0.2, 0.8, 0.4, 1); }
+  24% { transform: rotate(-7deg); animation-timing-function: ease-in-out; }
+  34% { transform: rotate(-5deg); animation-timing-function: cubic-bezier(0.55, 0, 0.9, 0.45); }
+  88% { opacity: 1; }
+  100% { transform: translate(-20px, 320px) rotate(-18deg); opacity: 0; }
+}
+/* The stamp is inked on the ticket, not the stub, so it stays put when the stub goes. */
+.ticket.stamped::after { right: 12.5rem; }
 .kept { margin: 0.75rem 0 0; font: 600 1rem/1.4 system-ui, sans-serif; color: #e0267d; opacity: 0; transition: opacity 300ms ease 400ms; }
 .ticket:has(#tear:checked) ~ .kept { opacity: 1; }
 .pour { display: grid; place-items: center; width: 72%; cursor: pointer; }
@@ -167,11 +185,13 @@ button:active { transform: scale(0.97); }
   .ticket { grid-template-columns: minmax(0, 1fr); }
   .ticket-main { border-radius: 18px 18px 0 0; -webkit-mask: none; mask: none; }
   .stub { border-left: 0; border-top: 2px dashed #404040; border-radius: 0 0 18px 18px; flex-direction: row; flex-wrap: wrap; justify-content: space-between; -webkit-mask: none; mask: none; }
-  .ticket:has(#tear:checked) .ticket-main { clip-path: none; }
+  .ticket:has(#tear:checked) .ticket-main { clip-path: polygon(0 0, 100% 0, 100% 100%, 93.75% calc(100% - 7px), 87.5% 100%, 81.25% calc(100% - 7px), 75% 100%, 68.75% calc(100% - 7px), 62.5% 100%, 56.25% calc(100% - 7px), 50% 100%, 43.75% calc(100% - 7px), 37.5% 100%, 31.25% calc(100% - 7px), 25% 100%, 18.75% calc(100% - 7px), 12.5% 100%, 6.25% calc(100% - 7px), 0 100%); }
+  .ticket:has(#tear:checked) .stub { animation-name: rip-down; transform-origin: 100% 0; clip-path: polygon(0 7px, 6.25% 0, 12.5% 7px, 18.75% 0, 25% 7px, 31.25% 0, 37.5% 7px, 43.75% 0, 50% 7px, 56.25% 0, 62.5% 7px, 68.75% 0, 75% 7px, 81.25% 0, 87.5% 7px, 93.75% 0, 100% 7px, 100% 100%, 0 100%); }
+  .ticket.stamped::after { right: 1.25rem; }
   .flap { min-width: 2.25rem; height: 3rem; font-size: 1.375rem; }
   .role { padding: 1.5rem; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }`;
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } .ticket:has(#tear:checked) .stub { visibility: hidden; } }`;
 
 /** The shop's tab icon: its sign, inline, so the shop asks for no /favicon.ico. */
 const FAVICON = `data:image/svg+xml,${encodeURIComponent(
@@ -581,7 +601,9 @@ export function createShopApp(deps: {
               <label for="tear" class="tear">Tear here</label>
             </div>
           </div>
-          <p class="kept" aria-live="polite">Torn clean. Keep the stub, the link’s still good.</p>
+          <p class="kept" aria-live="polite">
+            {status === 'Tickets on sale' ? 'Torn clean. See you at the door: the link’s still good.' : status === 'Sold out' ? 'Torn clean. Shame the show’s sold out.' : 'Torn clean. Shame the show’s off.'}
+          </p>
           <p class="note">
             {startDate.slice(0, 10)} · {status}
           </p>

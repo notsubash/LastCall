@@ -84,6 +84,17 @@ describe('demo shop', () => {
     expect(res.headers.get('location')).toBe(to);
   });
 
+  it.each([
+    { state: 'in_stock', says: 'the link’s still good' },
+    { state: 'sold_out', says: 'the show’s sold out' },
+    { state: 'cancelled', says: 'the show’s off' },
+  ])('a torn ticket tells the truth about the show ($state)', async ({ state, says }) => {
+    db.prepare("UPDATE demo_items SET state = ? WHERE id = 'lastcall-live'").run(state);
+    const kept = (await (await shop.request('/events/lastcall-live')).text()).match(/<p class="kept"[^>]*>([^<]*)</)?.[1];
+    expect(kept).toContain(says);
+    if (state !== 'in_stock') expect(kept).not.toContain('still good');
+  });
+
   it('its toys are visible and need no script: the swatches, the ticket stub, the teapot, a friendly 404', async () => {
     const tee = await (await shop.request('/products/lastcall-tee')).text();
     expect(tee).not.toContain('for="bell"');
