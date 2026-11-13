@@ -16,11 +16,11 @@
     "build:demo": "tsc --noEmit -p src/demo-stage && node src/demo-stage/build.mjs"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.5",
+    "@hono/node-server": "2.1.8",
     "better-sqlite3": "13.0.3",
-    "hono": "4.13.14",
+    "hono": "4.13.18",
     "tsx": "4.23.15",
-    "undici": "6.21.2"
+    "undici": "6.29.1"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.10.2",
