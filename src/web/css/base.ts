@@ -213,6 +213,11 @@ select { min-height: 40px; max-width: 100%; padding: 0 2rem 0 0.75rem; font: inh
 .notice-close:hover { background: var(--hover); color: var(--fg); }
 .notice-close .i { width: 1rem; height: 1rem; }
 main > .notice { animation: drop 420ms var(--spring) both; }
+/* What an action did, pinned to the corner: the page has scrolled to the post the action was about. Above the phone's
+   tab bar there. */
+main > .notice-toast { position: fixed; z-index: 20; right: 1.5rem; bottom: 1.5rem; width: min(26rem, calc(100vw - 3rem)); margin: 0; background: var(--raised); box-shadow: 0 12px 32px rgb(0 0 0 / 0.35); }
+main > .notice-toast.notice-bad { background: color-mix(in srgb, var(--danger) 12%, var(--raised)); }
+@media (max-width: 60rem) { main > .notice-toast { left: 1rem; right: 1rem; width: auto; bottom: calc(4.75rem + env(safe-area-inset-bottom)); } }
 .quiet { color: var(--fg-2); font-size: 0.9375rem; }
 .empty { margin: 1rem 0 0; }
 .empty .button { margin-top: 1rem; }

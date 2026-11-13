@@ -1018,7 +1018,7 @@ const SWAP_EVERY_MS = 30_000;
 const SWAP_REFUSED: Record<SwapRefusal, NoticeCode> = {
   not_held: 'not_held',
   bad_url: 'swap_bad_url',
-  same_url: 'swap_bad_url',
+  same_url: 'swap_same_url',
   not_a_link: 'swap_not_a_link',
   other_stale: 'swap_other_stale',
   in_card: 'swap_in_card',

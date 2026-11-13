@@ -102,6 +102,29 @@ test('Quick Swap: a working link replaces the dead one, only that, and the post 
   const swapped = (await post(page, sample.id))!;
   expect(swapped.text).toBe(sample.text!.replace(`https://shop.localhost/products/${await myCopy(page)}`, fresh));
   expect(swapped.dueAt).toBe(sample.dueAt);
+  // The page lands on the post; what happened shows there too, not at the top of a long page
+  await expect(page.locator('.notice-toast')).toContainText('Link swapped');
+  await expect(page.locator('.notice-toast')).toBeInViewport();
+});
+
+test('Quick Swap with the link the post already has says so, and changes nothing', async ({ page, baseURL }) => {
+  const sample = await createSample(page, false);
+  await setShop(page.request, baseURL!, await myCopy(page), 'sold_out');
+  await holdByHand(page, sample.id);
+  await openEvidence(page, sample.id);
+  const ledger = (await world(page.request)).ledger;
+  await advance(page.request, 1); // past the last test's swap: one swap every 30 seconds
+  await row(page, sample.id).locator('input[name="newUrl"]').fill(`https://shop.localhost/products/${await myCopy(page)}`);
+  await row(page, sample.id).getByRole('button', { name: 'Check and swap' }).click();
+  await expect(page.locator('.notice-toast')).toContainText('That’s the link the post has now.');
+  await expect(page.locator('.notice-toast')).toBeInViewport();
+  // Closing it keeps the page where it is
+  const scrolled = await page.evaluate(() => scrollY);
+  await page.locator('.notice-toast .notice-close').click();
+  await expect(page.locator('.notice-toast')).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(scrolled);
+  expect((await post(page, sample.id))?.status).toBe('draft');
+  expect((await world(page.request)).ledger).toBe(ledger);
 });
 
 test('Notify only: a Stale post is flagged and emailed, and nothing is sent to Buffer', async ({ page, baseURL }) => {
