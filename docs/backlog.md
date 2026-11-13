@@ -39,6 +39,8 @@ Everything left open from phases 0–4, in one list, with where each item came f
 | 1c.4 | Read-only look at production logs and the database for errors since Nov 7 (blocked for the agent) | 0 req | QA report §7 |
 | 1c.5 | The easter egg's "Say hello" link is `https://github.com/notsubash`: swap in a portfolio or LinkedIn if you prefer (`BUILDER_URL` in `src/demo/shop.tsx`) | 0 req | Decision 5.107 |
 | 1c.6 | Run `npx tsx harness/claims.ts` again on submission day | 0 req | Decision 5.104 |
+| 1c.7 | Make `contact@lastcall.subash-pandey.com` receive mail: ImprovMX alias to Gmail, two MX records and ImprovMX's SPF TXT on `lastcall` in Vercel DNS; send a test | 0 req | Decision 5.137 |
+| 1c.8 | After deploying the CSP: `docker compose logs caddy` (the `?Content-Security-Policy` line), then `curl -sI https://<APP_HOST>/` shows the app's full policy, not just `frame-ancestors`; click through the Timeline once with the browser console open | 0 req | Decision 5.142 |
 
 ## 2. Questions for Buffer and experiments
 
