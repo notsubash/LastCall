@@ -48,6 +48,7 @@ import {
   NotFoundPage,
   PrivacyPage,
   ServerErrorPage,
+  setSiteUrl,
   SignInAgainPage,
   RAIL_COOKIE,
   type NavKey,
@@ -117,8 +118,12 @@ function sameString(a: string, b: string): boolean {
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/** Search engines may read the public pages; nothing behind sign-in, and no action or confirmation page. */
+const ROBOTS = ['User-agent: *', ...['/auth/', '/try', '/settings', '/account/', '/confirm', '/activity', '/insights', '/operator', '/freeze'].map((path) => `Disallow: ${path}`), ''].join('\n');
+
 export function createApp(deps: AppDeps): Hono {
   const app = new Hono();
+  setSiteUrl(deps.config.appBaseUrl);
   const gateway = { db: deps.db, fetch: deps.fetch, now: deps.now, tokens: deps.tokens, sleep: deps.sleep };
   const holdDeps: HoldDeps = { db: deps.db, gateway, now: deps.now };
   const gateOpen = () => deps.autoHoldAllowed?.() ?? false;
@@ -206,6 +211,7 @@ export function createApp(deps: AppDeps): Hono {
   app.get('/demo.css', (c) => c.body(new Uint8Array(DEMO_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/kit/stageshow.css', (c) => c.body(new Uint8Array(DEMO_KIT_CSS), 200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=31536000, immutable' }));
   app.get('/health', (c) => c.json({ ok: true }));
+  app.get('/robots.txt', (c) => c.text(ROBOTS));
   // The brand images the emails and home screens use (src/web/static/brand), cached for a day.
   app.get('/brand/:file{[a-z0-9-]+\.png}', (c) => {
     const image = BRAND_IMAGES.get(c.req.param('file'));

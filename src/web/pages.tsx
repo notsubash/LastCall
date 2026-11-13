@@ -534,6 +534,14 @@ export const BUSY = { onsubmit: 'this.dataset.busy = 1' };
 /** Lastcall's own words with their apostrophes set. Never for a post's text: that is the user's, and stays as written. */
 export const curly = (text: string): string => text.replaceAll("'", '’');
 
+/** What a pasted Lastcall link says in a preview (Slack, X, iMessage) and in search results. */
+const DESCRIPTION = 'Lastcall watches the links in your scheduled Buffer posts. When one stops being true, it holds the post, then puts it back on time when the link is fresh again.';
+/** The app's own origin: a preview image must be an absolute URL. createApp sets it from config at start. */
+let siteUrl = '';
+export function setSiteUrl(url: string): void {
+  siteUrl = url;
+}
+
 /**
  * Every page: a doctype, `lang`, and the page's own `<h1>` in its children. `refresh` (`<seconds>;url=<path>`) makes the page live, the only case
  * with a script (see live.ts). `nav` marks a signed-in page, which shows the links and the way to leave; `email` names
@@ -560,6 +568,13 @@ export function Layout({ title, children, refresh, reload, nav, email }: { title
             </noscript>
           )}
           {reload !== undefined && <meta http-equiv="refresh" content={String(reload)} />}
+          <meta name="description" content={DESCRIPTION} />
+          <meta property="og:type" content="website" />
+          <meta property="og:site_name" content="Lastcall" />
+          <meta property="og:title" content={title} />
+          <meta property="og:description" content={DESCRIPTION} />
+          <meta property="og:image" content={`${siteUrl}/brand/lastcall-avatar-1024.png`} />
+          <meta name="twitter:card" content="summary" />
           <link rel="icon" href={FAVICON} type="image/svg+xml" />
           <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png" />
           <style>{raw(STYLE)}</style>

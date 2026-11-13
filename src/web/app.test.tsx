@@ -638,6 +638,29 @@ describe('static pages', () => {
     expect(html).toContain('href="/docs/site-owners"');
   });
 
+  it('a pasted Lastcall link gets a preview: description, Open Graph and Twitter tags with an absolute image', async () => {
+    const html = await (await app.request('/about')).text();
+
+    expect(html).toMatch(/<meta name="description" content="[^"]{40,}"/);
+    expect(html).toContain('<meta property="og:title" content="About · Lastcall"');
+    expect(html).toContain('<meta property="og:site_name" content="Lastcall"');
+    expect(html).toContain(`<meta property="og:image" content="${config.appBaseUrl}/brand/lastcall-avatar-1024.png"`);
+    expect(html).toContain('<meta name="twitter:card" content="summary"');
+    // The image it names is served
+    expect((await app.request('/brand/lastcall-avatar-1024.png')).status).toBe(200);
+  });
+
+  it('/robots.txt lets crawlers read the public pages and keeps them out of sign-in, settings and actions', async () => {
+    const res = await app.request('/robots.txt');
+
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toContain('text/plain');
+    const body = await res.text();
+    expect(body).toContain('User-agent: *');
+    for (const path of ['/auth/', '/try', '/settings', '/account/', '/confirm', '/activity', '/insights', '/operator']) expect(body).toContain(`Disallow: ${path}`);
+    expect(body).not.toMatch(/^Disallow: \/$/m);
+  });
+
   it('every page footer, signed in or out, and the privacy and terms pages give the contact address', async () => {
     for (const path of ['/privacy', '/terms', '/about', '/docs/getting-started']) {
       expect(await (await app.request(path)).text()).toContain(`href="mailto:${CONTACT_EMAIL}"`);
