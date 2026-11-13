@@ -129,6 +129,11 @@ export function exportUserData(db: Database, userId: number, now: Date) {
   };
 }
 
+/** Sign out: a new session epoch, so every session cookie issued before (a copied one included) stops working. */
+export function endSessions(db: Database, userId: number): void {
+  db.prepare('UPDATE users SET session_epoch = session_epoch + 1 WHERE id = ?').run(userId);
+}
+
 export function deleteGrant(db: Database, grantId: number): void {
   db.prepare('DELETE FROM grants WHERE id = ?').run(grantId);
 }

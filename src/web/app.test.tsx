@@ -538,6 +538,34 @@ describe('OAuth sign-in and pages', () => {
       expect(bufferCalls).toBe(callsBefore);
     });
 
+    it('Sign out ends the session on the server: a copy of the cookie taken before no longer signs anyone in', async () => {
+      const jar = await signIn();
+      const copied = jar.header();
+      const before = await home(copied);
+      expect(await before.text()).toContain('action="/auth/logout"');
+
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: copied } });
+
+      await expectSignedOut(await home(copied));
+    });
+
+    it('a sign-out posted from another origin, even the shop on the same site, leaves the session alone', async () => {
+      const jar = await signIn();
+      const epoch = () => (db.prepare('SELECT session_epoch AS e FROM users').get() as { e: number }).e;
+      const before = epoch();
+
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header(), origin: `https://${config.shopHost}` } });
+      expect(epoch()).toBe(before);
+      expect(await (await home(jar.header())).text()).toContain('action="/auth/logout"');
+
+      // Without a session there is nothing to end
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { origin: BASE } });
+      expect(epoch()).toBe(before);
+      // From the app itself it does
+      await app.request(`${BASE}/auth/logout`, { method: 'POST', headers: { cookie: jar.header(), origin: BASE } });
+      expect(epoch()).toBe(before + 1);
+    });
+
     it('a grant that needs reconnecting → "Sign in again" and no Buffer request', async () => {
       const jar = await signIn();
       const callsBefore = bufferCalls;

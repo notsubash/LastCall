@@ -18,7 +18,7 @@ import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
-import { attachGrant, deleteGrant, deleteUserData, exportUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, deleteUserData, endSessions, exportUserData, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
@@ -878,9 +878,14 @@ export function createApp(deps: AppDeps): Hono {
     return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });
 
-  // Sign out: drop the session cookie and show the signed-out page. No CSRF token: the cookie is SameSite=Lax, so no
-  // other site's form can send it, and the worst a forged request could do is sign the visitor out.
-  app.post('/auth/logout', (c) => {
+  // Sign out: drop the session cookie, end the session on the server (a copy of the cookie stops working, on every
+  // device) and show the signed-out page. No CSRF token in the form: the cookie is SameSite=Lax, so another site's
+  // form can't send it. A host on the same site (the demo shop) could, so the session is ended only when the request
+  // comes from the app's own origin; a browser always says where a form came from.
+  app.post('/auth/logout', async (c) => {
+    const origin = c.req.header('origin');
+    const session = await readSession(c, deps);
+    if (session && (origin === undefined || origin === new URL(deps.config.appBaseUrl).origin)) endSessions(deps.db, session.user.id);
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.redirect('/?signed_out=1', 303);
   });
