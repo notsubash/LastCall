@@ -55,6 +55,30 @@ test('signed in: every app page', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('the smallest phones (320 px): no page scrolls sideways', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const path of PUBLIC.slice(0, 3)) {
+    await page.goto(path);
+    await expectNoOverflow(page);
+  }
+  await signIn(page);
+  await tick(page.request);
+  for (const path of SIGNED_IN) {
+    await test.step(path, async () => {
+      await page.goto(path);
+      await expectNoOverflow(page);
+      // No words squeezed into a sliver, a letter a line (a row whose control took all the width)
+      const squeezed = await page.evaluate(() =>
+        [...document.querySelectorAll('main *')]
+          .filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && (n.textContent ?? '').trim().length > 3))
+          .filter((e) => { const b = e.getBoundingClientRect(); return b.height > 120 && b.width < 60 && !e.closest('[aria-hidden="true"], svg, .lc-demo'); })
+          .map((e) => `${e.tagName}.${e.className}`),
+      );
+      expect.soft(squeezed, `${path} squeezed text`).toEqual([]);
+    });
+  }
+});
+
 test('the demo shop', async ({ page, baseURL }) => {
   const errors = watchErrors(page);
   const port = new URL(baseURL!).port;

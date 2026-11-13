@@ -209,7 +209,12 @@ legend + .line { clear: both; border-top: 0; }
   .set-danger .set-row { flex-wrap: wrap; }
   .set-danger .set-row .set-text { flex-basis: 100%; }
   .set-danger .set-row .button { margin-left: auto; }
+  /* The time zone list is wider than the phone: its words take the row, and the list goes under them */
+  .set-pref { flex-wrap: wrap; }
+  .set-pref .set-text { flex-basis: 100%; }
+  .set-pref select { width: 100%; }
   .set-digest .zone { margin-left: 0; }
+  .set-digest .zone select { flex-basis: 100%; min-width: 0; max-width: none; }
   .ask-list li { padding-inline: 1rem; }
 }
 /* Hush: how far ahead, three rows with their counts; the chosen one rings in pink. */

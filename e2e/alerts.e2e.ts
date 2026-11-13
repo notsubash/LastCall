@@ -46,3 +46,11 @@ test('team alerts: connecting Discord sends a test with Lastcall’s avatar, and
   expect(said.some((c) => /held/i.test(c) && c.includes(sample.text!.slice(0, 20)))).toBe(true);
 });
 
+test('a refused webhook says why where you pasted it, not at the top of a long page', async ({ page }) => {
+  await page.goto('/settings');
+  await page.locator('#webhook-slack').fill('https://example.com/not-a-webhook');
+  await page.locator('#webhook-slack').locator('xpath=ancestor::form').getByRole('button').last().click();
+  const said = page.locator('#alerts-slack [role="alert"]');
+  await expect(said).toContainText('Paste your Slack webhook URL');
+  await expect(said).toBeInViewport();
+});

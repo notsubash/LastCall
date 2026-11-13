@@ -34,7 +34,7 @@ export const BASE = `@font-face { font-family: "Sofia Sans"; src: url(/fonts/sof
   --edges: radial-gradient(160% 130% at 50% 40%, transparent 60%, rgb(0 0 0 / 0.03) 100%);
   --leaks: radial-gradient(64rem 44rem at 90% -6%, rgb(255 46 147 / 0.06), transparent 72%), radial-gradient(56rem 42rem at 4% 104%, rgb(150 70 255 / 0.05), transparent 72%); }
 *, *::before, *::after { box-sizing: border-box; }
-html { background: var(--bg); }
+html { background: var(--bg); -webkit-tap-highlight-color: transparent; }
 body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; font: 400 1rem/1.55 var(--sans); color: var(--fg); background: transparent;
   overflow-wrap: anywhere; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; font-feature-settings: "ss01"; }
 /* The light behind every page: pink and purple leaking in from the corners, dark at the very edges. Fixed, so it stays
@@ -133,6 +133,8 @@ kbd.cap { display: inline-grid; place-items: center; min-width: 1.375rem; height
 .tip kbd.cap { min-width: 1.25rem; height: 1.25rem; background: color-mix(in srgb, var(--bg) 16%, var(--fg)); box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--bg) 32%, var(--fg)); color: var(--bg); }
 :root[data-keys-off] .nav-keys, :root[data-keys-off] .rail-keys kbd.cap { display: none; }
 @media (hover: none) { .nav-keys, .rail-keys, .tip-keys { display: none; } }
+/* A window as narrow as a small phone has no room for it in the top bar */
+@media (max-width: 24rem) { .rail-keys { display: none; } }
 .keys-list { display: grid; gap: 0.375rem; margin: 1rem 0 0; }
 .keys-list div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .keys-list dt { display: flex; align-items: center; gap: 0.25rem; }
@@ -414,7 +416,7 @@ body.app { transition: grid-template-columns 260ms var(--out); }
   /* Phones: the rail becomes a top bar, and the places a tab bar at the thumb. */
   body.app { display: block; }
   .rail { flex-direction: row; align-items: center; gap: 0.5rem; height: auto; min-height: var(--head); padding: 0 var(--pad); border-right: 0; border-bottom: 1px solid var(--line); background: var(--bg); }
-  .rail .brand { padding: 0; font-size: 1.1875rem; }
+  .rail .brand { flex: none; padding: 0; font-size: 1.1875rem; white-space: nowrap; }
   .rail .brand .logo { width: 2rem; height: 2rem; }
   .rail-foot { flex-direction: row; align-items: center; margin: 0 0 0 auto; padding: 0; }
   .rail-foot .who, .rail-foot .seg, .rail-toggle { display: none; }

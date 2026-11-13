@@ -97,7 +97,7 @@ a.qc-sq { transition: transform 150ms var(--spring), filter 150ms ease; }
 /* One link, many posts: each shared link a line through the period, a dot (its channel's mark) at each post's time. */
 .ins-reach, .ins-blind { padding: 1.25rem 1.5rem; box-shadow: var(--e-raised); }
 .ins-reach > .ins-why { display: block; margin: 0 0 1rem; }
-.ins-reach ol { display: grid; gap: 1.125rem; margin: 0; padding: 0; list-style: none; }
+.ins-reach ol { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.125rem; margin: 0; padding: 0; list-style: none; }
 .reach-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0 0 0.5rem; max-width: none; }
 .reach-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--fg); text-decoration: none; }
 @media (hover: hover) { .reach-link:hover { text-decoration: underline; } }
