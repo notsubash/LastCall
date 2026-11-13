@@ -993,6 +993,23 @@ export function SignInAgainPage() {
   );
 }
 
+/** Sign-in didn't finish (cancelled at Buffer, the 10-minute link ran out, Buffer didn't answer): say so, and start again. */
+export function SignInProblemPage({ heading, detail }: { heading: string; detail: string }) {
+  return (
+    <Message heading={heading}>
+      <p>{detail} Nothing in your Buffer account changed.</p>
+      <p>
+        <a class="button primary" href="/auth/login">
+          Try again
+        </a>
+      </p>
+      <p>
+        <a href="/">Back to the home page</a>
+      </p>
+    </Message>
+  );
+}
+
 export function BufferUnavailablePage() {
   return (
     <Message heading="Buffer isn’t answering">

@@ -314,7 +314,11 @@ describe('OAuth sign-in and pages', () => {
     const res = await callback(jar, { error: 'access_denied', state });
 
     expect(res.status).toBe(400);
-    expect(await res.text()).toContain('Sign-in cancelled');
+    // A designed page with a way on, not a bare line of text: a judge who cancels at Buffer can start again
+    expect(res.headers.get('content-type')).toMatch(/^text\/html/);
+    const html = await res.text();
+    expect(html).toContain('Sign-in cancelled');
+    expect(html).toContain('href="/auth/login"');
     expectNothingStored();
     expect(tokenServer.calls).toBe(0);
     expect(setCookieFor(res, 'lc_oauth')).toMatch(/Max-Age=0/);
