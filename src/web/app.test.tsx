@@ -1618,6 +1618,25 @@ describe('timeline, hold and restore', () => {
       expect(await (await home('/settings')).text()).toContain('href="/account/delete"');
     });
 
+    it('Download my data: Settings links it; it saves a dated JSON file of the user’s data, never cached, and costs Buffer nothing', async () => {
+      await holdStale();
+
+      const res = await home('/account/export');
+
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toContain('application/json');
+      expect(res.headers.get('content-disposition')).toBe(`attachment; filename="lastcall-data-${clock.toISOString().slice(0, 10)}.json"`);
+      expect(res.headers.get('cache-control')).toBe('no-store');
+      const data = (await res.json()) as { account: { email: string }; posts: { id: string }[]; holds: { state: string }[] };
+      expect(data.posts.map((p) => p.id)).toContain('post_stale');
+      expect(data.holds).toMatchObject([{ state: 'held' }]);
+      expect(buffer.requests).toEqual([]);
+      expect(await (await home('/settings')).text()).toContain('href="/account/export"');
+      // Signed out, there is nothing to download
+      const signedOut = await app.request(`${BASE}/account/export`);
+      expect(signedOut.headers.get('content-type')).not.toContain('application/json');
+    });
+
     it('P3-10 restore first, then delete: the held post is back in the queue and every row is gone', async () => {
       await holdStale();
 
