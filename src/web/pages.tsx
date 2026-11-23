@@ -1126,6 +1126,7 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
           and of the emails and alerts it sent you.
         </li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
+        <li>When you last opened Lastcall, to the hour.</li>
         <li>
           Your settings: which reasons hold a post automatically, how you get emails (as things happen, once a day, or
           Discord or Slack only) and the time zone Lastcall shows your times in.
@@ -1148,7 +1149,11 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
         Lastcall’s cookies are listed on <a href="/cookies">Cookies</a>. No AI service sees your data: see <a href="/ai-transparency">AI transparency</a>.
       </p>
       <h2>What Lastcall doesn’t do</h2>
-      <p>Nothing is sold. No trackers, no analytics.</p>
+      <p>
+        Nothing is sold. No trackers, and no analytics service. Lastcall counts how many times each public page (the home
+        page, a docs page, the demo shop) is opened each day by people who aren’t signed in. A count is only a number: no
+        address, browser, cookie or person goes with it.
+      </p>
       <h2>Deleting your data</h2>
       <p>
         “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts

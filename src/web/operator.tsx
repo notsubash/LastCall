@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { REFRESH_ALERT_OVER } from '../auth/tokenOwner';
 import { budgetState, type Window } from '../core/budget/budget';
 import { checkerRates, ERROR_DAYS, recentErrors, userRequests } from '../db/operator';
+import { usage } from '../db/usage';
 import { checkDueLinks } from '../scheduler/checkJob';
 import { budgetInputs } from '../scheduler/tick';
 import type { AppDeps } from './app';
@@ -56,6 +57,7 @@ export function createOperatorApp(deps: AppDeps): Hono {
       | { at: string }
       | undefined;
     const users = userRequests(deps.db, deps.now());
+    const use = usage(deps.db, deps.now());
     return c.html(
       <Layout title="Operator · Lastcall" nav="operator">
         <h1>Operator</h1>
@@ -89,6 +91,52 @@ export function createOperatorApp(deps: AppDeps): Hono {
             Buffer's count is from its last reply, at {utcTime(new Date(lastReply.at))}, and uses Buffer's own windows. It also counts requests
             this server didn't send, such as local runs on the same client, so it won't match the ledger. The budget uses whichever is higher.
           </p>
+        )}
+        <h2>Users</h2>
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">User</th>
+              <th scope="col">Signed up</th>
+              <th scope="col">Last seen</th>
+              <th scope="col" class="num">
+                Posts checked
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {use.users.map((u) => (
+              <tr>
+                <td>User {u.userId}</td>
+                <td>{utcTime(new Date(u.signedUp))}</td>
+                <td>{u.lastSeen ? utcTime(new Date(u.lastSeen)) : 'Not since sign-up'}</td>
+                <td class="num">{u.watchedPosts}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <h2>Public page views, 14 days</h2>
+        {use.views.length === 0 ? (
+          <p>No signed-out views in the last 14 days.</p>
+        ) : (
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Page</th>
+                <th scope="col" class="num">
+                  Views
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {use.views.map((v) => (
+                <tr>
+                  <td>{v.page}</td>
+                  <td class="num">{v.views}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         )}
         <h2>Requests per user, 24 hours</h2>
         {users.length === 0 ? (

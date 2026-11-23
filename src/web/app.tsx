@@ -24,6 +24,7 @@ import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
 import { enqueueWelcome } from '../notify/outbox';
+import { countView, pageOf } from '../db/usage';
 import { makeShopLinksDue, nextCheckAt, queuedPostsWithLink, userLinkKeys } from '../db/checks';
 import { holdStats } from '../db/insights';
 import { freezablePostIds, frozenHoldIds, getHold } from '../db/holds';
@@ -182,15 +183,28 @@ export function createApp(deps: AppDeps): Hono {
   // Every form here is a few fields, and some take no sign-in (theme, rail, the shop's toggles): a body over 64 KB is
   // refused before it's read, so nobody can make the server hold a huge one in memory.
   app.use('*', bodyLimit({ maxSize: MAX_BODY_BYTES, onError: (c) => c.text('Request too large', 413) }));
+  /**
+   * A signed-out view of a page that exists, counted by page and day only (Privacy: no cookies, no trackers).
+   * Best effort: a count that can't be written never costs the visitor their page.
+   */
+  const countPublicView = (c: Context, res: Response, onShop: boolean) => {
+    if (c.req.method !== 'GET' || res.status !== 200 || !res.headers.get('content-type')?.startsWith('text/html')) return;
+    if (getCookie(c, SESSION_COOKIE) !== undefined) return;
+    try {
+      countView(deps.db, pageOf(new URL(c.req.url).pathname, onShop), deps.now());
+    } catch {}
+  };
   app.use('*', async (c, next) => {
     const host = c.req.header('host')?.replace(/:\d+$/, '').toLowerCase();
     if (host !== undefined && host === deps.config.shopHost) {
       const res = await shop.fetch(c.req.raw);
       res.headers.set('content-security-policy', SHOP_CSP);
+      countPublicView(c, res, true);
       return res;
     }
     await next();
     c.res.headers.set('content-security-policy', APP_CSP);
+    countPublicView(c, c.res, false);
   });
   app.notFound((c) => c.html(<NotFoundPage />, 404));
   app.onError((err, c) => {

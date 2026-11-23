@@ -129,6 +129,21 @@ describe('operator controls', () => {
         expect(html).toMatch(/30 days<\/td><td class="num">2<\/td><td class="num">200<\/td>/);
       });
 
+      it('users: sign-up, last seen and posts Lastcall checks; and public page views over 14 days', async () => {
+        db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(HOUR_AGO, otherId);
+        db.prepare("INSERT INTO page_views (day, page, views) VALUES ('2026-10-30', 'home', 7), ('2026-10-29', 'shop', 2)").run();
+
+        const html = await page();
+
+        expect(html).toContain('<h2>Users</h2>');
+        // The operator's own row: seen just now (this request), 1 post with links
+        expect(html).toMatch(new RegExp(`<td>User ${operatorId}</td><td>[^<]+</td><td>[^<]+</td><td class="num">1</td>`));
+        expect(html).toMatch(new RegExp(`<td>User ${otherId}</td><td>[^<]+</td><td>[^<]*11:00[^<]*</td><td class="num">0</td>`));
+        expect(html).toContain('<h2>Public page views, 14 days</h2>');
+        expect(html).toMatch(/<td>home<\/td><td class="num">7<\/td>/);
+        expect(html).toMatch(/<td>shop<\/td><td class="num">2<\/td>/);
+      });
+
       it('a header whose reset has passed shows no Buffer count', async () => {
         request(operatorId, 200, '2026-10-30T09:00:00.000Z', { ratelimit: '"a";r=95;t=600', policy: '"a";q=120;w=900' });
         expect(await page()).toMatch(/15 minutes<\/td><td class="num">0<\/td><td class="num">not reported<\/td>/);
