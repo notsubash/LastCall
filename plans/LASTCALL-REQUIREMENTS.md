@@ -167,7 +167,7 @@ IDs are stable so tests and tickets can reference them. **M** = MVP, **F** = Fin
 - **FR-F8 (M)** Never delete a user's post, except as the explicitly chosen last-resort hold mechanism (§14), and then only after storing the full post body.
 
 ### G. Notifications
-- **FR-G1 (M)** Email per change, not per check: stale found, post held, post restored, can't restore (with a reason), reconnect needed.
+- **FR-G1 (M)** Email per change, not per check: stale found, post held, post restored, can't restore (with a reason), reconnect needed. *Amended 2026-11-24 ([ADR-0013](../docs/decisions/0013-retention-and-usage-counts.md)): a held post whose original time passed (once per hold), and a user's first watched link when their welcome found nothing to check (once per user). The welcome says what the first read found.*
 - **FR-G2 (M)** Each email names the post (network, scheduled time in the channel's timezone, first 80 characters), the link, the verdict reason, the evidence in one line, and action links that need a signed-in session.
 - **FR-G3 (F)** A daily digest option instead of per-change emails.
 - **FR-G4 (S)** Slack incoming webhook.
@@ -390,8 +390,9 @@ Refresh tokens are single-use, and reuse revokes the whole grant. Lastcall has s
 
 ### Privacy and security
 - Store only post IDs, due times, the text excerpt shown in the UI, links, tags, verdicts and evidence.
-- Delete everything on disconnect (FR-A5).
-- No analytics trackers on the app.
+- Delete everything on disconnect (FR-A5). A link another user still schedules keeps its check results for them, with the address scrubbed.
+- Retention ([ADR-0013](../docs/decisions/0013-retention-and-usage-counts.md)): posts 30 days after they leave the queue; check results thinned to changes after 5 weeks and dropped with their last post; the request ledger 31 days; the activity log 30 days (FR-J1).
+- No analytics trackers on the app. First-party counts only: each user's last-seen hour, and signed-out views per public page per day, with no address, browser or cookie (ADR-0013).
 - The client secret stays server-side and is never in the repo.
 - Demo-shop toggles are rate limited and can't affect real users.
 

@@ -13,5 +13,6 @@ An ADR records one decision that refines or changes the spec ([plans/LASTCALL-RE
 | [0007](0007-sync-cadence.md) | Scheduled sync every 3 hours, not hourly | Accepted (Oct 30) |
 | [0008](0008-freeze-covers-the-sync-window.md) | Freeze covers the 30-day sync window, holds edited posts and syncs first | Accepted (Nov 7) |
 | [0012](0012-chat-alerts.md) | Chat alerts: one Discord or Slack webhook per user, tested, sealed, no pings | Accepted (Nov 8) |
+| [0013](0013-retention-and-usage-counts.md) | Retention, deletion of shared check results, first-party usage counts | Accepted (Nov 24) |
 
 Template: Context → Decision → Consequences → Evidence. Keep each under a page.

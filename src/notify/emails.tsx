@@ -6,7 +6,7 @@ import type { ChatMessage } from './webhook';
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
 
-export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media' | 'welcome';
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'past_time' | 'reconnect' | 'heads_up' | 'media' | 'welcome' | 'first_link';
 
 /** One post as an email shows it. Times are already in the channel's zone. */
 export type PostLine = {
@@ -31,6 +31,10 @@ export type EmailData = {
   /** Buffer refused an automatic hold, so this is a stale email instead of a held one. */
   couldNotHold?: string;
   heldPosts?: PostLine[];
+  /** past_time: every link on the held post is ignored, so no check can restore it. */
+  allIgnored?: boolean;
+  /** welcome: what the first read of the queue found; undefined until it has finished. */
+  queue?: { posts: number; linked: number };
 };
 
 type Action = { label: string; url: string };
@@ -87,6 +91,17 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
         ],
         actions: restore.length ? [{ label: 'Try again', url: restore[0]!.url }] : [timeline],
       };
+    case 'past_time':
+      return {
+        subject: `Still held: ${name} · its time has passed`,
+        lead: [
+          'Its time passed while it was held in your Buffer drafts, so it didn’t publish.',
+          data.allIgnored
+            ? 'Every link in it is ignored, so Lastcall won’t restore it by itself. Restore now puts it at the next free slot.'
+            : 'Lastcall puts it back at the next free slot once its link is Fresh again. Restore now does it today.',
+        ],
+        actions: restore.length ? [...restore, timeline] : [timeline],
+      };
     case 'heads_up':
       return {
         subject: `Can’t check: ${name} · due within 2 hours`,
@@ -110,11 +125,31 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
         actions: [{ label: 'Sign in again', url: `${appBaseUrl}/auth/login` }],
         list: data.heldPosts ?? [],
       };
-    case 'welcome':
+    case 'first_link':
       return {
-        subject: 'Lastcall is now checking your Buffer queue',
+        subject: `Lastcall is checking your first link: ${name}`,
+        lead: ['This post has a link, so Lastcall is watching it now. Lastcall checks its link until the post publishes, and tells you if it goes Stale.'],
+        actions: [timeline],
+        postOnly: true,
+      };
+    case 'welcome': {
+      const q = data.queue;
+      const nothing = 'When you schedule a post with a link, Lastcall starts checking it within 3 hours, or as soon as you open Lastcall, and emails you once when it does.';
+      const [subject, found] =
+        q === undefined
+          ? ['Welcome to Lastcall', 'Lastcall reads the next 30 days of your Buffer queue and checks every link in it until each post publishes.']
+          : q.linked > 0
+            ? [
+                'Lastcall is now checking your Buffer queue',
+                `Lastcall found ${q.linked === 1 ? '1 post with a link' : `${q.linked} posts with links`} in the next 30 days of your Buffer queue, and checks every link until each post publishes.`,
+              ]
+            : q.posts > 0
+              ? ['Lastcall is ready: no links to check yet', `Lastcall found ${q.posts === 1 ? '1 post' : `${q.posts} posts`} in the next 30 days of your Buffer queue, and none of them has a link. ${nothing}`]
+              : ['Lastcall is ready: your Buffer queue is empty', `Lastcall found no scheduled posts in the next 30 days of your Buffer queue. ${nothing}`];
+      return {
+        subject,
         lead: [
-          'Lastcall now reads the next 30 days of your Buffer queue and checks every link in it until each post publishes.',
+          found,
           'If a link goes Stale (sold out, job closed, event cancelled, page or video gone), you’ll hear about it. Hold the post with one click, or let a rule in Settings hold it for you. When the link is Fresh again, the post goes back at its time. Lastcall never publishes and never edits your words.',
           'See it happen in about two minutes with a sample post. Prefer Slack or Discord to email? Connect them in Settings.',
         ],
@@ -123,6 +158,7 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
           { label: 'Set up Slack or Discord alerts', url: `${appBaseUrl}/settings#chat` },
         ],
       };
+    }
   }
 }
 
@@ -165,8 +201,10 @@ const FOOTER = 'Lastcall · Built on the Buffer API';
 const CHIP: Record<EmailEvent, { word: string; fg: string; bg: string; rule: string }> = {
   stale: { word: 'Stale', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   cant_restore: { word: 'Can’t restore', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  past_time: { word: 'Held', fg: '#c80062', bg: '#ffe8f3', rule: '#ff2e93' },
   reconnect: { word: 'Sign in again', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   welcome: { word: 'Watching your queue', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
+  first_link: { word: 'Watching', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   media: { word: 'Media problem', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   heads_up: { word: 'Can’t check', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   held: { word: 'Held', fg: '#c80062', bg: '#ffe8f3', rule: '#ff2e93' },
@@ -331,8 +369,10 @@ const DIGEST_ORDER: [EmailEvent, string][] = [
   ['held', 'Held'],
   ['restored', 'Restored'],
   ['cant_restore', 'Can’t restore'],
+  ['past_time', 'Still held'],
   ['heads_up', 'Can’t check'],
   ['media', 'Media problem'],
+  ['first_link', 'First link'],
 ];
 
 /** FR-G3: every queued change in one email, each as its own email would read. The subject counts them: "2 Held, 1 Restored". */

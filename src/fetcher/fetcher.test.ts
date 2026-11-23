@@ -121,7 +121,19 @@ describe('createFetcher', () => {
 
   it('abandons a body past 2 MB as oversized', async () => {
     const { fetchPage } = setup(async () => new Response(new Uint8Array(3 * 1024 * 1024)));
-    expect(await fetchPage('https://shop.example/big')).toEqual({ ok: false, error: 'oversized', redirects: [] });
+    expect(await fetchPage('https://shop.example/big')).toEqual({ ok: false, error: 'oversized', redirects: [], status: 200, finalUrl: 'https://shop.example/big' });
+  });
+
+  it('an oversized page still says where its redirects ended and its status, never its body', async () => {
+    const hops: Record<string, Response> = { 'https://shop.example/products/tee': redirect('/collections/mens') };
+    const { fetchPage } = setup(async (url) => hops[url] ?? new Response(new Uint8Array(3 * 1024 * 1024)));
+    expect(await fetchPage('https://shop.example/products/tee')).toEqual({
+      ok: false,
+      error: 'oversized',
+      status: 200,
+      finalUrl: 'https://shop.example/collections/mens',
+      redirects: ['https://shop.example/collections/mens'],
+    });
   });
 
   it('stops reading an endless body once it passes 2 MB', async () => {

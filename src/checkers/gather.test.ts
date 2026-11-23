@@ -47,6 +47,25 @@ describe('gatherEvidence', () => {
     expect(evidence).toMatchObject([{ says: 'unavailable', reason: 'sold out' }]);
   });
 
+  it('§8.5-6 a removed product redirected to an oversized listing page is moved, not Can\'t check', async () => {
+    const product = 'https://shop.test/products/tee';
+    const big: FetchResult = { ok: false, error: 'oversized', status: 200, finalUrl: 'https://shop.test/collections/mens', redirects: ['https://shop.test/collections/mens'] };
+    const { deps } = setup({ [`${product}.js`]: ok(`${product}.js`, '', 404), [product]: big });
+    const evidence = await gatherEvidence(deps, product);
+    expect(evidence.map((e) => [e.tier, e.source, e.says])).toEqual([
+      [1, 'shopify-feed', 'none'],
+      [3, 'http', 'moved'],
+    ]);
+    // Tier 3 needs a second sighting: the first check is Checking, never Stale.
+    expect(decide(evidence, undefined, NOW).verdict).toBe('checking');
+  });
+
+  it('an oversized page that did not move stays Can\'t check: its body was never read', async () => {
+    const page = 'https://shop.test/about';
+    const { deps } = setup({ [page]: { ok: false, error: 'oversized', status: 200, finalUrl: page, redirects: [] } });
+    expect(await gatherEvidence(deps, page)).toMatchObject([{ tier: 3, source: 'http', says: 'none', detail: 'oversized' }]);
+  });
+
   it('§8.5-7 a .js 404 falls through to the page chain', async () => {
     const product = 'https://shop.test/products/tee';
     const { deps, fetched } = setup({

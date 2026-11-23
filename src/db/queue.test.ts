@@ -38,6 +38,32 @@ describe('applyPosts link index', () => {
     expect(db.prepare('SELECT checker_id FROM links WHERE match_key = ?').get(url)).toEqual({ checker_id: 'page' });
   });
 
+  describe('a synced post wakes its link in time for Last call (FR-D4)', () => {
+    const url = 'https://shop.example/products/tee';
+    const nextCheck = () => (db.prepare('SELECT next_check_at AS t FROM links WHERE match_key = ?').get(url) as { t: string }).t;
+    const linkDueAt = (at: Date) =>
+      db.prepare(`INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify-feed', ?)`).run(url, url, at.toISOString());
+    const minutes = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+    it('a link on the hourly cadence is brought forward to the new post’s pre-flight', () => {
+      linkDueAt(minutes(60));
+      applyPosts(db, 1, 'o1', [{ ...post(url), dueAt: minutes(40).toISOString() }], 'sync-1', NOW);
+      expect(nextCheck()).toBe(minutes(20).toISOString());
+    });
+
+    it('a post already inside its pre-flight makes the link due now', () => {
+      linkDueAt(minutes(60));
+      applyPosts(db, 1, 'o1', [{ ...post(url), dueAt: minutes(12).toISOString() }], 'sync-1', NOW);
+      expect(nextCheck()).toBe(NOW.toISOString());
+    });
+
+    it('a check already due sooner is never pushed later', () => {
+      linkDueAt(minutes(5));
+      applyPosts(db, 1, 'o1', [{ ...post(url), dueAt: minutes(300).toISOString() }], 'sync-1', NOW);
+      expect(nextCheck()).toBe(minutes(5).toISOString());
+    });
+  });
+
   it('§8.5-11 a post edited in Buffer to remove its link drops that link on the next sync', () => {
     const url = 'https://shop.example/products/tee';
     applyPosts(db, 1, 'o1', [post(url)], 'sync-1', NOW);

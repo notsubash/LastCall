@@ -502,6 +502,35 @@ describe('OAuth sign-in and pages', () => {
     expect(html).not.toContain('user@example.com');
   };
 
+  describe('usage counts (no cookies, no trackers)', () => {
+    const views = () => db.prepare('SELECT page, views FROM page_views ORDER BY page').all();
+
+    it('counts a signed-out view of a public page, and of the demo shop, by page only', async () => {
+      await home();
+      await app.request(`${BASE}/privacy`);
+      await app.request('/collections/summer', { headers: { host: config.shopHost } });
+      expect(views()).toEqual([
+        { page: 'home', views: 1 },
+        { page: 'privacy', views: 1 },
+        { page: 'shop', views: 1 },
+      ]);
+    });
+
+    it('never counts a page that does not exist, so a scan cannot fill the table', async () => {
+      await app.request(`${BASE}/wp-admin/setup.php`);
+      expect(views()).toEqual([]);
+    });
+
+    it('a signed-in visit stamps when the user was last seen, and is not a public view', async () => {
+      const jar = await signIn();
+      db.prepare('UPDATE users SET last_seen_at = NULL').run();
+      db.prepare('DELETE FROM page_views').run();
+      await home(jar.header());
+      expect(db.prepare('SELECT last_seen_at FROM users').get()).toEqual({ last_seen_at: expect.any(String) });
+      expect(views()).toEqual([]);
+    });
+  });
+
   describe('GET /', () => {
     it('signed out → sign-in link and no Buffer request', async () => {
       await expectSignedOut(await home());

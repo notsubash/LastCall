@@ -1176,7 +1176,7 @@ function CheckNow({ csrf, waitMs, calendar, month }: { csrf: string; waitMs: num
       <input type="hidden" name="csrf" value={csrf} />
       {calendar && <input type="hidden" name="view" value="calendar" />}
       {calendar && month && <input type="hidden" name="month" value={month} />}
-      <button type="submit" class="small" data-tip="Check every link in your queue now" data-tip-sub="Uses no Buffer requests. Otherwise links are checked every 15 minutes">
+      <button type="submit" class="small" data-tip="Check every link in your queue now" data-tip-sub="Uses no Buffer requests. Otherwise links are checked every 15 minutes, or hourly for posts more than two days away">
         <Icon name="magnifying-glass" />
         Check links now
       </button>

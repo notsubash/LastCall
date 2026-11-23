@@ -78,15 +78,31 @@ describe('renderEmail (FR-G1, FR-G2, P3-08)', () => {
     }
   });
 
-  it('welcome: what Lastcall now does, the sample post, chat alerts, and that it never publishes or edits', () => {
-    const email = renderEmail('welcome', {}, APP);
+  it.each<[string, { posts: number; linked: number } | undefined, string, string]>([
+    ['links found', { posts: 3, linked: 2 }, 'Lastcall is now checking your Buffer queue', 'Lastcall found 2 posts with links in the next 30 days of your Buffer queue'],
+    ['one link found', { posts: 1, linked: 1 }, 'Lastcall is now checking your Buffer queue', 'Lastcall found 1 post with a link in the next 30 days'],
+    ['posts without links', { posts: 3, linked: 0 }, 'Lastcall is ready: no links to check yet', 'found 3 posts in the next 30 days of your Buffer queue, and none of them has a link'],
+    ['an empty queue', { posts: 0, linked: 0 }, 'Lastcall is ready: your Buffer queue is empty', 'found no scheduled posts in the next 30 days of your Buffer queue'],
+    ['before the first read finished', undefined, 'Welcome to Lastcall', 'Lastcall reads the next 30 days of your Buffer queue'],
+  ])('welcome after %s says what Lastcall found, never that it checks links it doesn’t have', (_name, queue, subject, lead) => {
+    const email = renderEmail('welcome', queue ? { queue } : {}, APP);
 
-    expect(email.subject).toBe('Lastcall is now checking your Buffer queue');
+    expect(email.subject).toBe(subject);
+    expect(email.text).toContain(lead);
     for (const body of [email.html, email.text]) {
-      for (const line of ['next 30 days', 'checks every link', 'Stale', 'Fresh', 'never publishes', 'never edits your words', 'Slack', 'Discord']) {
+      for (const line of ['Stale', 'Fresh', 'never publishes', 'never edits your words', 'Slack', 'Discord']) {
         expect(body).toContain(line);
       }
     }
+  });
+
+  it('a queue with nothing to check says when Lastcall will start, and that one email follows', () => {
+    const email = renderEmail('welcome', { queue: { posts: 0, linked: 0 } }, APP);
+    expect(email.text).toContain('When you schedule a post with a link, Lastcall starts checking it within 3 hours, or as soon as you open Lastcall, and emails you once when it does.');
+  });
+
+  it('welcome: the sample post first, then chat alerts', () => {
+    const email = renderEmail('welcome', {}, APP);
     // One main action, the sample post, then chat alerts
     for (const url of [`${APP}/try/real`, `${APP}/settings#chat`]) expect(email.html).toContain(htmlHref(url));
     expect(email.html.indexOf(htmlHref(`${APP}/try/real`))).toBeLessThan(email.html.indexOf(htmlHref(`${APP}/settings#chat`)));

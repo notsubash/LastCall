@@ -78,6 +78,21 @@ describe('getPostForHold', () => {
     expect(ignoreLinks(db, 2, KEY, NOW)).toBe(false);
   });
 
+  it('Watch again makes the link due now, so no action rests on a verdict from while it was ignored', () => {
+    const later = new Date(NOW.getTime() + 86_400_000);
+    const nextCheck = () => (db.prepare('SELECT next_check_at AS t FROM links WHERE match_key = ?').get(KEY) as { t: string }).t;
+    db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify', ?)").run(KEY, KEY, NOW.toISOString());
+    ignoreLink(db, 1, 'p1', KEY, NOW);
+    db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(new Date(later.getTime() + 3_600_000).toISOString(), KEY);
+    watchLink(db, 1, 'p1', KEY, later);
+    expect(nextCheck()).toBe(later.toISOString());
+
+    ignoreLinks(db, 1, KEY, later);
+    db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ?').run(new Date(later.getTime() + 3_600_000).toISOString(), KEY);
+    watchLinks(db, 1, KEY, later);
+    expect(nextCheck()).toBe(later.toISOString());
+  });
+
   it("ignoreLink and listRules don't cross users", () => {
     db.prepare(`INSERT INTO users (id, buffer_account_id, email, created_at) VALUES (2, 'b', 'b@example.com', ?)`).run(NOW.toISOString());
     setRule(db, 1, 'sold out', 'hold');

@@ -2,7 +2,7 @@ import type { Database } from 'better-sqlite3';
 import { gatherEvidence, type Gathered } from '../checkers/gather';
 import type { Evidence } from '../core/evidence';
 import { route } from '../core/url/links';
-import { CHECK_EVERY_MINUTES, CHECKS_PER_USER_PER_DAY } from '../config';
+import { CHECK_EVERY_MINUTES, CHECKS_PER_USER_PER_DAY, PREFLIGHT_WINDOW_MINUTES } from '../config';
 import { decide, headsUpDue, type Verdict, type VerdictValue } from '../core/verdict/decide';
 import { logActivity } from '../db/activity';
 import {
@@ -24,7 +24,10 @@ export type CheckDeps = { db: Database; fetchPage: (url: string, options?: Fetch
 
 const MINUTE_MS = 60_000;
 const RECHECK_MS = CHECK_EVERY_MINUTES * MINUTE_MS;
-const PREFLIGHT_WINDOW_MS = 20 * MINUTE_MS;
+const PREFLIGHT_WINDOW_MS = PREFLIGHT_WINDOW_MINUTES * MINUTE_MS;
+/** A link whose soonest post is further off than this is checked hourly: it has days for a change to be caught. */
+const FAR_OFF_MS = 48 * 60 * MINUTE_MS;
+const FAR_OFF_RECHECK_MS = 60 * MINUTE_MS;
 const PREFLIGHT_MS = 5 * MINUTE_MS;
 /** A check this close to a post's time is its Last call: the pre-flight window always lands one here (FR-D4). */
 const LAST_CALL_MS = 15 * MINUTE_MS;
@@ -39,8 +42,8 @@ const warnedAtCap = new WeakMap<Database, Set<string>>();
 /**
  * When to check a link again: every 5 minutes while a post carrying it is due within 20 minutes (pre-flight,
  * FR-D4), in 10 minutes to confirm a tier-3 sighting, in 5 minutes when it has just turned Fresh again (a held post
- * restores on a second Fresh check 5+ minutes after the first, §8.4), otherwise every 15 minutes, waking early when
- * a post enters the pre-flight window. Never before `retryAt`, when the site asked Lastcall to wait (FR-D2): the
+ * restores on a second Fresh check 5+ minutes after the first, §8.4), hourly while its soonest post is more than 48
+ * hours away, otherwise every 15 minutes, waking early when a post enters the pre-flight window. Never before `retryAt`, when the site asked Lastcall to wait (FR-D2): the
  * fetcher would hold that check back unsent, and it would only count against the day's checks as another Can't check.
  */
 export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | undefined, now: Date, freshAgain = false, retryAt?: Date): number {
@@ -48,7 +51,9 @@ export function nextCheckDelayMs(verdict: VerdictValue, soonestDueAt: Date | und
   const dueIn = soonestDueAt ? soonestDueAt.getTime() - now.getTime() : Infinity;
   if (dueIn <= PREFLIGHT_WINDOW_MS || freshAgain) return Math.max(PREFLIGHT_MS, wait);
   if (verdict === 'checking') return Math.max(CONFIRM_MS, wait);
-  return Math.max(Math.min(RECHECK_MS, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS)), wait);
+  // No upcoming due time (a held post whose time has passed among them) keeps the normal cadence, so it restores promptly.
+  const cadence = soonestDueAt && dueIn > FAR_OFF_MS ? FAR_OFF_RECHECK_MS : RECHECK_MS;
+  return Math.max(Math.min(cadence, Math.max(PREFLIGHT_MS, dueIn - PREFLIGHT_WINDOW_MS)), wait);
 }
 
 /**

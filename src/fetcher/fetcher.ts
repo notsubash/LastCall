@@ -21,6 +21,8 @@ export type FetchResult =
       error: 'timeout' | 'network' | 'oversized' | 'blocked' | 'too_many_redirects' | 'rate_limited' | 'private_address';
       redirects: string[];
       status?: number;
+      /** oversized only: where the redirects ended. The status and this are known before the body, which is dropped. */
+      finalUrl?: string;
       /** rate_limited only: when the site may be asked again. */
       retryAt?: Date;
     };
@@ -188,7 +190,7 @@ export function createFetcher(deps: {
           return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType, body: '' };
         }
         const body = await readCapped(res);
-        if (body === null) return { ok: false, error: 'oversized', redirects };
+        if (body === null) return { ok: false, error: 'oversized', redirects, status: res.status, finalUrl: current };
         if (isChallenge(res.status, contentType, body)) return { ok: false, error: 'blocked', status: res.status, redirects };
         return { ok: true, status: res.status, url, finalUrl: current, redirects, contentType, body };
       }

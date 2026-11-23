@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3';
 import { seal } from '../auth/seal';
+import { dropOrphanLinks } from './retention';
 
 export type TokenPair = { access_token: string; refresh_token: string; expires_in: number };
 type GrantStatus = 'active' | 'uncertain' | 'needs_reconnect';
@@ -53,6 +54,8 @@ export function deleteUserData(db: Database, userId: number): void {
     db.prepare('UPDATE buffer_requests SET user_id = NULL, grant_id = NULL WHERE user_id = ?').run(userId);
     db.prepare('INSERT OR IGNORE INTO retired_user_ids (id) VALUES (?)').run(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
+    // A link no other user has goes with them, check results and all.
+    dropOrphanLinks(db);
   })();
 }
 

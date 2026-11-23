@@ -87,7 +87,7 @@ async function jobChain(deps: GatherDeps, url: string): Promise<Gathered[]> {
 async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boolean } = {}): Promise<Gathered[]> {
   const res = await deps.fetchPage(url);
   const fetchedAt = deps.now();
-  if (!res.ok) return [failed(3, 'http', res, fetchedAt)];
+  if (!res.ok) return [oversizedMove(url, res, fetchedAt) ?? failed(3, 'http', res, fetchedAt)];
   // An error page's markup (a 404 template, a 503 maintenance page) says nothing about the item's stock.
   if (res.status < 200 || res.status >= 300) return [parseHttp(res, fetchedAt)];
   const page = [...parseJsonLd(res.body, res.finalUrl, fetchedAt), parseHttp(res, fetchedAt), ...parsePageHints(res.body, fetchedAt)];
@@ -97,6 +97,16 @@ async function pageChain(deps: GatherDeps, url: string, opts: { wooAsked?: boole
   const api = await deps.fetchPage(woo.apiUrl);
   const feed = api.ok ? parseWooProducts(api, woo.slug, deps.now(), res.finalUrl) : failed(1, 'woocommerce', api, deps.now());
   return [feed, ...page];
+}
+
+/**
+ * A page past the 2 MB cap still has a status and a place its redirects ended: a product sent to a listing (moved) or a
+ * 404 is the HTTP tier's evidence without the body. Anything else from it stays Can't check: nothing on it was read.
+ */
+function oversizedMove(url: string, res: { error: string; status?: number; finalUrl?: string }, fetchedAt: Date): Gathered | undefined {
+  if (res.error !== 'oversized' || res.status === undefined || res.finalUrl === undefined) return undefined;
+  const http = parseHttp({ status: res.status, url, finalUrl: res.finalUrl }, fetchedAt);
+  return http.says === 'moved' || http.says === 'gone' ? http : undefined;
 }
 
 /** Nothing read: the fetch's error is the detail, with the status behind it, and when the site said to ask again. */

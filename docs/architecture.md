@@ -104,6 +104,7 @@ This is the **target** model. Migrations add tables and columns only in the phas
 | `sample_posts` | user_id, post_id, channel_id, created_at, deleted_at | The only post IDs `deletePost` may target |
 | `notifications` | user_id, post_id, event, dedupe_key, sent_at | Dedupe per change |
 | `activity_log` | user_id, at, kind, message, refs (json) | 30-day retention |
+| `page_views` | day, page, views | Signed-out views per public page per day, nobody attached (ADR-0013) |
 | `domain_state` | domain, next_allowed_at, backoff_until | Politeness, shared |
 | `demo_items` | id, kind, state, updated_at | Demo shop only |
 
