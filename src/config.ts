@@ -98,6 +98,8 @@ export const TRACKING_PARAMS = ['fbclid', 'gclid', 'mc_cid', 'mc_eid', 'igshid']
 
 /** Normal re-check cadence for an indexed link (W2.4). */
 export const CHECK_EVERY_MINUTES = 15;
+/** FR-D4 pre-flight: a post due within this many minutes has its links checked every 5 minutes. */
+export const PREFLIGHT_WINDOW_MINUTES = 20;
 /** Spec §11 Cost: checks per user per UTC day. Past it, a user's links wait for the next day. */
 export const CHECKS_PER_USER_PER_DAY = 2000;
 

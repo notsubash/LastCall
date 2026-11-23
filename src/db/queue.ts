@@ -1,4 +1,5 @@
 import type { Database } from 'better-sqlite3';
+import { PREFLIGHT_WINDOW_MINUTES } from '../config';
 import { matchKey, route, type ExtractedLink } from '../core/url/links';
 import type { VerdictValue } from '../core/verdict/decide';
 import { logActivity } from './activity';
@@ -9,6 +10,8 @@ import type { SyncedChannel } from '../sync/parse';
 
 // The cached queue: organizations, channels, posts and their links. Posts keep an 80-character excerpt and a hash,
 // never the full text.
+
+const PREFLIGHT_WINDOW_MS = PREFLIGHT_WINDOW_MINUTES * 60_000;
 
 export type QueuePost = FreshPost & {
   channelId: string;
@@ -101,6 +104,8 @@ export function watchLink(db: Database, userId: number, postId: string, matchKey
     .prepare('UPDATE post_links SET ignored = 0 WHERE user_id = ? AND post_id = ? AND match_key = ? AND ignored = 1')
     .run(userId, postId, matchKey).changes;
   if (changed === 0) return false;
+  // Its latest verdict may be from before it was ignored: check it now, before any action reads it.
+  db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ? AND next_check_at > ?').run(now.toISOString(), matchKey, now.toISOString());
   logActivity(db, userId, 'link_watched', `Watching a link again: ${hostOf(matchKey)}`, { postId, matchKey }, now);
   return true;
 }
@@ -199,6 +204,13 @@ export function upsertPosts(db: Database, userId: number, orgId: string, posts: 
     `INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (match_key) DO UPDATE SET checker_id = excluded.checker_id`,
   );
+  // FR-D4: a link's next check was set from the posts it had then (hourly while they were far off). A post due sooner
+  // brings it forward to that post's pre-flight, or to now inside it, so its Last call check always lands.
+  const wakeLink = db.prepare('UPDATE links SET next_check_at = ? WHERE match_key = ? AND next_check_at > ?');
+  const preflightOf = (dueAt: string) => {
+    const start = new Date(Date.parse(dueAt) - PREFLIGHT_WINDOW_MS).toISOString();
+    return start > at ? start : at;
+  };
   const postAssets = db.prepare('SELECT url FROM post_assets WHERE user_id = ? AND post_id = ?');
   const dropAsset = db.prepare('DELETE FROM post_assets WHERE user_id = ? AND post_id = ? AND url = ?');
   const insertAsset = db.prepare('INSERT OR IGNORE INTO post_assets (user_id, post_id, url) VALUES (?, ?, ?)');
@@ -213,6 +225,10 @@ export function upsertPosts(db: Database, userId: number, orgId: string, posts: 
         const key = matchKey(link.url);
         insertPostLink.run(userId, p.id, key, link.source);
         insertLink.run(key, link.url, route(link.url), at);
+        if (p.dueAt) {
+          const wake = preflightOf(p.dueAt);
+          wakeLink.run(wake, key, wake);
+        }
       }
     }
   })();

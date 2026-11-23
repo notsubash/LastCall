@@ -116,7 +116,7 @@ const DOCS: Doc[] = [
             <tr>
               <td>Check each link</td>
               <td>
-                Within minutes of a post appearing, then every 15 minutes. In the 20 minutes before a post goes out, every 5 minutes, so the last check is always close to its time.{' '}
+                Within minutes of a post appearing, then every 15 minutes, or hourly while the post is more than two days away. In the 20 minutes before a post goes out, every 5 minutes, so the last check is always close to its time.{' '}
                 <b>Check links now</b> checks everything at once, up to once every 5 minutes.
               </td>
             </tr>
@@ -217,7 +217,7 @@ const DOCS: Doc[] = [
         <ul>
           <li>Only a Stale verdict on the latest check can lead to a hold. Can’t check never does.</li>
           <li>A Stale verdict from tier 1 or 2 acts at once. A tier-3 Stale has already been confirmed by rule 6.</li>
-          <li>Links are checked every 15 minutes, and every 5 minutes in a post’s last 20 minutes before it publishes, so a change just before a post goes out is still caught.</li>
+          <li>Links are checked every 15 minutes (hourly while a post is more than two days away), and every 5 minutes in a post’s last 20 minutes before it publishes, so a change just before a post goes out is still caught.</li>
         </ul>
       </>
     ),

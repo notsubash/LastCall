@@ -14,7 +14,7 @@ export function dueLinks(db: Database, now: Date, limit: number): DueLink[] {
       `SELECT l.match_key, l.display_url, l.checker_id FROM links l
        WHERE l.next_check_at <= ? AND l.checker_id <> 'unrouted'
          AND EXISTS (SELECT 1 FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
-                     WHERE pl.match_key = l.match_key AND p.left_queue_at IS NULL)
+                     WHERE pl.match_key = l.match_key AND p.left_queue_at IS NULL AND pl.ignored = 0)
        ORDER BY l.next_check_at, l.match_key
        LIMIT ?`,
     )
@@ -180,7 +180,7 @@ export function nextCheckAt(db: Database, userId: number): Date | undefined {
       `SELECT min(l.next_check_at) AS at FROM links l
        WHERE l.checker_id <> 'unrouted' AND EXISTS (
          SELECT 1 FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
-         WHERE pl.match_key = l.match_key AND pl.user_id = ? AND p.left_queue_at IS NULL)`,
+         WHERE pl.match_key = l.match_key AND pl.user_id = ? AND p.left_queue_at IS NULL AND pl.ignored = 0)`,
     )
     .get(userId) as { at: string | null };
   return row.at ? new Date(row.at) : undefined;
@@ -191,7 +191,7 @@ export function queuedPostsWithLink(db: Database, matchKey: string): { userId: n
   const rows = db
     .prepare(
       `SELECT p.user_id, p.id, p.due_at FROM post_links pl JOIN posts p ON p.user_id = pl.user_id AND p.id = pl.post_id
-       WHERE pl.match_key = ? AND p.left_queue_at IS NULL ORDER BY p.user_id, p.id`,
+       WHERE pl.match_key = ? AND p.left_queue_at IS NULL AND pl.ignored = 0 ORDER BY p.user_id, p.id`,
     )
     .all(matchKey) as { user_id: number; id: string; due_at: string | null }[];
   return rows.map((row) => ({ userId: row.user_id, postId: row.id, dueAt: row.due_at ? new Date(row.due_at) : null }));

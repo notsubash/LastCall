@@ -435,6 +435,9 @@ describe('link checks', () => {
       ['due in 30 minutes: wake when the window opens', 'fresh', dueIn(30), 10],
       ['due in 22 minutes: at least 5 minutes', 'fresh', dueIn(22), 5],
       ['due in 2 hours', 'fresh', dueIn(120), 15],
+      ['due in exactly 48 hours', 'fresh', dueIn(48 * 60), 15],
+      ['due in 48 hours and a minute: hourly while the post is far off', 'fresh', dueIn(48 * 60 + 1), 60],
+      ['due in 3 weeks', 'stale', dueIn(21 * 24 * 60), 60],
       ['checking: the confirmation check', 'checking', undefined, 10],
     ])('%s', (_name, verdict, soonest, minutes) => {
       expect(nextCheckDelayMs(verdict, soonest, NOW)).toBe(minutes * MINUTE);
@@ -459,7 +462,7 @@ describe('link checks', () => {
     it.each<VerdictValue>(['fresh', 'stale', 'cant_check', 'checking'])(
       'Last call: from any first check of a %s link, one check always lands 10 to 15 minutes before the post is due',
       (verdict) => {
-        for (let firstDueIn = 21; firstDueIn <= 24 * 60; firstDueIn += 7) {
+        for (let firstDueIn = 21; firstDueIn <= 4 * 24 * 60; firstDueIn += 7) {
           const due = dueIn(firstDueIn);
           let at = NOW;
           const minutesBefore: number[] = [];
@@ -491,6 +494,20 @@ describe('link checks', () => {
       expect(latestVerdict(db, unrouted)).toBeUndefined();
       expect(latestVerdict(db, gone)).toBeUndefined();
       expect(ledger()).toBe(0);
+    });
+
+    it('skips a link ignored on every queued post that carries it, and checks it while one post still watches it', async () => {
+      addLink(TEE, 'shopify-feed');
+      addPost(alice, 'p1', [TEE]);
+      addPost(bob, 'p2', [TEE]);
+      db.prepare('UPDATE post_links SET ignored = 1 WHERE match_key = ?').run(TEE);
+      pages.set(TEE_FEED, fixture('sold-out'));
+
+      expect(await checkDueLinks(deps)).toBe(0);
+      expect(fetched).toEqual([]);
+
+      db.prepare("UPDATE post_links SET ignored = 0 WHERE post_id = 'p2'").run();
+      expect(await checkDueLinks(deps)).toBe(1);
     });
 
     it('checks a link shared by a left post and a queued post', async () => {
