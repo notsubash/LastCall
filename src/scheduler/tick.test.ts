@@ -293,6 +293,16 @@ describe('scheduler', () => {
     expect(queuedBeforeEmails).toEqual([{ dedupe_key: 'past-time:7' }]);
   });
 
+  it('hourly housekeeping forgets posts 30 days after they left the queue', async () => {
+    const userId = await signIn();
+    db.prepare("UPDATE posts SET left_queue_at = ? WHERE user_id = ? AND id = 'p1'").run(new Date(clock.getTime() - 31 * DAY).toISOString(), userId);
+
+    await tick(deps);
+
+    expect(db.prepare("SELECT id FROM posts WHERE id = 'p1'").get()).toBeUndefined();
+    expect(db.prepare("SELECT id FROM posts WHERE id = 'p2'").get()).toEqual({ id: 'p2' });
+  });
+
   it('runs link checks and reconcile on every tick', async () => {
     const checkDueLinks = vi.fn(async () => {});
     const reconcile = vi.fn(async () => {});

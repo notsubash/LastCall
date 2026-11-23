@@ -130,10 +130,31 @@ describe('two users whose Buffer views share post p1 and its URL', () => {
     await syncBoth();
     db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'shopify-feed', ?)").run(key, tracked, clock.toISOString());
     db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', ?, 'text')").run(aId, key);
+    // B still schedules the link, so its row stays, without A's parameters
+    db.prepare("INSERT OR IGNORE INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', ?, 'text')").run(bId, key);
 
     deleteUserData(db, aId);
 
     expect(db.prepare('SELECT display_url FROM links WHERE match_key = ?').get(key)).toEqual({ display_url: key });
+  });
+
+  it('deleteUserData removes the check results of links only that user had, and keeps a link another user still has', async () => {
+    const mine = 'https://shop.test/products/only-a';
+    const shared = 'https://shop.test/products/both';
+    for (const key of [mine, shared]) {
+      db.prepare("INSERT INTO links (match_key, display_url, checker_id, next_check_at) VALUES (?, ?, 'page', ?)").run(key, key, clock.toISOString());
+      db.prepare("INSERT INTO evidence (match_key, tier, source, says, fetched_at) VALUES (?, 3, 'http', 'available', ?)").run(key, clock.toISOString());
+      db.prepare("INSERT INTO verdicts (match_key, verdict, decided_at) VALUES (?, 'fresh', ?)").run(key, clock.toISOString());
+    }
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', ?, 'text')").run(aId, mine);
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', ?, 'text')").run(aId, shared);
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p2', ?, 'text')").run(bId, shared);
+
+    deleteUserData(db, aId);
+
+    for (const table of ['links', 'evidence', 'verdicts']) {
+      expect(db.prepare(`SELECT match_key FROM ${table} WHERE match_key IN (?, ?)`).all(mine, shared)).toEqual([{ match_key: shared }]);
+    }
   });
 
   it('P3-10 deleteUserData removes every user-scoped row of one user, in every table, and keeps the other user', async () => {

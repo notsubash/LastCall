@@ -1062,7 +1062,7 @@ export function RateLimitedPage({ retryAfterSec }: { retryAfterSec: number }) {
 }
 
 /** When the policies (Terms, Privacy, Cookies, AI transparency) last changed. */
-export const UPDATED = '13 November 2026';
+export const UPDATED = '24 November 2026';
 
 /** Where a user or a site owner reaches a person: the footer, the checker page and the policies. */
 export const CONTACT_EMAIL = 'contact@lastcall.subash-pandey.com';
@@ -1111,13 +1111,20 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
       <ul>
         <li>Your Buffer account ID and email.</li>
         <li>Your Buffer access and refresh tokens, encrypted.</li>
-        <li>A log of the requests Lastcall makes to Buffer for you: time, purpose and status.</li>
+        <li>A log of the requests Lastcall makes to Buffer for you: time, purpose and status, kept for 31 days.</li>
         <li>
-          For each upcoming post: its first 80 characters, a text fingerprint (a hash, not the text) and its links. The
-          full text is never stored.
+          For each post in your queue: its first 80 characters, a text fingerprint (a hash, not the text) and its links. The
+          full text is never stored. A post is forgotten 30 days after it leaves your queue (published, deleted or moved).
         </li>
         <li>The addresses of the images and videos on those posts.</li>
-        <li>The results of checking those links and addresses.</li>
+        <li>
+          The results of checking those links and addresses. After five weeks only the changes are kept (Fresh to Stale and
+          back), and a link’s results go once no post links to it.
+        </li>
+        <li>
+          A record of each hold and restore, of each change Lastcall sent to Buffer (post IDs and times, never your text),
+          and of the emails and alerts it sent you.
+        </li>
         <li>An activity log of what Lastcall did for you, kept for 30 days.</li>
         <li>
           Your settings: which reasons hold a post automatically, how you get emails (as things happen, once a day, or
@@ -1145,8 +1152,9 @@ export function PrivacyPage({ shell }: { shell?: Shell }) {
       <h2>Deleting your data</h2>
       <p>
         “Delete my data”, in Settings under Account, deletes everything above. It offers to restore your held posts
-        first. Lastcall keeps only a count of the requests it made to Buffer, without your account, because Buffer’s rate
-        limit is shared by every Lastcall user.
+        first. The results of checking a link go with your data, unless another Lastcall user schedules the same link: then
+        they stay for that user, without the address you wrote. Lastcall keeps a count of the requests it made to Buffer
+        for 31 days, without your account, because Buffer’s rate limit is shared by every Lastcall user.
       </p>
       <h2>Contact</h2>
       <p>

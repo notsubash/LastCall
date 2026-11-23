@@ -2,6 +2,7 @@ import type { Database } from 'better-sqlite3';
 import { budgetState, parseRateLimit, syncIntervalFor, WINDOW_SECONDS, type Window } from '../core/budget/budget';
 import { pruneActivity } from '../db/activity';
 import { enqueuePastTime } from '../notify/outbox';
+import { pruneOld } from '../db/retention';
 import { syncUser, type SyncDeps } from '../sync/sync';
 
 export type SchedulerDeps = SyncDeps & {
@@ -95,6 +96,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   if (last === undefined || now.getTime() - last >= HOUR_MS) {
     housekept.set(db, now.getTime());
     pruneActivity(db, new Date(now.getTime() - ACTIVITY_RETENTION_MS));
+    pruneOld(db, now);
     deps.resetDemo?.();
     db.prepare('DELETE FROM grants WHERE user_id IS NULL AND created_at < ?').run(
       new Date(now.getTime() - ORPHAN_GRANT_MS).toISOString(),
