@@ -1027,3 +1027,19 @@ describe('the status chips', () => {
     expect(await render('calendar')).toContain('<a class="chip is-held" href="/?evidence=p-held#live-post-p-held"');
   });
 });
+
+describe('the posts that need you', () => {
+  const now = new Date('2026-10-30T12:00:00Z');
+  const counts = { 'Not checked yet': 0, 'No link': 0, Fresh: 0, Stale: 1, "Can't check": 0, Checking: 0, Held: 0 } as Record<Badge, number>;
+  const stale = row({ postId: 'p-stale', dueAt: '2026-11-04T10:00:00Z', linkVerdicts: ['stale'], staleReason: 'Page moved' });
+  const render = async (view?: 'calendar') =>
+    String(await (<TimelinePage email="u@example.com" groups={groupByDay([stale])} summary={{ counts, lastSyncFailed: false }} csrf="t" now={now} {...(view && { view })} />).toString());
+
+  it('each jumps to its post in the list', async () => {
+    expect(await render()).toContain('<a href="#live-post-p-stale" class="need">');
+  });
+
+  it('on the calendar, where the list isn’t on the page, opens that post in the list', async () => {
+    expect(await render('calendar')).toContain('<a href="/?evidence=p-stale#live-post-p-stale" class="need">');
+  });
+});

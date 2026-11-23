@@ -1322,7 +1322,7 @@ export function TimelinePage(props: {
           <ul class="needs" aria-label="Posts that need you">
             {needs.map((row) => (
               <li>
-                <a href={`#live-post-${row.postId}`} class="need">
+                <a href={calendar ? evidenceHref(row.postId) : `#live-post-${row.postId}`} class="need">
                   <span class="needs-top">
                     <span class="needs-when">
                       <Icon name="warning-circle" />
