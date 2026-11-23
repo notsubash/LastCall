@@ -339,12 +339,34 @@ Every decision taken while building Lastcall, phase by phase, in one place, so a
 | 5.64 | ~~Fixed 2026-11-13 (5.145)~~ The fetcher resolves DNS for its private-address check and again for the fetch (a rebinding window), and its IPv6 blocklist lacks NAT64 (`64:ff9b::/96`) and 6to4 (`2002::/16`). Quick Swap makes it easier to probe | If the app ever runs next to private services that matter; pin the checked address in the request | Safety review, 2026-11-08 |
 | 5.65 | Quick Swap reads only Bluesky's link card; on other networks a link also in a card isn't detected | If Buffer documents other metadata link fields | ADR-0009 |
 
+## After the contest: v1 follow-ups (Nov 24)
+
+From the production review of 2026-11-23 (2 users, 10 posts, 10 links since Oct 30).
+
+| # | Ruling | Why | Revisit when | Source |
+|---|---|---|---|---|
+| 6.1 | A page past the 2 MB cap keeps its status and final URL (never its body); the HTTP tier uses them only for gone or moved. Anything else from it stays Can't check | Production: two Allbirds links were Can't check for 11 days while the product 301'd to `/collections/mens` and its `.js` was a 404 (§8 rule 6 never ran). Tier 3 still needs its second sighting | If an oversized page's redirect ever gives a false Stale | `src/checkers/gather.ts`, `src/fetcher/fetcher.ts` |
+| 6.2 | `past_time`: one notice per hold whose original time passes while held (not a freeze), with Restore now; worded for the all-links-ignored case | Hold #3 sat in drafts 15 days past its Nov 21 time with no notice (3.31 had only fixed the page copy). The 6 completed restores all went back at exactly their original time | If users want a reminder per day, not one | ADR-0013, `src/notify/outbox.ts` |
+| 6.3 | Retention: posts 30 days after leaving the queue; repeat verdicts after 5 weeks (changes and the latest two stay); uncited evidence after 5 weeks; orphan links with their results; ledger 31 days | The privacy page promised "upcoming posts" and full deletion; evidence grew ~900 rows/day for 6 links. Keeping change points keeps `staleCandidates`' streak start, so a released post is never held again | If Insights needs more than 31 days | ADR-0013, `src/db/retention.ts` |
+| 6.4 | Delete my data drops the user's orphaned links with their check results at once (closes 3.30) | Privacy page says everything goes | — | `src/db/accounts.ts` |
+| 6.5 | A link is checked hourly while its soonest post is more than 48 hours away; 15 minutes inside that; pre-flight unchanged. No due time keeps 15 minutes (a held post past its time restores promptly). Safety review: a synced post due sooner brings its links' next check forward to its pre-flight start, or now inside it, so Last call always lands | 96 checks a link a day for posts weeks away; at scale one popular site would near the 1-per-5-s cap. "Last call" invariant tested out to 4 days | If a far-off change matters within the hour | `src/scheduler/checkJob.ts` |
+| 6.6 | Ignored links are no longer checked, nor counted in a user's heads-ups or check log. Safety review: Watch again makes the link due now, so no action reads a verdict from while it was ignored | The ignored sold-out-tee link was checked 2,150 times | — | `src/db/checks.ts` |
+| 6.7 | The welcome says what the first read found (links, posts without links, empty, or not yet read); "nothing to check" is remembered and the first watched link gets one `first_link` email | The only outside user got "Lastcall is now checking your Buffer queue" and had nothing to check in 72 syncs | — | ADR-0013, `src/notify/emails.tsx` |
+| 6.8 | First-party usage counts: `users.last_seen_at` (hourly) and signed-out page views per page per day, shown on the operator page; best effort, never fails a page | Nobody could tell whether judges or users used the app | If a count ever needs more than page and day | ADR-0013, `src/db/usage.ts` |
+
+### Deferred
+
+| # | Item | Revisit when |
+|---|---|---|
+| 6.9 | Walled hosts still store a Can't check row every 15 minutes (no fetch). Slowing them would move the 2-hour heads-up to pre-flight | If retention isn't enough |
+| 6.10 | The prod volume holds two old DB copies (Nov 8, Nov 13) with user data; the privacy page now promises nothing outside the live DB | Delete them with the deploy of this branch (needs the operator) |
+
 ## Still open (waiting on Buffer or an experiment)
 
 | Item | Current default | Where |
 |---|---|---|
 | Q1 refresh-token grace window | Never resend after a lost answer | [open-questions](open-questions.md) |
-| Q2 exact access-token lifetime | Assume `expires_in` | open-questions |
+| Q2 exact access-token lifetime | Assume `expires_in`. *Production, 2026-11-23: 1 hour (each `expires_at` is 1 h after its refresh)* | open-questions |
 | Q4 queue-slot behaviour after restore | Restore uses `customScheduled` at the original time | open-questions |
 | Q6 tags changing during judging | Tagless fallback exists | open-questions |
 | Q7 judges excluded from the rate limit | Ask again before Nov 13 | open-questions |
