@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adoptLegacyWebhooks, emailOff, listWebhooks, setDigestTimeZone, setEmailOff, setWebhook } from '../db/rules';
-import { digestDay, enqueue, enqueuePastTime, enqueueWelcome, sendChat, sendDigests, sendPending } from './outbox';
+import { digestDay, enqueue, enqueueFirstLink, enqueuePastTime, enqueueWelcome, sendChat, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -183,8 +183,37 @@ describe('email outbox (P3-08)', () => {
 
       expect(await sendPending(deps())).toBe(1);
       expect(await sendPending(deps())).toBe(0);
-      expect(mailer.sent.map((e) => e.subject)).toEqual(['Lastcall is now checking your Buffer queue']);
+      expect(mailer.sent.map((e) => e.subject)).toEqual(['Welcome to Lastcall']);
       expect(enqueueWelcome(db, 1, NOW)).toBe(false);
+    });
+
+    const synced = () => db.prepare('UPDATE users SET last_sync_at = ? WHERE id = 1').run(NOW.toISOString());
+    const welcomeRefs = () => db.prepare("SELECT refs FROM notifications WHERE event = 'welcome'").get();
+
+    it('after the first read, counts the posts with links it found', async () => {
+      synced();
+      enqueueWelcome(db, 1, NOW);
+      await sendPending(deps());
+      expect(mailer.sent[0]!.subject).toBe('Lastcall is now checking your Buffer queue');
+      expect(mailer.sent[0]!.text).toContain('Lastcall found 1 post with a link');
+      expect(welcomeRefs()).toEqual({ refs: '{}' });
+    });
+
+    it('with nothing to check, says so and remembers it, so the first link gets its own email', async () => {
+      db.prepare('DELETE FROM post_links').run();
+      synced();
+      enqueueWelcome(db, 1, NOW);
+      await sendPending(deps());
+      expect(mailer.sent[0]!.subject).toBe('Lastcall is ready: no links to check yet');
+      expect(welcomeRefs()).toEqual({ refs: JSON.stringify({ nothingToCheck: true }) });
+    });
+
+    it('counts only queued posts: one that left the queue is not in it', async () => {
+      db.prepare("UPDATE posts SET left_queue_at = ? WHERE id = 'p1'").run(NOW.toISOString());
+      synced();
+      enqueueWelcome(db, 1, NOW);
+      await sendPending(deps());
+      expect(mailer.sent[0]!.subject).toBe('Lastcall is ready: your Buffer queue is empty');
     });
 
     it('is never part of a digest', async () => {
@@ -210,6 +239,31 @@ describe('email outbox (P3-08)', () => {
     });
   });
 
+  describe('first link', () => {
+    const welcomed = (nothingToCheck: boolean) =>
+      db
+        .prepare("INSERT INTO notifications (user_id, event, dedupe_key, refs, created_at, sent_at) VALUES (1, 'welcome', 'welcome:1', ?, ?, ?)")
+        .run(JSON.stringify(nothingToCheck ? { nothingToCheck: true } : {}), NOW.toISOString(), NOW.toISOString());
+
+    it('is queued once, when a user whose welcome had nothing to check first has a post with a link', async () => {
+      welcomed(true);
+      expect(enqueueFirstLink(db, NOW)).toBe(1);
+      expect(enqueueFirstLink(db, NOW)).toBe(0);
+      await sendPending(deps());
+      expect(mailer.sent[0]!.subject).toBe('Lastcall is checking your first link: “Last few tees left”');
+      expect(mailer.sent[0]!.text).toContain('Lastcall checks its link until the post publishes, and tells you if it goes Stale.');
+    });
+
+    it('is not queued while the only link is ignored, or when the welcome already had links to check', () => {
+      welcomed(true);
+      db.prepare('UPDATE post_links SET ignored = 1').run();
+      expect(enqueueFirstLink(db, NOW)).toBe(0);
+      db.prepare('UPDATE post_links SET ignored = 0').run();
+      db.prepare("UPDATE notifications SET refs = '{}'").run();
+      expect(enqueueFirstLink(db, NOW)).toBe(0);
+    });
+  });
+
   describe('email off (only while a chat webhook is connected)', () => {
     const HOOK = 'https://discord.com/api/webhooks/123456/secret-token';
     const connect = () => setWebhook(db, 1, 'discord', seal(HOOK, Buffer.alloc(32, 7)), new Date(NOW.getTime() - 60_000));
@@ -227,7 +281,7 @@ describe('email outbox (P3-08)', () => {
       enqueueWelcome(db, 1, NOW);
 
       expect(await sendPending(deps())).toBe(2);
-      expect(mailer.sent.map((e) => e.subject).sort()).toEqual(['Lastcall is now checking your Buffer queue', 'Sign in again: Lastcall lost access to Buffer']);
+      expect(mailer.sent.map((e) => e.subject).sort()).toEqual(['Sign in again: Lastcall lost access to Buffer', 'Welcome to Lastcall']);
       expect(row('stale:p1:1')).toMatchObject({ sent_at: null });
 
       delivery('stale:p1:1', { posted: true });

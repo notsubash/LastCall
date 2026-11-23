@@ -293,6 +293,24 @@ describe('scheduler', () => {
     expect(queuedBeforeEmails).toEqual([{ dedupe_key: 'past-time:7' }]);
   });
 
+  it('queues the first-link email for a user whose welcome had nothing to check, before the emails go out', async () => {
+    const userId = await signIn();
+    db.prepare("INSERT INTO notifications (user_id, event, dedupe_key, refs, created_at, sent_at) VALUES (?, 'welcome', ?, ?, ?, ?)").run(
+      userId,
+      `welcome:${userId}`,
+      JSON.stringify({ nothingToCheck: true }),
+      clock.toISOString(),
+      clock.toISOString(),
+    );
+    db.prepare("INSERT INTO post_links (user_id, post_id, match_key, source) VALUES (?, 'p1', 'https://shop.test/products/tee', 'text')").run(userId);
+    let queuedBeforeEmails: unknown;
+    const sendEmails = async () => void (queuedBeforeEmails = db.prepare("SELECT dedupe_key FROM notifications WHERE event = 'first_link'").all());
+
+    await tick({ ...deps, sendEmails });
+
+    expect(queuedBeforeEmails).toEqual([{ dedupe_key: `first-link:${userId}` }]);
+  });
+
   it('hourly housekeeping forgets posts 30 days after they left the queue', async () => {
     const userId = await signIn();
     db.prepare("UPDATE posts SET left_queue_at = ? WHERE user_id = ? AND id = 'p1'").run(new Date(clock.getTime() - 31 * DAY).toISOString(), userId);

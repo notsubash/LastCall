@@ -70,6 +70,38 @@ export function enqueuePastTime(db: Database, now: Date): number {
   return holds.filter((h) => enqueue(db, h.user_id, 'past_time', `past-time:${h.id}`, h.post_id, { holdId: h.id }, now)).length;
 }
 
+/** A queued post with a link the user still watches: one Lastcall checks. */
+const WATCHED_POST = `SELECT p.id FROM posts p JOIN post_links pl ON pl.user_id = p.user_id AND pl.post_id = p.id AND pl.ignored = 0
+  WHERE p.user_id = ? AND p.left_queue_at IS NULL ORDER BY p.due_at, p.id LIMIT 1`;
+
+/** The user's queued posts and those with a watched link, once a read of the queue has finished; undefined before. */
+function queueCounts(db: Database, userId: number): { posts: number; linked: number } | undefined {
+  const user = db.prepare('SELECT last_sync_at FROM users WHERE id = ?').get(userId) as { last_sync_at: string | null } | undefined;
+  if (!user?.last_sync_at) return undefined;
+  return db
+    .prepare(
+      `SELECT count(*) AS posts, count(*) FILTER (WHERE EXISTS (
+         SELECT 1 FROM post_links pl WHERE pl.user_id = p.user_id AND pl.post_id = p.id AND pl.ignored = 0)) AS linked
+       FROM posts p WHERE p.user_id = ? AND p.left_queue_at IS NULL`,
+    )
+    .get(userId) as { posts: number; linked: number };
+}
+
+/**
+ * The one email a welcome with nothing to check promised: queued when that user first has a post with a watched
+ * link, naming the post. Once per user, ever. Returns how many it queued.
+ */
+export function enqueueFirstLink(db: Database, now: Date): number {
+  const users = db
+    .prepare("SELECT user_id FROM notifications WHERE event = 'welcome' AND sent_at IS NOT NULL AND json_extract(refs, '$.nothingToCheck') = 1")
+    .all() as { user_id: number }[];
+  const first = db.prepare(WATCHED_POST);
+  return users.filter(({ user_id: userId }) => {
+    const post = first.get(userId) as { id: string } | undefined;
+    return post !== undefined && enqueue(db, userId, 'first_link', `first-link:${userId}`, post.id, {}, now);
+  }).length;
+}
+
 type Row = { id: number; user_id: number; event: EmailEvent; post_id: string | null; refs: string | null; email: string };
 
 /**
@@ -99,10 +131,12 @@ export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseU
   let sent = 0;
   for (const row of rows) {
     let email: ReturnType<typeof renderEmail>;
+    let data: EmailData;
     try {
       // Rendering is inside the try: a row that can't be built is a failed attempt, never a stuck outbox.
       const refs = (row.refs ? JSON.parse(row.refs) : {}) as Record<string, unknown>;
-      email = renderEmail(row.event, emailData(db, row, refs), deps.appBaseUrl);
+      data = emailData(db, row, refs);
+      email = renderEmail(row.event, data, deps.appBaseUrl);
       await deps.mailer.send({ to: row.email, ...email });
     } catch (err) {
       db.prepare('UPDATE notifications SET attempts = attempts + 1 WHERE id = ?').run(row.id);
@@ -110,6 +144,10 @@ export async function sendPending(deps: { db: Database; mailer: Mailer; appBaseU
       continue;
     }
     db.prepare('UPDATE notifications SET sent_at = ? WHERE id = ?').run(deps.now().toISOString(), row.id);
+    // A welcome that had nothing to check promised one email when the first link arrives (enqueueFirstLink).
+    if (row.event === 'welcome' && data.queue?.linked === 0) {
+      db.prepare('UPDATE notifications SET refs = ? WHERE id = ?').run(JSON.stringify({ nothingToCheck: true }), row.id);
+    }
     logActivity(db, row.user_id, 'email_sent', `Emailed you: ${email.subject}`, { notificationId: row.id }, deps.now());
     sent += 1;
   }
@@ -280,6 +318,11 @@ function emailData(db: Database, row: Row, refs: Record<string, unknown>): Email
   if (at && post) data.restoredAtLocal = localTime(new Date(at), timeZoneOf(db, row.user_id, row.post_id!));
   if (refs.slot === true) data.slot = true;
   if (refs.tagless === true) data.tagless = true;
+  if (row.event === 'welcome') {
+    const queue = queueCounts(db, row.user_id);
+    if (queue) data.queue = queue;
+    return data;
+  }
   if (row.event === 'past_time' && row.post_id) {
     const links = db.prepare('SELECT count(*) AS n, sum(ignored) AS ignored FROM post_links WHERE user_id = ? AND post_id = ?').get(row.user_id, row.post_id) as {
       n: number;
