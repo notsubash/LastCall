@@ -155,7 +155,9 @@ test('Check links now checks, then asks to wait', async ({ page }) => {
 });
 
 test('Hush, next 24 hours: only the posts due in that window go to drafts, and Unhush puts them back', async ({ page }) => {
-  const soon = (await world(page.request)).posts.filter((p) => p.status === 'scheduled' && Date.parse(p.dueAt) - Date.now() < 24 * 3_600_000).map((p) => p.id);
+  // The server's clock, not this one: earlier tests move it forward, and Hush measures its 24 hours from it
+  const before = await world(page.request);
+  const soon = before.posts.filter((p) => p.status === 'scheduled' && Date.parse(p.dueAt) - Date.parse(before.now) < 24 * 3_600_000).map((p) => p.id);
   expect(soon.length).toBeGreaterThan(0);
   await page.goto('/settings');
   await page.locator('button.pop-opener[popovertarget^="confirm-freeze-"]').first().click();
