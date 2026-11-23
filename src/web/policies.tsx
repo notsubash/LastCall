@@ -29,7 +29,7 @@ export function TermsPage({ shell }: { shell?: Shell }) {
       <h2>What Lastcall does</h2>
       <p>
         Lastcall checks the links in the posts you have scheduled in Buffer. When a link stops being true, it tells you by email, or in Discord or Slack if you connect them, and
-        if you ask it to, it moves the post to your Buffer drafts and later puts it back at its time. It does this through your Buffer account, with the access you grant when you sign in.
+        if you ask it to, it moves the post to your Buffer drafts and puts it back at its time once the link is true again, or at the next free slot if that time has passed. If it can’t, it tells you. It does this through your Buffer account, with the access you grant when you sign in.
       </p>
       <h2>Your part</h2>
       <ul>
@@ -143,7 +143,7 @@ export function AboutPage({ shell }: { shell?: Shell }) {
       </p>
       <p>
         Lastcall rereads it for you. It checks every link in your scheduled Buffer posts, tells you the moment one stops being true, and if you want, holds the post in your
-        drafts until the link is true again, then puts it back at its time.
+        drafts until the link is true again, then puts it back at its time, or at the next free slot if that time has passed.
       </p>
       <h2>What it holds itself to</h2>
       <ul>

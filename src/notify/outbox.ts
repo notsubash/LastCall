@@ -59,6 +59,17 @@ export function enqueueWelcome(db: Database, userId: number, now: Date): boolean
   return enqueue(db, userId, 'welcome', `welcome:${userId}`, null, {}, now);
 }
 
+/**
+ * One notice per hold whose original time passes while it is still held, so a post that missed its time never sits in
+ * drafts unnoticed. A freeze is left out: the user chose it, and Unfreeze is theirs to press. Returns how many it queued.
+ */
+export function enqueuePastTime(db: Database, now: Date): number {
+  const holds = db
+    .prepare("SELECT id, user_id, post_id FROM holds WHERE state = 'held' AND reason <> 'frozen' AND original_due_at IS NOT NULL AND original_due_at <= ?")
+    .all(now.toISOString()) as { id: number; user_id: number; post_id: string }[];
+  return holds.filter((h) => enqueue(db, h.user_id, 'past_time', `past-time:${h.id}`, h.post_id, { holdId: h.id }, now)).length;
+}
+
 type Row = { id: number; user_id: number; event: EmailEvent; post_id: string | null; refs: string | null; email: string };
 
 /**
@@ -269,6 +280,13 @@ function emailData(db: Database, row: Row, refs: Record<string, unknown>): Email
   if (at && post) data.restoredAtLocal = localTime(new Date(at), timeZoneOf(db, row.user_id, row.post_id!));
   if (refs.slot === true) data.slot = true;
   if (refs.tagless === true) data.tagless = true;
+  if (row.event === 'past_time' && row.post_id) {
+    const links = db.prepare('SELECT count(*) AS n, sum(ignored) AS ignored FROM post_links WHERE user_id = ? AND post_id = ?').get(row.user_id, row.post_id) as {
+      n: number;
+      ignored: number | null;
+    };
+    if (links.n > 0 && links.ignored === links.n) data.allIgnored = true;
+  }
   const why = str('why');
   if (why) data.why = why;
   const couldNotHold = str('couldNotHold');

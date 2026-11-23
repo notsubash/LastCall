@@ -8,7 +8,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { adoptLegacyWebhooks, emailOff, listWebhooks, setDigestTimeZone, setEmailOff, setWebhook } from '../db/rules';
-import { digestDay, enqueue, enqueueWelcome, sendChat, sendDigests, sendPending } from './outbox';
+import { digestDay, enqueue, enqueuePastTime, enqueueWelcome, sendChat, sendDigests, sendPending } from './outbox';
 
 const NOW = new Date('2026-10-31T14:05:00.000Z');
 const KEY = 'https://shop.example.com/products/tee';
@@ -116,6 +116,51 @@ describe('email outbox (P3-08)', () => {
 
     expect(mailer.sent[0]!.subject).toBe('Sign in again: Lastcall lost access to Buffer');
     expect(mailer.sent[0]!.text).toContain('Last few tees left');
+  });
+
+  describe('a held post whose time passes', () => {
+    const hold = (id: number, due: string, reason = 'sold out', state = 'held') =>
+      db
+        .prepare(
+          `INSERT INTO holds (id, user_id, post_id, org_id, channel_id, original_due_at, reason, causing_tier, state, held_at, updated_at)
+           VALUES (?, 1, 'p1', 'o1', 'c1', ?, ?, 1, ?, ?, ?)`,
+        )
+        .run(id, due, reason, state, NOW.toISOString(), NOW.toISOString());
+
+    it('is queued once, the first tick after its original time', () => {
+      hold(1, '2026-10-31T14:00:00.000Z');
+      expect(enqueuePastTime(db, NOW)).toBe(1);
+      expect(enqueuePastTime(db, NOW)).toBe(0);
+      expect(db.prepare('SELECT event, dedupe_key, post_id, refs FROM notifications').all()).toEqual([
+        { event: 'past_time', dedupe_key: 'past-time:1', post_id: 'p1', refs: JSON.stringify({ holdId: 1 }) },
+      ]);
+    });
+
+    it('is not queued before its time, for a freeze the user chose, or once the hold has ended', () => {
+      hold(1, '2026-10-31T14:30:00.000Z');
+      hold(2, '2026-10-31T13:00:00.000Z', 'frozen');
+      hold(3, '2026-10-31T13:00:00.000Z', 'sold out', 'restored');
+      expect(enqueuePastTime(db, NOW)).toBe(0);
+    });
+
+    it('says it stays in drafts until the link is Fresh, and offers Restore now', async () => {
+      hold(1, '2026-10-31T14:00:00.000Z');
+      enqueuePastTime(db, NOW);
+      await sendPending(deps());
+      const email = mailer.sent[0]!;
+      expect(email.subject).toBe('Still held: “Last few tees left” · its time has passed');
+      expect(email.text).toContain('Its time passed while it was held in your Buffer drafts, so it didn’t publish.');
+      expect(email.text).toContain('Lastcall puts it back at the next free slot once its link is Fresh again.');
+      expect(email.text).toContain(`${APP}/confirm?action=restore&hold=1`);
+    });
+
+    it('says Lastcall won’t restore it by itself when every link is ignored', async () => {
+      db.prepare("UPDATE post_links SET ignored = 1 WHERE post_id = 'p1'").run();
+      hold(1, '2026-10-31T14:00:00.000Z');
+      enqueuePastTime(db, NOW);
+      await sendPending(deps());
+      expect(mailer.sent[0]!.text).toContain('Every link in it is ignored, so Lastcall won’t restore it by itself.');
+    });
   });
 
   it('a row whose post is gone is still sent, without the post block', async () => {

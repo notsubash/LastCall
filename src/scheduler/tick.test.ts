@@ -279,6 +279,20 @@ describe('scheduler', () => {
     expect(order).toEqual(['checks', 'auto', 'reconcile', 'emails', 'media']);
   });
 
+  it('queues the notice for a held post whose time has passed before the emails go out', async () => {
+    const userId = await signIn();
+    db.prepare(
+      `INSERT INTO holds (id, user_id, post_id, org_id, channel_id, original_due_at, reason, causing_tier, state, held_at, updated_at)
+       VALUES (7, ?, 'p1', ?, ?, ?, 'sold out', 1, 'held', ?, ?)`,
+    ).run(userId, ORG, CHANNEL, new Date(clock.getTime() - MINUTE).toISOString(), clock.toISOString(), clock.toISOString());
+    let queuedBeforeEmails: unknown;
+    const sendEmails = async () => void (queuedBeforeEmails = db.prepare("SELECT dedupe_key FROM notifications WHERE event = 'past_time'").all());
+
+    await tick({ ...deps, sendEmails });
+
+    expect(queuedBeforeEmails).toEqual([{ dedupe_key: 'past-time:7' }]);
+  });
+
   it('runs link checks and reconcile on every tick', async () => {
     const checkDueLinks = vi.fn(async () => {});
     const reconcile = vi.fn(async () => {});

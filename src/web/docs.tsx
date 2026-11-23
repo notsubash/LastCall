@@ -226,7 +226,7 @@ const DOCS: Doc[] = [
     slug: 'holds',
     title: 'Holds and restores',
     icon: 'pause-circle',
-    lede: 'A hold moves a post to your Buffer drafts and tags it. A restore puts it back at its original time. Neither ever publishes anything.',
+    lede: 'A hold moves a post to your Buffer drafts and tags it. A restore puts it back at its original time, or at the next free slot if that time has passed. Neither ever publishes anything.',
     body: () => (
       <>
         <h2>What a hold changes</h2>

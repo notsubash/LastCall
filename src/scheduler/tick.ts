@@ -1,6 +1,7 @@
 import type { Database } from 'better-sqlite3';
 import { budgetState, parseRateLimit, syncIntervalFor, WINDOW_SECONDS, type Window } from '../core/budget/budget';
 import { pruneActivity } from '../db/activity';
+import { enqueuePastTime } from '../notify/outbox';
 import { syncUser, type SyncDeps } from '../sync/sync';
 
 export type SchedulerDeps = SyncDeps & {
@@ -84,6 +85,7 @@ export async function tick(deps: SchedulerDeps): Promise<void> {
   await deps.checkDueLinks?.();
   await deps.autoActions?.();
   await deps.reconcile?.();
+  enqueuePastTime(db, deps.now());
   await deps.sendEmails?.();
   await deps.checkMedia?.();
   await deps.checkCards?.();

@@ -6,7 +6,7 @@ import type { ChatMessage } from './webhook';
 // One email per change (FR-G1), each naming the post, the link, the reason and its evidence (FR-G2). Action links
 // open a confirm page in the app that needs a session and POSTs: no email link changes anything by itself.
 
-export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'reconnect' | 'heads_up' | 'media' | 'welcome';
+export type EmailEvent = 'stale' | 'held' | 'restored' | 'cant_restore' | 'past_time' | 'reconnect' | 'heads_up' | 'media' | 'welcome';
 
 /** One post as an email shows it. Times are already in the channel's zone. */
 export type PostLine = {
@@ -31,6 +31,8 @@ export type EmailData = {
   /** Buffer refused an automatic hold, so this is a stale email instead of a held one. */
   couldNotHold?: string;
   heldPosts?: PostLine[];
+  /** past_time: every link on the held post is ignored, so no check can restore it. */
+  allIgnored?: boolean;
 };
 
 type Action = { label: string; url: string };
@@ -86,6 +88,17 @@ function content(event: EmailEvent, data: EmailData, appBaseUrl: string): Conten
           'Set a time for it in Buffer, or try again from Lastcall.',
         ],
         actions: restore.length ? [{ label: 'Try again', url: restore[0]!.url }] : [timeline],
+      };
+    case 'past_time':
+      return {
+        subject: `Still held: ${name} · its time has passed`,
+        lead: [
+          'Its time passed while it was held in your Buffer drafts, so it didn’t publish.',
+          data.allIgnored
+            ? 'Every link in it is ignored, so Lastcall won’t restore it by itself. Restore now puts it at the next free slot.'
+            : 'Lastcall puts it back at the next free slot once its link is Fresh again. Restore now does it today.',
+        ],
+        actions: restore.length ? [...restore, timeline] : [timeline],
       };
     case 'heads_up':
       return {
@@ -165,6 +178,7 @@ const FOOTER = 'Lastcall · Built on the Buffer API';
 const CHIP: Record<EmailEvent, { word: string; fg: string; bg: string; rule: string }> = {
   stale: { word: 'Stale', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   cant_restore: { word: 'Can’t restore', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
+  past_time: { word: 'Held', fg: '#c80062', bg: '#ffe8f3', rule: '#ff2e93' },
   reconnect: { word: 'Sign in again', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
   welcome: { word: 'Watching your queue', fg: '#525252', bg: '#f4f4f4', rule: '#a3a3a3' },
   media: { word: 'Media problem', fg: '#5b2bc4', bg: '#f1ecff', rule: '#7c4dff' },
@@ -331,6 +345,7 @@ const DIGEST_ORDER: [EmailEvent, string][] = [
   ['held', 'Held'],
   ['restored', 'Restored'],
   ['cant_restore', 'Can’t restore'],
+  ['past_time', 'Still held'],
   ['heads_up', 'Can’t check'],
   ['media', 'Media problem'],
 ];
