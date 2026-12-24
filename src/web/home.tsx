@@ -45,7 +45,7 @@ export function Demo() {
 }
 
 /** Watch: a pair of eyes reading a departures board of posts, row by row. The pupils are clipped to the eyes. */
-function WatchArt() {
+export function WatchArt() {
   const eye = (cx: number) => `M${cx - 13} 56 Q${cx} 38 ${cx + 13} 56 Q${cx} 74 ${cx - 13} 56 Z`;
   return (
     <svg class="how-art" viewBox="0 0 200 120" aria-hidden="true">
@@ -84,7 +84,7 @@ function WatchArt() {
 }
 
 /** Notice: a post like a boarding pass, stopped at the gate: its flap turns to Stale. */
-function NoticeArt() {
+export function NoticeArt() {
   return (
     <svg class="how-art" viewBox="0 0 200 120" aria-hidden="true">
       <path class="ha-line ha-fill" d="M22 22H124A6 6 0 0 0 136 22H178A8 8 0 0 1 186 30V90A8 8 0 0 1 178 98H136A6 6 0 0 0 124 98H22A8 8 0 0 1 14 90V30A8 8 0 0 1 22 22Z" />
@@ -108,7 +108,7 @@ function NoticeArt() {
 
 /** Hold and restore: the post leaves its slot in the queue for the drafts tray, a dashed gap holding its place, and
  * comes back. */
-function HoldArt() {
+export function HoldArt() {
   return (
     <svg class="how-art" viewBox="0 0 200 120" aria-hidden="true">
       {[26, 58, 122].map((x) => (
@@ -135,7 +135,7 @@ const STEPS: { title: string; body: string; art: () => unknown }[] = [
 
 /** What Lastcall reads, and what turns a post Stale. Only what the checkers really do (docs/research/link-coverage). */
 /** One tile per row, every row the same: a kind-of-thing icon in its own colour; the names say which platforms. */
-const READS: { icon: IconName; color: string; name: string; how: string; stale: string[] }[] = [
+export const READS: { icon: IconName; color: string; name: string; how: string; stale: string[] }[] = [
   { icon: 'shopping-bag', color: '#7ab55c', name: 'Shopify and WooCommerce shops', how: 'The store’s own product feed', stale: ['Sold out', 'Gone'] },
   { icon: 'briefcase', color: '#4f6bff', name: 'Greenhouse, Lever, Ashby, SmartRecruiters and Recruitee jobs', how: 'The job board’s own feed', stale: ['Job closed'] },
   { icon: 'video-camera', color: '#ff3b3b', name: 'YouTube videos', how: 'YouTube’s public embed check', stale: ['Video removed'] },

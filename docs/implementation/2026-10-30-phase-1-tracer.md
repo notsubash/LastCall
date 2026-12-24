@@ -40,7 +40,7 @@ Phase-1 readings of these rules:
 | Topic | Decision |
 |---|---|
 | G0 | P0-04's deployed grant-row check runs in parallel. The production sign-in in Task 17 also closes it, if it hasn't been done by then |
-| `SHOP_HOST` | `lastcall-shop.subash-pandey.com` (A record → `91.99.103.47`, Caddy site block) |
+| `SHOP_HOST` | `lastcall-shop.subash-pandey.com` (A record → `<server-ip>`, Caddy site block) |
 | Walled hosts (D2) | Review list accepted, **Amazon walled** (Can't check). See `WALLED_HOSTS` in Task 6 |
 | Sync cadence | 3-hour base, not hourly ([ADR-0007](../decisions/0007-sync-cadence.md)). Spec FR-B3, §9.4 and W1.4 amended |
 | Tracer date | The tracer post is dated **~3 weeks ahead**, inside the 30-day sync window, on the throwaway Bluesky channel, and deleted right after the run (P1-14 amended). Phase 4 must handle sample posts dated +6 months (note added to its spec) |
@@ -469,7 +469,7 @@ Tests sit beside their source as `*.test.ts(x)`. Shared fakes live in `test/supp
 - `Caddyfile`: a second site block `{$SHOP_HOST} { reverse_proxy app:8080 }`. `compose.yaml`: pass `SHOP_HOST` to Caddy like `APP_HOST`.
 - [ ] **Step 1: Failing tests:** `csrfToken` round-trips through `verifyCsrf`, and a token for another user or epoch fails. The `.js` and HTML shapes for both states. `parseShopifyJs` on the demo's own `.js` → `available`, then `unavailable` after the toggle (a contract test between the demo and the parser). Host dispatch: `/products/lastcall-tee.js` on `APP_HOST` → 404, on `SHOP_HOST` → 200. Operator routes → 404 for a non-operator and for a missing session; the toggle without a valid CSRF token → 403.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS.
-- [ ] **Step 5 (you):** add the DNS A record `lastcall-shop` → `91.99.103.47` in Vercel, and `SHOP_HOST` (plus `OPERATOR_BUFFER_ACCOUNT_ID`) to the server's `/opt/lastcall/.env`. Fill in `SHOP_HOST` under Facts in open-questions.md.
+- [ ] **Step 5 (you):** add the DNS A record `lastcall-shop` → `<server-ip>` in Vercel, and `SHOP_HOST` (plus `OPERATOR_BUFFER_ACCOUNT_ID`) to the server's `/opt/lastcall/.env`. Fill in `SHOP_HOST` under Facts in open-questions.md.
 - [ ] **Step 6: Commit** `feat: demo shop product with Shopify feed and operator toggle`.
 
 ### Task 13: Edit builders, write documents and the typed client
@@ -598,11 +598,11 @@ Tests sit beside their source as `*.test.ts(x)`. Shared fakes live in `test/supp
 
 **Criteria:** P1-14, P1-01, P1-08 (manual), P1-13 (manual); also closes P0-04's deployed row check.
 
-- [ ] **Step 1: Deploy** the branch HEAD: `bash scripts/deploy.sh root@91.99.103.47`. Check `https://lastcall-shop.subash-pandey.com/products/lastcall-tee.js` → `available: true`, and `/privacy`, `/about-checker`.
+- [ ] **Step 1: Deploy** the branch HEAD: `bash scripts/deploy.sh root@<server-ip>`. Check `https://lastcall-shop.subash-pandey.com/products/lastcall-tee.js` → `available: true`, and `/privacy`, `/about-checker`.
 - [ ] **Step 2 (you): create the tracer post by hand** in Buffer on the throwaway Bluesky channel, scheduled **about 3 weeks ahead** (inside the 30-day window), **with an image**, and text linking `https://lastcall-shop.subash-pandey.com/products/lastcall-tee`. Note Buffer's API usage counter.
 - [ ] **Step 3: Ask for the go-ahead** with the expected cost for one organization: sign-in account 1 + first sync 1 + hold re-read 1 + `createTag` 1 + hold edit 1 + restore re-read 1 + restore edit 1 = **7** (+1 for each app-open sync after 5 idle minutes; keep the run inside 5-minute windows).
 - [ ] **Step 4: Run it:** sign in on production → the post shows "Not checked yet" or Fresh. Operator → "Check now" → Fresh. Toggle sold out → "Check now" → **Stale: sold out (tier 1)**. Hold → Buffer shows it in Drafts with `held: sold out`. Toggle in stock → "Check now" → Fresh. Restore → Buffer shows it scheduled at the exact original time, the tag gone, text, image **and link card** identical (E1/L22).
-- [ ] **Step 5: Evidence:** `ssh root@91.99.103.47 "cd /opt/lastcall && docker compose exec app node -e \"…SELECT id, purpose, status FROM buffer_requests…\""` (the safe DB check in README → Deploy). The ledger count must equal the change in Buffer's counter. Also check the grant row: `version`, `status`, `access_enc` prefix `v1.` (closes P0-04: add a dated line to the phase 0 notes).
+- [ ] **Step 5: Evidence:** `ssh root@<server-ip> "cd /opt/lastcall && docker compose exec app node -e \"…SELECT id, purpose, status FROM buffer_requests…\""` (the safe DB check in README → Deploy). The ledger count must equal the change in Buffer's counter. Also check the grant row: `version`, `status`, `access_enc` prefix `v1.` (closes P0-04: add a dated line to the phase 0 notes).
 - [ ] **Step 6: Clean up:** delete the tracer post in Buffer by hand.
 - [ ] **Step 7: P1-01 and P1-13 manual checks:** compare your synced post count and times with Buffer's UI for 30 days (≥ 2 channels, ≥ 10 posts), and check `/privacy`, `/about-checker` and the absence of any analytics script. Write one dated evidence line per criterion under "Self-check notes (G1)" in the phase file, and E1 in open-questions.md.
 

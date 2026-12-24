@@ -6,8 +6,8 @@ Update this file as answers arrive. Before assuming anything listed here, check 
 | Fact | Value |
 |---|---|
 | App client ID (public) | qvc0k6j8tQgExL5nsnXdaA5SErKVZNIFarGCOQHV9JK |
-| `APP_HOST` (app) | `lastcall.subash-pandey.com`. Vercel DNS A record → Hetzner server `91.99.103.47` (2026-10-30) |
-| `SHOP_HOST` (demo shop) | `lastcall-shop.subash-pandey.com` (chosen 2026-10-30). A record → `91.99.103.47` and a Caddyfile site block: _todo in phase 1, Task 12_ |
+| `APP_HOST` (app) | `lastcall.subash-pandey.com`. Vercel DNS A record → Hetzner server `<server-ip>` (2026-10-30) |
+| `SHOP_HOST` (demo shop) | `lastcall-shop.subash-pandey.com` (chosen 2026-10-30). A record → `<server-ip>` and a Caddyfile site block: _todo in phase 1, Task 12_ |
 | DNS | `subash-pandey.com` uses Vercel DNS (`ns1/ns2.vercel-dns.com`), checked 2026-10-28. an A record to the server is free and don't touch the portfolio |
 | `Account` fields | `id email backupEmail avatar createdAt organizations timezone name preferences connectedApps`. **`email` exists**, so emails need no extra prompt (reference, 2026-10-28) |
 | `Organization` fields | `id channelCount limits members name ownerEmail shouldEnforce2FASetup`. **No nested `channels`** (reference, 2026-10-28) |

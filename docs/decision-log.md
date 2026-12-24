@@ -361,6 +361,19 @@ From the production review of 2026-11-23 (2 users, 10 posts, 10 links since Oct 
 | 6.9 | Walled hosts still store a Can't check row every 15 minutes (no fetch). Slowing them would move the 2-hour heads-up to pre-flight | If retention isn't enough |
 | 6.10 | The prod volume holds two old DB copies (Nov 8, Nov 13) with user data; the privacy page now promises nothing outside the live DB | Delete them with the deploy of this branch (needs the operator) |
 
+## Retirement (Dec 24)
+
+The app was shut down after the contest to stop paying for the server. Steps: [retirement runbook](qa/2026-12-08-retirement-runbook.md).
+
+| Decision | Why | Revisit if | Source | Status |
+|---|---|---|---|---|
+| Shut down the same day; tell users afterwards in one BCC note, plus a personal list to anyone with posts left in Drafts | The Terms allow ending the service; few users besides the judges | n/a | runbook Phase 3 | Active |
+| `scripts/retire.ts` restores only the held posts the app itself would restore (`restoreCandidates` + `restoreEligible`); paused (Hush) and still-Stale posts stay in Drafts and are listed for the email | A sweep the operator runs must not publish what a user held back (invariant 4, ADR-0006) | n/a | `scripts/retire.ts`, safety review | Active |
+| "Delete my data" logic moved to `src/actions/deleteAccount.ts`, shared by the route and the script; `keepIfLeft` keeps a user whose grant still answers when something meant to go is still in Buffer | One code path for deletion; a rerun can finish a cleanup Buffer refused | n/a | `src/actions/deleteAccount.ts` | Active |
+| The retire run stops after any 429 and prints each user's lines as soon as they're done | The limit is per app client; once a user is deleted, the printed lines are the only record | n/a | `scripts/retire.ts` | Active |
+| Showcase: one static page generated from the app's own CSS, drawings and demo (`scripts/showcase.tsx`), served by Vercel at `lastcall.subash-pandey.com`; screenshots from sample data only | Free hosting; no user's data on a public page | n/a | runbook Phase 6 | Active |
+| Repo made public with no licence (all rights reserved); commit email kept; `contact@` alias dropped | Owner's choice for a portfolio repo | Someone asks to reuse the code | runbook Phase 9 | Active |
+
 ## Still open (waiting on Buffer or an experiment)
 
 | Item | Current default | Where |

@@ -20,8 +20,8 @@ Work top to bottom. Each step says what to do, what passing looks like, and its 
 |---|---|---|---|---|
 | 0.1 | Push `phase-5-lock` and open a PR. Wait for CI | Both jobs green (`test`, `secrets`) | 0 | |
 | 0.2 | Hetzner console → server → **Snapshots → Take snapshot**. Also turn on **Backups** | A dated snapshot exists | 0 | |
-| 0.3 | Merge the PR, `git checkout main && git pull`, then `bash scripts/deploy.sh root@91.99.103.47` | The script ends with `docker compose ps` showing app and caddy `Up` | 0 | |
-| 0.4 | `ssh root@91.99.103.47 "cd /opt/lastcall && docker compose logs --tail 50 caddy"` | No `Error` lines; certificates loaded for both hosts | 0 | |
+| 0.3 | Merge the PR, `git checkout main && git pull`, then `bash scripts/deploy.sh root@<server-ip>` | The script ends with `docker compose ps` showing app and caddy `Up` | 0 | |
+| 0.4 | `ssh root@<server-ip> "cd /opt/lastcall && docker compose logs --tail 50 caddy"` | No `Error` lines; certificates loaded for both hosts | 0 | |
 | 0.5 | `curl -sI -H 'accept-encoding: gzip' https://lastcall.subash-pandey.com/` | Shows `content-encoding: gzip` (or zstd), `strict-transport-security`, `x-frame-options: DENY`, `x-content-type-options: nosniff` | 0 | |
 | 0.6 | Sign in on account A. Open **Activity** | A sync row succeeds. This is the first real run of the sync query with `assets { source }` (backlog 1b.4) | 1 | |
 | 0.7 | `ssh … "cd /opt/lastcall && docker compose exec -T app sh -c 'ls -a /app; ls harness/reports | tail -3'"` | No `.env*` in `/app`. The newest `report-*.json` has `"stalePrecision": 1` (open it with `cat`) | 0 | |

@@ -11,15 +11,15 @@ import { open, seal } from '../auth/seal';
 import type { TokenOwner } from '../auth/tokenOwner';
 import { runAutoActions, samplesPausedUntil } from '../actions/autoActions';
 import { matchKey } from '../core/url/links';
-import { cancelRun, currentRun, endRun, startFreeze, startUnfreeze } from '../actions/freeze';
+import { deleteAccount, heldPosts } from '../actions/deleteAccount';
+import { cancelRun, currentRun, startFreeze, startUnfreeze } from '../actions/freeze';
 import { hold, NOT_HELD, restore, swapLink, type HoldDeps, type SwapRefusal } from '../actions/holdEngine';
 import { createSample, deleteSamples, MAX_SAMPLES, type SampleOutcome } from '../actions/samples';
-import { withUserLock } from '../actions/userLock';
 import { ACCOUNT } from '../buffer/documents';
 import { BufferError, RateLimitedError, request, SignInAgainError } from '../buffer/gateway';
 import { syncIntervalFor } from '../core/budget/budget';
 import { isKnownTimeZone } from '../core/schedule/slots';
-import { attachGrant, deleteGrant, deleteUserData, endSessions, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
+import { attachGrant, deleteGrant, endSessions, getUser, insertPendingGrant, type TokenPair } from '../db/accounts';
 import { linkHistory, listActivity, listIgnoredLinks } from '../db/activity';
 import { digestTimeZone, emailOff, listRules, listWebhooks, setDigestTimeZone, setEmailOff, setRule, setTimeZone, setWebhook, timeZone, type TeamKind } from '../db/rules';
 import { maskWebhook, postWebhook, webhookKind } from '../notify/webhook';
@@ -837,51 +837,18 @@ export function createApp(deps: AppDeps): Hono {
   app.post('/links/ignore', (c) => watchFromActivity(c, false));
   app.post('/links/watch', (c) => watchFromActivity(c, true));
 
-  /** The user's held posts, for the delete pages. */
-  const heldPosts = (userId: number) =>
-    listTimeline(deps.db, userId)
-      .filter((row) => row.hold?.state === 'held')
-      .map((row) => ({ holdId: row.hold!.id, excerpt: row.excerpt, channelName: row.channelName, sample: row.sample === true }));
-
   app.get('/account/delete', async (c) => {
     const session = await readSession(c, deps);
     if (!session) return c.html(<SignedOutPage />);
     const { user } = session;
-    return c.html(<DeleteAccountPage held={heldPosts(user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
+    return c.html(<DeleteAccountPage held={heldPosts(deps.db, user.id)} csrf={csrfToken(deps.config.sessionSecret, user.id, user.sessionEpoch)} />);
   });
 
   app.post('/account/delete', async (c) => {
     const session = await formSession(c);
     if (session instanceof Response) return session;
-    const userId = session.user.id;
     const form = await c.req.parseBody();
-    // A run still going would hold more posts behind this page, then write to a deleted user.
-    await endRun(deps.db, userId);
-    const held = heldPosts(userId);
-    let restored = new Set<number>();
-    // A sample is deleted below, so restoring it first would spend 2 requests on nothing.
-    const toRestore = held.filter((h) => !h.sample);
-    if (form.restoreFirst === '1' && toRestore.length > 0) {
-      // A restore that fails doesn't block the deletion: the page lists what's left in Drafts.
-      try {
-        const outcomes = await restore(holdDeps, userId, toRestore.map((h) => h.holdId), 'manual');
-        restored = new Set(outcomes.filter((o) => o.kind === 'restored' || o.kind === 'released').map((o) => o.holdId));
-      } catch (err) {
-        console.error(`Restore before delete failed: ${errorLabel(err)}`);
-      }
-    }
-    // Sample posts sit 6 months out: once the data is gone, nothing could ever delete them (1 request).
-    try {
-      await deleteSamples(sampleDeps, userId);
-    } catch (err) {
-      console.error(`Deleting samples before delete failed: ${errorLabel(err)}`);
-    }
-    // Listed again inside the lock, just before the delete: an automatic hold may have landed since the restore.
-    const { leftInDrafts, samplesLeft } = await withUserLock(userId, async () => {
-      const left = { leftInDrafts: heldPosts(userId).filter((h) => !restored.has(h.holdId)), samplesLeft: liveSampleIds(deps.db, userId).length };
-      deleteUserData(deps.db, userId);
-      return left;
-    });
+    const { leftInDrafts, samplesLeft } = await deleteAccount(sampleDeps, session.user.id, { restoreFirst: form.restoreFirst === '1' });
     deleteCookie(c, SESSION_COOKIE, { path: '/' });
     return c.html(<DeletedPage leftInDrafts={leftInDrafts} samplesLeft={samplesLeft} />);
   });

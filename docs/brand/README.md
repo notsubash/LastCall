@@ -11,6 +11,8 @@ The mark is a stack of squares with one lifted out in pink, leaving a dashed gap
 | `lastcall-app-icon.svg` · `png/lastcall-app-icon-512.png`, `-1024.png` | An app icon: the mark on a black rounded tile |
 | `lastcall-avatar.svg` · `png/lastcall-avatar-400.png`, `-1024.png` | Profile pictures (Devpost, GitHub, social): a square black tile that the platform rounds or crops |
 | `lastcall-favicon.svg` · `png/lastcall-favicon-32.png`, `-64.png` | Browser tabs. No dashed gap, and the pink square sits nearer its slot so the mark fills the tab. The SVG follows the system's light or dark mode |
+| `lastcall-banner.html` · `png/lastcall-banner-1600x640.png` | The README banner: the promise beside a departures board where one post is held. Open the HTML in a browser to edit; render with `?w=1600&h=640` at 2x |
+| `png/lastcall-social-1280x640.png` | GitHub social preview (Settings → Social preview) and link cards |
 
 ## Colours
 
