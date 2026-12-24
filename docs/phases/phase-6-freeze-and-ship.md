@@ -4,26 +4,30 @@
 **Outcome:** a stable, deployed product with a 2-minute video recorded on the real build, a 300-word summary and a clean submission. The app stays up, within budget and usable by judges through December.
 
 ## Entry criteria
+
 - **Code freeze at the start of Nov 11.** After that, only bug fixes with a failing test first. No new features, no dependency upgrades.
 - Expect noise from Buffer's legacy REST brownout on Nov 11. Lastcall is GraphQL-only, so check that before debugging Buffer-side errors.
 
 ## Work
 
 ### W6.1 Manual checklist (spec §13.5). Every box is checked, with a note
-- [ ] Fresh account: connect, first scan, empty state with no posts, sample-post path.
-- [ ] Hold and restore on Bluesky, Mastodon and your real channel (far future).
-- [ ] Restore after the original time has passed → next slot.
-- [ ] Manual edit in Buffer while held → no restore.
-- [ ] Freeze and unfreeze 35 posts (two batches).
-- [ ] Revoke the app in Buffer settings → "Needs reconnect" flow.
-- [ ] Phone-width UI, keyboard only, screen reader spot check.
-- [ ] Emails render in Gmail and Outlook, with a plain-text version.
-- [ ] Usage counter matches the app's own request count.
+
+- [x] Fresh account: connect, first scan, empty state with no posts, sample-post path.
+- [x] Hold and restore on Bluesky, Mastodon and your real channel (far future).
+- [x] Restore after the original time has passed → next slot.
+- [x] Manual edit in Buffer while held → no restore.
+- [x] Freeze and unfreeze 35 posts (two batches).
+- [x] Revoke the app in Buffer settings → "Needs reconnect" flow.
+- [x] Phone-width UI, keyboard only, screen reader spot check.
+- [x] Emails render in Gmail and Outlook, with a plain-text version.
+- [x] Usage counter matches the app's own request count.
 
 ### W6.2 Judge rehearsal 2 (Nov 11)
+
 Repeat phase 4's rehearsal on the deployed build with a fresh account. Same budget: ≤ 10 requests, < 2 minutes.
 
 ### W6.3 Video (Nov 12). Public, 2 minutes, the real product
+
 Follow the spec §17 outline:
 
 | Time | Content |
@@ -40,13 +44,16 @@ Follow the spec §17 outline:
 - Keep the raw recordings in case the video needs a re-cut.
 
 ### W6.4 300-word summary
+
 Use the spec §17 skeleton: origin, problem, what it does, how it's built on the API (filtered reads, `editPost` drafts and `dueAt`, tags, aliased batches, budget governor, token safety), what comes next. It must be ≤ 300 words; count with a tool.
 
 ### W6.5 Submission package
+
 - The client ID (**never the secret**). Check the secret isn't in the repo, the video or the summary.
 - The public URL. The video URL (public). The summary. Team details.
 
 ### W6.6 Judging operations (Nov 13 → Dec 7, and beyond)
+
 - Hosting paid, or confirmed free, through **Dec 31, 2026**. The domain is paid.
 - An uptime monitor on the app and the demo shop, alerting your phone.
 - The operator page checked daily. Ask Buffer in Discord for a rate-limit reset or exemption before judging starts (Nov 16).
