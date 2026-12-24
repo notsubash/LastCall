@@ -6,9 +6,11 @@ Scheduled social posts point at things that can change before the post goes out:
 
 Built on the Buffer API for the Buffer Commit contest (2026).
 
+> **Retired.** Lastcall ran from October to December 2026 as a solo entry for Buffer Commit, and was shut down on 24 December 2026. Held posts whose links were Fresh again went back in their queues, its test posts were deleted, and then every user's data. The showcase at [lastcall.subash-pandey.com](https://lastcall.subash-pandey.com) shows what it did. The code still runs: to deploy it yourself you need your own Buffer app client and server (see [Deploy](#deploy-hetzner-cloud)).
+
 ## What's in the app
 
-Sign in with Buffer, and Lastcall reads your scheduled posts and checks the links in them. Everything below works today.
+Sign in with Buffer, and Lastcall reads your scheduled posts and checks the links in them. Everything below worked until it was retired.
 
 | Page | What you do there |
 |---|---|
@@ -100,6 +102,8 @@ The Buffer rate limit is **per app client and shared by every user and judge**. 
 Run one flag at a time. Every script prints its request count and always deletes the posts it creates.
 
 ## Deploy (Hetzner Cloud)
+
+The hostnames below are the ones the live app used, before it was retired. Use your own.
 
 Production is **one small Hetzner Cloud server** running Docker Compose with two containers:
 

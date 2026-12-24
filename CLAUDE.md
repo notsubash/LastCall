@@ -25,7 +25,7 @@ Built for the Buffer Commit contest. **Hard deadline: 2026-11-13, 11:59pm PT. Su
 | [docs/traceability.md](docs/traceability.md) | Every FR / TS / invariant → phase → acceptance criterion | Updated at G4 and G6 |
 | [plans/lastcall-hold-test.mjs](plans/lastcall-hold-test.mjs), [plans/probe/](plans/probe/) | Day-1 research scripts and raw results. Reference only; not product code | |
 
-**Current phase: 5 (Final), started 2026-11-05.** Branch `phase-5-final`. Plan: [phase 5 plan](docs/implementation/2026-11-05-phase-5-final.md). **G4 is still provisional:** its live checks ([backlog](docs/backlog.md) §1) are open, so nothing from this branch deploys until G4 passes. Next gates: G5a Nov 9, G5 Nov 11. Live at `https://lastcall.subash-pandey.com` and `https://lastcall-shop.subash-pandey.com` (Hetzner, [ADR-0002 amendment](docs/decisions/0002-stack-and-hosting.md)). Decisions: [decision log](docs/decision-log.md). Update this line when a phase gate passes.
+**Retired 2026-12.** The app was shut down on 2026-12-24 ([retirement runbook](docs/qa/2026-12-08-retirement-runbook.md)): the server is deleted, `lastcall.subash-pandey.com` is a static showcase (`scripts/showcase.tsx`) and `lastcall-shop` is gone. The repo is public. Decisions: [decision log](docs/decision-log.md).
 
 ## Non-negotiables
 
@@ -64,7 +64,6 @@ These come from spec §10 and §11. Each one has a test. Never weaken one to mak
 - **Scope:** spec §5. Stretch work only after every MVP and Final acceptance test passes by the Nov 9 gate. When behind, cut in the order given in [docs/roadmap.md](docs/roadmap.md).
 - **Spec changes:** if implementation reveals that the spec is wrong, update the spec section and add an ADR. Don't silently diverge.
 - **Branding:** never put "Buffer" in the app name, logo or look. "Built on the Buffer API" is fine.
-- **Repo is private.** No build-in-public work.
 - **Commits:** conventional commits (`feat:`, `fix:`, `test:`, `docs:`, `chore:`). **One commit per plan task**, and each one passes `npm test` and `typecheck` on its own. Review fixes go in as `git commit --fixup=<task commit>` and are autosquashed before the PR is merged. Branch per phase (`phase-1-tracer`, …). Commit only when asked.
 - **PRs:** describe the change itself (what, why, safety, testing). Don't use internal plan vocabulary (phase, task, gate, criterion IDs) in the PR title or body.
 
