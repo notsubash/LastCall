@@ -62,7 +62,7 @@ Testing: a new test covers the torn-ticket line in all three states; the full su
 - [x] **A4. Snapshot before deploying.** Hetzner Console → the server → **Snapshots** → *Take snapshot*, named `pre-submission-2026-11-13`. Wait for it to finish (a minute or two). This is your rollback, database included.
 - [x] **A5. Deploy** (it ships the committed `HEAD`, so stay on `main`):
   ```bash
-  bash scripts/deploy.sh root@91.99.103.47
+  bash scripts/deploy.sh root@<server-ip>
   ```
   The output should end with `docker compose ps` showing **one** `app` and one `caddy`, both `Up`. Migrations run at boot.
 - [x] **A6. Post-deploy checks** (0 requests):
@@ -71,9 +71,9 @@ Testing: a new test covers the torn-ticket line in all three states; the full su
   curl -s https://lastcall.subash-pandey.com/privacy | grep -c "Download my data"      # 0
   curl -sI https://lastcall.subash-pandey.com/ | grep -i content-security-policy       # the full policy, not just frame-ancestors
   curl -s -o /dev/null -w "%{http_code}\n" https://lastcall-shop.subash-pandey.com/products/lastcall-tee   # 200
-  ssh root@91.99.103.47 "cd /opt/lastcall && docker compose logs --since 10m app | tail -50"   # no stack traces, no 'Scheduler tick failed'
-  ssh root@91.99.103.47 "cd /opt/lastcall && docker compose logs --since 10m caddy | grep -i error"   # nothing
-  ssh root@91.99.103.47 "cd /opt/lastcall && docker compose exec -T app sh -c 'ls -a /app'"   # no .env files in the image
+  ssh root@<server-ip> "cd /opt/lastcall && docker compose logs --since 10m app | tail -50"   # no stack traces, no 'Scheduler tick failed'
+  ssh root@<server-ip> "cd /opt/lastcall && docker compose logs --since 10m caddy | grep -i error"   # nothing
+  ssh root@<server-ip> "cd /opt/lastcall && docker compose exec -T app sh -c 'ls -a /app'"   # no .env files in the image
   ```
 - [x] **A7. Look at the tear on production:** open `https://lastcall-shop.subash-pandey.com/events/lastcall-live` on your phone and on the laptop, then press **Tear here**. Reload to reset it.
 
@@ -98,7 +98,7 @@ Before you start, open `https://lastcall.subash-pandey.com/operator` (signed in 
 - [x] **B3. Emails:** the held and restored emails arrived in Gmail (and Outlook if you have an address there), and each one's button opens the right page.
 - [x] **B4. The automatic-hold gate is open.** If the newest nightly accuracy report isn't at 100% Stale precision, a judge's sample only goes Stale and is **not Held**, which breaks the demo:
   ```bash
-  ssh root@91.99.103.47 'ls -t /opt/lastcall/harness-reports/report-*.json | head -1 | xargs grep -o "\"stalePrecision\":[0-9.]*"'   # "stalePrecision":1
+  ssh root@<server-ip> 'ls -t /opt/lastcall/harness-reports/report-*.json | head -1 | xargs grep -o "\"stalePrecision\":[0-9.]*"'   # "stalePrecision":1
   ```
   B1 step 3 proves this too: if the sample went Held, the gate is open. Also run `npx tsx harness/claims.ts` locally (backlog 1c.6).
 - [x] **B5. The demo shop is back to normal:** the tee, the cap, the gig and the job all read "in stock" or "on sale". The hourly reset does this anyway.

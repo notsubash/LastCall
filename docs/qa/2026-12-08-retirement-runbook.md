@@ -19,7 +19,7 @@
 Commands assume Git Bash from the repo root, with the server set once per shell:
 
 ```bash
-SERVER=root@<server-ip>    # the Hetzner server (it is in docs/open-questions.md)
+SERVER=root@<server-ip>    # the Hetzner server (Hetzner Console → Servers shows it)
 ```
 
 **Who does what:** steps marked **(Claude)** are ones Claude can do in this repo. Everything else needs your accounts: Hetzner, Buffer, Resend, Vercel, ImprovMX, GitHub settings.

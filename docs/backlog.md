@@ -6,7 +6,7 @@ Everything left open from phases 0–4, in one list, with where each item came f
 
 | # | Item | Cost | Source |
 |---|---|---|---|
-| 1.1 | Check out `main` (phase 4 is merged there), then deploy: `bash scripts/deploy.sh root@91.99.103.47` (applies migration 013). The script ships whatever is checked out | 0 req | Plan task 13 |
+| 1.1 | Check out `main` (phase 4 is merged there), then deploy: `bash scripts/deploy.sh root@<server-ip>` (applies migration 013). The script ships whatever is checked out | 0 req | Plan task 13 |
 | 1.2 | P4-04: sign out and in on your own account (~50 posts); time approve → summary sentence (≤ 60 s) | ~2 req | Plan task 13 |
 | 1.3 | P4-08: time `/?live=1` from cache (≤ 2 s), from the browser's network tab | 0 req | Plan task 13 |
 | 1.4 | P4-06: one hand-made post plus 2 samples on the throwaway channel → "Delete sample posts"; the samples go, the hand-made post stays | ~3 req | Plan task 13 |
